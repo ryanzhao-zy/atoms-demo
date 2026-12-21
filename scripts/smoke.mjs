@@ -1,20 +1,31 @@
 #!/usr/bin/env node
 /**
- * 端到端冒烟测试：对一个正在运行的实例（dev 或 prod）走完整用户路径。
+ * 端到端冒烟测试（v1.0）：对一个正在运行的实例（dev 或 prod，mock 或 live）走完整主链路。
  *   node scripts/smoke.mjs
- *   BASE_URL=http://127.0.0.1:3000 node scripts/smoke.mjs
- *
- * Mock 模式：校验所有确定性断言（含 mock 专属的暗色/注入 bug 指令）。
- * Live 模式（真实模型）：跳过 mock 专属断言与种子生成，仅验证真实 LLM 链路能跑通。
+ * 覆盖：health(live/ready) → 创建(review) → 幂等重放/冲突 → 计划编辑/批准(SSE) → probe(ok) → ready
+ *       → 发布 pinned/latest → 迭代注入错误 → probe(error) → 自愈 → probe(ok) → 回滚
+ *       → 权限(跨 owner 404 / admin 401/200) → 入参校验 → 种子 Gallery
  */
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 
 const BASE = (process.env.BASE_URL || 'http://localhost:3000').replace(/\/+$/, '');
 let passed = 0;
-
-function ok(name) {
+const ok = (name) => {
   passed += 1;
   console.log(`  ✓ ${name}`);
+};
+
+function adminToken() {
+  if (process.env.ADMIN_TOKEN) return process.env.ADMIN_TOKEN;
+  try {
+    const env = fs.readFileSync('.env.local', 'utf8');
+    const m = env.match(/^ADMIN_TOKEN=(.*)$/m);
+    if (m) return m[1].trim();
+  } catch {
+    /* ignore */
+  }
+  return '';
 }
 
 async function readSSE(res) {
@@ -42,220 +53,296 @@ async function readSSE(res) {
   return events;
 }
 
-function summarize(events) {
-  const counts = {};
-  for (const e of events) counts[e.type] = (counts[e.type] || 0) + 1;
-  return Object.entries(counts)
-    .map(([k, v]) => `${k}×${v}`)
-    .join(' ');
-}
+const summarize = (events) => {
+  const c = {};
+  for (const e of events) c[e.type] = (c[e.type] || 0) + 1;
+  return Object.entries(c).map(([k, v]) => `${k}×${v}`).join(' ');
+};
 
 async function main() {
-  console.log(`\nSmoke test against ${BASE}\n`);
+  console.log(`\nSmoke test (v1.0) against ${BASE}\n`);
 
-  // 0. 健康检查（顺带识别存储类型与 LLM 模式）
-  const healthRes = await fetch(`${BASE}/api/health`);
-  assert.equal(healthRes.status, 200, '/api/health 应返回 200');
+  // 1. health（live / ready / 兼容别名）
+  const liveRes = await fetch(`${BASE}/api/health/live`);
+  assert.equal(liveRes.status, 200);
+  assert.equal((await liveRes.json()).ok, true);
+  const healthRes = await fetch(`${BASE}/api/health/ready`);
+  assert.equal(healthRes.status, 200);
   const health = await healthRes.json();
-  assert.equal(health.ok, true, `health.ok 应为 true: ${JSON.stringify(health)}`);
-  assert.ok(health.db === 'sqlite' || health.db === 'postgres', 'db 类型');
+  assert.equal(health.ok, true);
+  assert.ok(health.db === 'sqlite' || health.db === 'postgres');
   const live = health.llm?.mode === 'live';
-  console.log(`    health: db=${health.db} llm=${health.llm?.mode}/${health.llm?.model} latency=${health.latencyMs}ms`);
-  ok('GET /api/health 健康检查（含存储连通性）');
+  const alias = await (await fetch(`${BASE}/api/health`)).json();
+  assert.equal(alias.ok, true);
+  console.log(`    health: db=${health.db} llm=${health.llm?.mode}/${health.llm?.model}`);
+  ok('GET /api/health/live + /ready + 别名');
 
-  // 1. 首页
+  // 2. 首页
   const home = await fetch(`${BASE}/`);
   assert.equal(home.status, 200);
-  const homeHtml = await home.text();
-  assert.ok(homeHtml.includes('Nucleus'), '首页应包含品牌名');
-  ok('GET / 返回 200 且包含页面内容');
+  assert.ok((await home.text()).includes('Nucleus'));
+  ok('GET / 首页 200');
 
-  // 2. 创建项目（SSE）
+  // 3. 创建（review）+ 幂等键
+  const idemKey = `smoke-${Date.now()}`;
+  const prompt = '做一个极简待办清单，支持分类和筛选';
   const createRes = await fetch(`${BASE}/api/projects`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ prompt: '做一个极简待办清单，支持分类和筛选' }),
+    headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idemKey },
+    body: JSON.stringify({ prompt, mode: 'review' }),
   });
   const cookie = (createRes.headers.get('set-cookie') || '').split(';')[0];
-  assert.ok(cookie.startsWith('nucleus_owner='), '创建项目应下发匿名 owner cookie');
+  assert.ok(cookie.startsWith('nucleus_owner='), '应下发 owner cookie');
   const createEvents = await readSSE(createRes);
-  console.log(`    events: ${summarize(createEvents)}`);
+  console.log(`    planning events: ${summarize(createEvents)}`);
   const projectEv = createEvents.find((e) => e.type === 'project');
-  const planEv = createEvents.find((e) => e.type === 'plan');
-  const versionEv = createEvents.find((e) => e.type === 'version');
+  const triageEv = createEvents.find((e) => e.type === 'triage');
+  const planEv = createEvents.find((e) => e.type === 'plan_draft');
   const doneEv = createEvents.find((e) => e.type === 'done');
-  assert.ok(projectEv, '应推送 project 事件');
-  assert.ok(planEv, '应推送 plan 事件');
-  assert.ok(versionEv, '应推送 version 事件');
-  assert.ok(doneEv && doneEv.status === 'ready', 'done 事件状态应为 ready');
-  assert.ok(!createEvents.some((e) => e.type === 'error'), '首次生成不应有 error 事件');
-  assert.equal(versionEv.version.kind, 'initial');
-  assert.equal(versionEv.version.number, 1);
-  assert.ok(versionEv.version.html.includes('<!doctype html>'));
-  assert.ok(createEvents.some((e) => e.type === 'delta' && e.agent === 'builder'), '应有 builder 的流式 delta');
-  ok('POST /api/projects 流式生成：project → plan → delta → version → done');
+  assert.ok(projectEv && triageEv && planEv, '应有 project / triage / plan_draft');
+  assert.ok(planEv.planId && planEv.plan?.title, 'plan_draft 带 planId 与 plan');
+  assert.equal(planEv.plan.title, '极简待办清单');
+  assert.ok(doneEv && doneEv.status === 'awaiting_approval', 'done 状态应为 awaiting_approval');
+  assert.ok(!createEvents.some((e) => e.type === 'error'));
+  assert.ok(createEvents.every((e) => e.v === 1 && typeof e.ts === 'number'), '事件带封套 v/ts');
+  ok('POST /api/projects（review）：project → stage → triage → plan_draft → done(awaiting_approval)');
 
   const pid = projectEv.project.id;
   const slug = projectEv.project.slug;
-  const v1 = versionEv.version.id;
 
-  // 3. 项目列表归属
-  const listRes = await fetch(`${BASE}/api/projects`, { headers: { cookie } });
-  const list = await listRes.json();
-  assert.ok(list.mine.some((p) => p.id === pid), '我的项目应包含新建项目');
-  assert.ok(Array.isArray(list.seeds));
-  ok('GET /api/projects 按 owner cookie 返回“我的项目”');
+  // 4. 幂等：同键同 body → 重放；同键不同 body → 409
+  const replayRes = await fetch(`${BASE}/api/projects`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idemKey, cookie },
+    body: JSON.stringify({ prompt, mode: 'review' }),
+  });
+  assert.equal(replayRes.status, 200);
+  assert.equal(replayRes.headers.get('idempotent-replayed'), '1');
+  assert.equal((await replayRes.json()).projectId, pid);
+  const conflictRes = await fetch(`${BASE}/api/projects`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idemKey, cookie },
+    body: JSON.stringify({ prompt: '另一个需求', mode: 'review' }),
+  });
+  assert.equal(conflictRes.status, 409);
+  assert.equal((await conflictRes.json()).error.code, 'IDEMPOTENCY_CONFLICT');
+  ok('Idempotency-Key：同键同 body 重放首次响应；同键不同 body → 409');
 
-  // 4. 项目详情
-  const detail = await (await fetch(`${BASE}/api/projects/${pid}`)).json();
-  assert.equal(detail.project.status, 'ready');
-  assert.equal(detail.project.currentVersionId, v1);
-  assert.equal(detail.versions.length, 1);
-  assert.ok(detail.messages.length >= 2);
-  ok('GET /api/projects/:id 返回持久化后的 project / messages / versions');
+  // 5. 详情：awaiting_approval + plans + runs
+  const detail1 = await (await fetch(`${BASE}/api/projects/${pid}`)).json();
+  assert.equal(detail1.project.status, 'awaiting_approval');
+  assert.equal(detail1.project.activeRunId, null);
+  assert.equal(detail1.plans.length, 1);
+  assert.equal(detail1.plans[0].status, 'draft');
+  assert.equal(detail1.versions.length, 0);
+  assert.ok(detail1.messages.some((m) => m.kind === 'prompt'));
+  assert.ok(detail1.messages.every((m) => m.content !== 'undefined'));
+  const runs1 = await (await fetch(`${BASE}/api/admin/runs?limit=50`, { headers: { 'x-admin-token': adminToken() } })).json();
+  const projRuns1 = runs1.runs.filter((r) => r.projectId === pid);
+  assert.ok(projRuns1.some((r) => r.kind === 'triage'), '应有 triage run');
+  assert.ok(projRuns1.some((r) => r.kind === 'plan'), '应有 plan run');
+  assert.ok(projRuns1.every((r) => r.promptVersion === 'v1.0.0'), 'runs 记录 prompt_version');
+  ok('GET /api/projects/:id：awaiting_approval / plans(draft) / runs(triage,plan)');
 
-  // 5. 预览 HTML（注入 bridge / 干净源码）
-  const rawRes = await fetch(`${BASE}/api/versions/${v1}/raw`);
-  assert.equal(rawRes.status, 200);
-  assert.ok((rawRes.headers.get('content-type') || '').includes('text/html'));
-  const rawHtml = await rawRes.text();
-  assert.ok(rawHtml.includes('data-atoms-bridge'), '默认应注入 bridge 脚本');
-  const cleanHtml = await (await fetch(`${BASE}/api/versions/${v1}/raw?bridge=0`)).text();
-  assert.ok(!cleanHtml.includes('data-atoms-bridge'), 'bridge=0 不应注入 bridge');
-  assert.ok(cleanHtml.includes('localStorage'));
-  ok('GET /api/versions/:id/raw 返回 HTML（bridge=1 注入 / bridge=0 干净源码）');
+  // 6. 审批门：非法 action / 跨 owner / 编辑并批准
+  const badAction = await fetch(`${BASE}/api/projects/${pid}/plan`, { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify({ action: 'nope' }) });
+  assert.equal(badAction.status, 400);
+  assert.equal((await badAction.json()).error.code, 'INVALID_ARGUMENT');
+  const crossOwner = await fetch(`${BASE}/api/projects/${pid}/plan`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'approve' }) });
+  assert.equal(crossOwner.status, 404);
+  assert.equal((await crossOwner.json()).error.code, 'NOT_FOUND');
 
-  // 6. 迭代修改 → v2
-  const editPrompt = live ? '把主色调改成绿色，并在页面顶部加一句欢迎语' : '把主题换成暗色';
+  const editedPlan = { ...planEv.plan, title: '极简待办 Pro' };
+  const approveRes = await fetch(`${BASE}/api/projects/${pid}/plan`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', cookie, 'Idempotency-Key': `plan-${Date.now()}` },
+    body: JSON.stringify({ action: 'edit', plan: editedPlan }),
+  });
+  const buildEvents = await readSSE(approveRes);
+  console.log(`    build events: ${summarize(buildEvents)}`);
+  const approvedEv = buildEvents.find((e) => e.type === 'plan_approved');
+  assert.ok(approvedEv && approvedEv.edited === true && approvedEv.auto === false);
+  assert.ok(buildEvents.some((e) => e.type === 'verify' && e.stage === 'static' && e.ok));
+  const probeReq = buildEvents.find((e) => e.type === 'probe_request');
+  assert.ok(probeReq && probeReq.versionId, '应有 probe_request');
+  const doneBuild = buildEvents.find((e) => e.type === 'done');
+  assert.ok(doneBuild && doneBuild.status === 'verifying');
+  const v1 = probeReq.versionId;
+  ok('POST /plan（edit）：plan_approved(edited) → delta → verify(static ok) → probe_request → done(verifying)');
+
+  // 7. 探测结果 ok → ready
+  const detail2 = await (await fetch(`${BASE}/api/projects/${pid}`)).json();
+  assert.equal(detail2.project.status, 'verifying');
+  assert.equal(detail2.versions.length, 1);
+  const wrongVer = await fetch(`${BASE}/api/projects/${pid}/probe`, { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify({ versionId: 'nope', ok: true }) });
+  assert.equal(wrongVer.status, 409);
+  const probeOkRes = await fetch(`${BASE}/api/projects/${pid}/probe`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', cookie },
+    body: JSON.stringify({ versionId: v1, ok: true, issues: [] }),
+  });
+  const probeOkEvents = await readSSE(probeOkRes);
+  assert.ok(probeOkEvents.some((e) => e.type === 'verify' && e.stage === 'probe' && e.ok));
+  const versionEv = probeOkEvents.find((e) => e.type === 'version');
+  assert.ok(versionEv && versionEv.version.id === v1);
+  const doneReady = probeOkEvents.find((e) => e.type === 'done');
+  assert.ok(doneReady && doneReady.status === 'ready');
+  const detail3 = await (await fetch(`${BASE}/api/projects/${pid}`)).json();
+  assert.equal(detail3.project.status, 'ready');
+  assert.equal(detail3.project.currentVersionId, v1);
+  assert.equal(detail3.project.title, '极简待办 Pro');
+  assert.equal(detail3.plans[0].status, 'edited');
+  assert.equal(detail3.plans[0].editedByUser, true);
+  assert.ok(versionEv.version.html.includes('<!doctype html>'));
+  ok('POST /probe（ok）：verify(probe ok) → version → done(ready)，current 切换');
+
+  // 8. 预览 raw（bridge=1 / bridge=0）与发布页
+  const rawBridge = await (await fetch(`${BASE}/api/versions/${v1}/raw`)).text();
+  assert.ok(rawBridge.includes('data-atoms-bridge'));
+  const rawClean = await (await fetch(`${BASE}/api/versions/${v1}/raw?bridge=0`)).text();
+  assert.ok(!rawClean.includes('data-atoms-bridge'));
+  assert.equal((await fetch(`${BASE}/p/${slug}`)).status, 200);
+  ok('GET raw（bridge=1/0）与发布页 /p/:slug 200');
+
+  // 9. 发布模式：pinned / latest
+  const pinRes = await fetch(`${BASE}/api/projects/${pid}/publish`, { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify({ mode: 'pinned', versionId: v1 }) });
+  assert.equal(pinRes.status, 200);
+  let d = await (await fetch(`${BASE}/api/projects/${pid}`)).json();
+  assert.equal(d.project.publishMode, 'pinned');
+  assert.equal(d.project.publishedVersionId, v1);
+  ok('POST /publish（pinned）固定当前版本');
+
+  // 10. 迭代：注入 bug → verifying → 探测报错 → 自愈 → 再探测 ok → ready
   const editRes = await fetch(`${BASE}/api/projects/${pid}/messages`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ content: editPrompt }),
+    headers: { 'Content-Type': 'application/json', cookie },
+    body: JSON.stringify({ content: '注入一个 bug 让页面报错' }),
   });
   const editEvents = await readSSE(editRes);
-  console.log(`    events: ${summarize(editEvents)}`);
-  const v2Ev = editEvents.find((e) => e.type === 'version');
-  assert.ok(v2Ev, '迭代应产生 version 事件');
-  assert.equal(v2Ev.version.kind, 'edit');
-  assert.equal(v2Ev.version.number, 2);
-  assert.notEqual(v2Ev.version.html, versionEv.version.html);
-  if (!live) assert.match(v2Ev.version.html, /id="mock-dark"/, 'mock 模式暗色指令应生效');
-  ok('POST /api/projects/:id/messages 迭代生成 v2');
+  console.log(`    edit events: ${summarize(editEvents)}`);
+  const editProbe = editEvents.find((e) => e.type === 'probe_request');
+  assert.ok(editProbe && editProbe.versionId);
+  const v2 = editProbe.versionId;
+  const detailV2 = await (await fetch(`${BASE}/api/projects/${pid}`)).json();
+  const v2Full = detailV2.versions.find((v) => v.id === v2);
+  assert.ok(v2Full && v2Full.kind === 'edit' && v2Full.parentId === v1);
+  const v2Html = await (await fetch(`${BASE}/api/versions/${v2}/raw?bridge=0`)).text();
+  assert.ok(v2Html.includes('id="mock-bug"'), 'mock 注入的运行时错误脚本应存在');
+  ok('POST /messages：迭代生成 v2 → verifying + probe_request');
 
-  let versionCount = 2;
-  let healedOk = false;
-
-  if (!live) {
-    // 7. 注入 bug → v3，再自愈 → v4（mock 专属：模拟运行时错误）
-    const bugRes = await fetch(`${BASE}/api/projects/${pid}/messages`, {
+  const probeErrEvents = await readSSE(
+    await fetch(`${BASE}/api/projects/${pid}/probe`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ content: '注入一个 bug 让页面报错' }),
-    });
-    const bugEvents = await readSSE(bugRes);
-    const v3Ev = bugEvents.find((e) => e.type === 'version');
-    assert.ok(v3Ev && v3Ev.version.html.includes('id="mock-bug"'), 'v3 应包含模拟错误脚本');
-    versionCount = 3;
-    ok('迭代注入运行时错误（v3）');
+      headers: { 'Content-Type': 'application/json', cookie },
+      body: JSON.stringify({ versionId: v2, ok: false, issues: [{ code: 'RUNTIME_ERROR', severity: 'blocker', message: 'MOCK_RUNTIME_BUG: 模拟运行时错误' }] }),
+    }),
+  );
+  console.log(`    heal events: ${summarize(probeErrEvents)}`);
+  assert.ok(probeErrEvents.some((e) => e.type === 'verify' && e.stage === 'probe' && !e.ok));
+  assert.ok(probeErrEvents.some((e) => e.type === 'heal' && e.ok === true));
+  const healProbe = probeErrEvents.find((e) => e.type === 'probe_request');
+  assert.ok(healProbe && healProbe.versionId);
+  const v3 = healProbe.versionId;
+  const detailV3 = await (await fetch(`${BASE}/api/projects/${pid}`)).json();
+  assert.equal(detailV3.project.status, 'verifying');
+  const v3Full = detailV3.versions.find((v) => v.id === v3);
+  assert.ok(v3Full && v3Full.kind === 'heal' && v3Full.parentId === v2);
+  const v3Html = await (await fetch(`${BASE}/api/versions/${v3}/raw?bridge=0`)).text();
+  assert.ok(!v3Html.includes('id="mock-bug"'));
+  ok('POST /probe（runtime-error）：Healer 自愈生成 v3（heal，parent=v2，已移除错误）→ 再探测');
 
-    const healRes = await fetch(`${BASE}/api/projects/${pid}/heal`, {
+  const probeOk2 = await readSSE(
+    await fetch(`${BASE}/api/projects/${pid}/probe`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message: 'MOCK_RUNTIME_BUG: 这是一个模拟的运行时错误', stack: 'at <anonymous>:1:1' }),
-    });
-    const healEvents = await readSSE(healRes);
-    const v4Ev = healEvents.find((e) => e.type === 'version');
-    assert.ok(v4Ev, '自愈应产生 version 事件');
-    assert.equal(v4Ev.version.kind, 'heal');
-    assert.equal(v4Ev.version.number, 4);
-    assert.ok(!v4Ev.version.html.includes('id="mock-bug"'), '修复后不应再包含错误脚本');
-    versionCount = 4;
-    healedOk = true;
-    ok('POST /api/projects/:id/heal 自动修复为 v4');
-  } else {
-    // Live 模式：直接用一条典型运行时错误调用自愈接口（不断言模型一定修对，只断言链路）
-    const healRes = await fetch(`${BASE}/api/projects/${pid}/heal`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message: "TypeError: Cannot read properties of null (reading 'addEventListener')", stack: '' }),
-    });
-    const healEvents = await readSSE(healRes);
-    const healEv = healEvents.find((e) => e.type === 'version');
-    const healErr = healEvents.find((e) => e.type === 'error');
-    if (healEv) {
-      assert.equal(healEv.version.kind, 'heal');
-      assert.equal(healEv.version.number, 3);
-      versionCount = 3;
-      healedOk = true;
-      console.log('    live heal: 生成 heal 版本 ✓');
-    } else {
-      console.log(`    live heal: 模型未产出有效修复（非阻塞）: ${healErr?.message ?? 'unknown'}`);
-    }
-    ok('POST /api/projects/:id/heal（live 链路调用）');
-  }
+      headers: { 'Content-Type': 'application/json', cookie },
+      body: JSON.stringify({ versionId: v3, ok: true, issues: [] }),
+    }),
+  );
+  assert.ok(probeOk2.some((e) => e.type === 'done' && e.status === 'ready'));
+  d = await (await fetch(`${BASE}/api/projects/${pid}`)).json();
+  assert.equal(d.project.status, 'ready');
+  assert.equal(d.project.currentVersionId, v3);
+  assert.equal(d.versions.length, 3);
+  assert.equal(d.project.publishMode, 'pinned');
+  assert.equal(d.project.publishedVersionId, v1, 'pinned 发布不受新版本影响');
+  ok('再次 probe(ok) → ready，current=v3；pinned 发布仍指向 v1');
 
-  // 8. 同一版本重复自愈被熔断（自愈成功后当前版本 kind=heal，再次调用必被拦截）
-  if (healedOk) {
-    const healAgain = await readSSE(
-      await fetch(`${BASE}/api/projects/${pid}/heal`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: 'boom again' }),
-      }),
-    );
-    assert.ok(healAgain.some((e) => e.type === 'error' && e.message.includes('已自动修复')));
-    const detailAfterHeal = await (await fetch(`${BASE}/api/projects/${pid}`)).json();
-    assert.equal(detailAfterHeal.versions.length, versionCount, '重复自愈不应产生新版本');
-    ok('同一版本重复自愈被熔断（不产生新版本）');
-  }
-
-  // 9. 回滚到 v1
-  const rb = await fetch(`${BASE}/api/projects/${pid}/rollback`, {
+  // 11. 自愈熔断 / 手动 heal 预算
+  const healGuard = await fetch(`${BASE}/api/projects/${pid}/heal`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ versionId: v1 }),
+    headers: { 'Content-Type': 'application/json', cookie },
+    body: JSON.stringify({ message: 'boom' }),
   });
+  assert.ok([409].includes(healGuard.status));
+  ok('POST /heal：已达熔断（current 为 heal / 已有 heal 记录）→ 409');
+
+  // 12. 回滚 + 发布切回 latest
+  const rb = await fetch(`${BASE}/api/projects/${pid}/rollback`, { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify({ versionId: v1 }) });
   assert.equal(rb.status, 200);
-  const detailAfterRb = await (await fetch(`${BASE}/api/projects/${pid}`)).json();
-  assert.equal(detailAfterRb.project.currentVersionId, v1);
-  assert.equal(detailAfterRb.versions.length, versionCount, '回滚不应删除历史版本');
-  ok('POST /api/projects/:id/rollback 回滚当前版本且保留历史');
+  d = await (await fetch(`${BASE}/api/projects/${pid}`)).json();
+  assert.equal(d.project.currentVersionId, v1);
+  assert.equal(d.versions.length, 3, '回滚不删除历史');
+  const latestRes = await fetch(`${BASE}/api/projects/${pid}/publish`, { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify({ mode: 'latest' }) });
+  assert.equal(latestRes.status, 200);
+  d = await (await fetch(`${BASE}/api/projects/${pid}`)).json();
+  assert.equal(d.project.publishMode, 'latest');
+  assert.equal(d.project.publishedVersionId, null);
+  ok('POST /rollback 回滚 + POST /publish（latest）');
 
-  // 10. 页面路由
-  const projectPage = await fetch(`${BASE}/project/${pid}`);
-  assert.equal(projectPage.status, 200);
-  const projectPageHtml = await projectPage.text();
-  assert.ok(projectPageHtml.includes(planEv.plan.title) || projectPageHtml.includes('版本时间线'));
-  const pubPage = await fetch(`${BASE}/p/${slug}`);
-  assert.equal(pubPage.status, 200);
-  ok('GET /project/:id 与 /p/:slug 返回 200');
+  // 13. 管理接口与权限
+  const noToken = await fetch(`${BASE}/api/admin/runs`);
+  assert.equal(noToken.status, 401);
+  assert.equal((await noToken.json()).error.code, 'UNAUTHENTICATED');
+  const adminRes = await fetch(`${BASE}/api/admin/runs?limit=100`, { headers: { 'x-admin-token': adminToken() } });
+  assert.equal(adminRes.status, 200);
+  const admin = await adminRes.json();
+  assert.ok(admin.summary.total >= 5);
+  assert.ok(Array.isArray(admin.summary.errorTop));
+  assert.ok(typeof admin.summary.p95Ms === 'number' && typeof admin.summary.p99Ms === 'number');
+  const projectRuns = admin.runs.filter((r) => r.projectId === pid);
+  assert.ok(projectRuns.some((r) => r.kind === 'probe'));
+  assert.ok(projectRuns.some((r) => r.kind === 'validate'));
+  assert.ok(projectRuns.some((r) => r.kind === 'heal'));
+  ok('GET /api/admin/runs：无 token 401；有 token 返回 summary（P50/P95/P99/TTFT/成本）+ runs');
 
-  // 11. 参数校验
-  const bad = await fetch(`${BASE}/api/projects`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ prompt: '' }),
-  });
+  // 14. 入参校验 / 404 信封
+  const bad = await fetch(`${BASE}/api/projects`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: '' }) });
   assert.equal(bad.status, 400);
+  const badBody = await bad.json();
+  assert.equal(badBody.error.code, 'INVALID_ARGUMENT');
+  assert.equal(typeof badBody.error.retryable, 'boolean');
+  assert.ok(badBody.error.traceId);
   const missing = await fetch(`${BASE}/api/projects/does-not-exist`);
   assert.equal(missing.status, 404);
-  ok('参数校验：空 prompt → 400，未知项目 → 404');
+  assert.equal((await missing.json()).error.code, 'NOT_FOUND');
+  ok('错误信封：400 INVALID_ARGUMENT / 404 NOT_FOUND（code + retryable + traceId）');
 
-  // 12. 种子项目（Gallery）
-  const before = await (await fetch(`${BASE}/api/projects`)).json();
-  if (!live && before.seeds.length === 0) {
+  // 15. 种子项目（Gallery）：fast 模式 + probe ok
+  const listBefore = await (await fetch(`${BASE}/api/projects`, { headers: { cookie } })).json();
+  assert.ok(listBefore.mine.some((p) => p.id === pid));
+  if (listBefore.seeds.length === 0) {
     const seedEvents = await readSSE(
       await fetch(`${BASE}/api/projects`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt: '做一个极简记账本，记录每天的收支并按分类统计本月支出', seed: true }),
+        body: JSON.stringify({ prompt: '做一个极简记账本，记录每天的收支并按分类统计本月支出', mode: 'fast', seed: true }),
       }),
     );
-    assert.ok(seedEvents.some((e) => e.type === 'version'), '种子项目应生成成功');
+    const sp = seedEvents.find((e) => e.type === 'project');
+    const spProbe = seedEvents.find((e) => e.type === 'probe_request');
+    assert.ok(sp && spProbe, '种子项目应到 verifying + probe_request');
+    const seedProbeEvents = await readSSE(
+      await fetch(`${BASE}/api/projects/${sp.project.id}/probe`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ versionId: spProbe.versionId, ok: true, issues: [] }),
+      }),
+    );
+    assert.ok(seedProbeEvents.some((e) => e.type === 'done' && e.status === 'ready'));
   }
-  const after = await (await fetch(`${BASE}/api/projects`)).json();
-  if (!live) assert.ok(after.seeds.length >= 1, 'Gallery 应有种子项目');
-  ok('种子项目 / Gallery 接口可用');
+  const listAfter = await (await fetch(`${BASE}/api/projects`, { headers: { cookie } })).json();
+  assert.ok(listAfter.seeds.length >= 1);
+  ok('种子项目（fast 模式 → probe ok → ready）并出现在 Gallery');
 
   console.log(`\n✅ Smoke passed: ${passed} checks (${live ? 'live' : 'mock'} mode, db=${health.db})\n`);
 }

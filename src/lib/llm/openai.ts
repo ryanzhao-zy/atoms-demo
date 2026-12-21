@@ -1,4 +1,5 @@
 import type { ChatChunk, ChatRequest, LLMProvider } from './types.ts';
+import { AppError } from '../errors.ts';
 
 export interface OpenAIProviderOptions {
   baseUrl: string;
@@ -55,21 +56,21 @@ export function parseCompletionJson(data: string): ParsedChunk {
   return out;
 }
 
-export function mapHttpError(status: number, bodyText: string): Error {
+export function mapHttpError(status: number, bodyText: string): AppError {
   const snippet = bodyText.replace(/\s+/g, ' ').trim().slice(0, 240);
   if (status === 401 || status === 403) {
-    return new Error(`LLM 鉴权失败（${status}）：请检查 LLM_API_KEY 是否正确、是否有该模型权限`);
+    return new AppError(`LLM 鉴权失败（${status}）：请检查 LLM_API_KEY 是否正确、是否有该模型权限`, 'LLM_AUTH');
   }
   if (status === 404) {
-    return new Error(`LLM 接口或模型不存在（404）：请检查 LLM_BASE_URL / LLM_MODEL。${snippet}`);
+    return new AppError(`LLM 接口或模型不存在（404）：请检查 LLM_BASE_URL / LLM_MODEL。${snippet}`, 'LLM_BAD_OUTPUT');
   }
   if (status === 429) {
-    return new Error('LLM 服务限流或余额不足（429）：请稍后重试，或检查账户额度');
+    return new AppError('LLM 服务限流或余额不足（429）：请稍后重试，或检查账户额度', 'LLM_RATE_LIMIT');
   }
   if (status >= 500) {
-    return new Error(`LLM 服务暂时不可用（${status}），请稍后重试`);
+    return new AppError(`LLM 服务暂时不可用（${status}），请稍后重试`, 'INTERNAL', { retryable: true });
   }
-  return new Error(`LLM 请求失败（${status}）：${snippet}`);
+  return new AppError(`LLM 请求失败（${status}）：${snippet}`, 'LLM_BAD_OUTPUT');
 }
 
 function withTimeout(signal: AbortSignal | undefined, ms: number): { signal: AbortSignal; dispose: () => void } {
@@ -136,7 +137,7 @@ export function createOpenAIProvider(options: OpenAIProviderOptions): LLMProvide
         const text = await res.text().catch(() => '');
         throw mapHttpError(res.status, text);
       }
-      if (!res.body) throw new Error('LLM 响应没有内容');
+      if (!res.body) throw new AppError('LLM 响应没有内容', 'LLM_BAD_OUTPUT');
 
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
@@ -149,7 +150,7 @@ export function createOpenAIProvider(options: OpenAIProviderOptions): LLMProvide
         const data = line.slice(5).trim();
         if (!data || data === '[DONE]') return;
         const parsed = parseCompletionJson(data);
-        if (parsed.error) throw new Error(`LLM 返回错误：${parsed.error}`);
+        if (parsed.error) throw new AppError(`LLM 返回错误：${parsed.error}`, 'LLM_BAD_OUTPUT');
         if (parsed.finishReason) finishReason = parsed.finishReason;
         if (parsed.text) yield { type: 'text', text: parsed.text };
         if (parsed.usage) {
@@ -178,7 +179,7 @@ export function createOpenAIProvider(options: OpenAIProviderOptions): LLMProvide
         yield* handleLine(buf);
       }
       if (finishReason === 'length') {
-        throw new Error('模型输出达到 max_tokens 上限被截断，请重试（或调大 LLM_MAX_OUTPUT_TOKENS）');
+        throw new AppError('模型输出达到 max_tokens 上限被截断，请重试（或调大 LLM_MAX_OUTPUT_TOKENS）', 'LLM_TRUNCATED');
       }
     } finally {
       dispose();

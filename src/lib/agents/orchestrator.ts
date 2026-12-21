@@ -1,0 +1,638 @@
+import type { SSEEvent, PlanDTO, Plan, ProjectDTO, ProjectStatus, TriageResult, VerifyIssue, VersionDTO, VersionMetaDTO } from '../types.ts';
+import { AGENT_LABELS } from '../types.ts';
+import type { Store } from '../store/types.ts';
+import { getStore } from '../store/index.ts';
+import { getProvider } from '../llm/models.ts';
+import { AGENT_POLICY, llmMaxOutputTokens } from '../contracts/policy.ts';
+import { fallbackTriage, parseBlueprint, parsePlan, parseTriage } from '../contracts/validate.ts';
+import { callLLM, recordToolRun, type Deps } from './runs.ts';
+import { validateHtmlStatic, issuesToMessage } from '../verify.ts';
+import { AppError, isRetryable, toErrorCode, toErrorMessage, truncate } from '../errors.ts';
+import {
+  BOB_SYSTEM,
+  BUILDER_SYSTEM,
+  EDIT_SYSTEM,
+  EMMA_SYSTEM,
+  HEAL_SYSTEM,
+  MIKE_SYSTEM,
+  buildUserMessage,
+  editUserMessage,
+  healUserMessage,
+} from '../llm/prompts.ts';
+
+export type Emit = (event: SSEEvent) => void;
+
+export type { Deps } from './runs.ts';
+
+export function getDeps(): Deps {
+  return { store: getStore(), provider: getProvider().provider };
+}
+
+export function send(emit: Emit, event: Record<string, unknown> & { type: string }): void {
+  emit({ v: 1, ts: Date.now(), ...event } as unknown as SSEEvent);
+}
+
+function isAbortError(err: unknown): boolean {
+  return err instanceof Error && (err.name === 'AbortError' || (err as { code?: string }).code === 'CANCELLED' || err.message === '请求已取消');
+}
+
+// ─── 失败收口：CAS（active_run_id = runId）→ ready/error；error 时返还配额一次 ────────
+
+export async function finalizeFailure(deps: Deps, projectId: string, runId: string, err: unknown, emit: Emit): Promise<ProjectStatus> {
+  const fresh = await deps.store.getProject(projectId);
+  const code = toErrorCode(err);
+  const message = toErrorMessage(err);
+  const hasVersion = Boolean(fresh?.currentVersionId);
+  const target: ProjectStatus = hasVersion ? 'ready' : 'error';
+  const ok = await deps.store.casUpdateProject(projectId, { activeRunId: runId }, { status: target, activeRunId: null }).catch(() => false);
+  if (ok && target === 'error' && fresh) {
+    await deps.store.refundQuota(fresh.owner).catch(() => {});
+  }
+  await deps.store
+    .addMessage({ projectId, role: 'assistant', kind: 'result', content: `失败（${code}）：${truncate(message, 120)}` })
+    .catch(() => {});
+  send(emit, { type: 'error', code, message, retryable: isRetryable(code) });
+  send(emit, { type: 'done', projectId, status: target, versionId: fresh?.currentVersionId ?? undefined });
+  return target;
+}
+
+// ─── 生成 + 确定性校验 + 至多 1 次模型修复（静态重试）──────────────────────────────
+
+interface GenerateOpts {
+  deps: Deps;
+  projectId: string;
+  runId: string;
+  agent: 'alex' | 'editor' | 'healer';
+  basePurpose: 'build' | 'edit' | 'heal';
+  systemPrompt: string;
+  userContent: string;
+  signal: AbortSignal;
+  emit: Emit;
+  meta?: Record<string, unknown>;
+}
+
+interface GeneratedArtifact {
+  html: string;
+  model: string;
+  promptTokens: number;
+  completionTokens: number;
+  durationMs: number;
+  ttftMs: number;
+  retries: number;
+}
+
+async function generateWithVerify(opts: GenerateOpts): Promise<GeneratedArtifact> {
+  const { deps, projectId, runId, agent, signal, emit } = opts;
+  const startedAt = Date.now();
+  let promptTokens = 0;
+  let completionTokens = 0;
+  let model = '';
+  let ttftMs = 0;
+
+  let res = await callLLM({
+    deps,
+    projectId,
+    runId,
+    agent,
+    modelRole: 'coder',
+    purpose: opts.basePurpose,
+    messages: [
+      { role: 'system', content: opts.systemPrompt },
+      { role: 'user', content: opts.userContent },
+    ],
+    maxOutputTokens: llmMaxOutputTokens(),
+    signal,
+    onDelta: (text) => send(emit, { type: 'delta', agent, text }),
+    meta: opts.meta,
+  });
+  promptTokens += res.promptTokens;
+  completionTokens += res.completionTokens;
+  model = res.model;
+  ttftMs = res.ttftMs;
+
+  for (let attempt = 0; ; attempt++) {
+    const validateStart = Date.now();
+    const validation = validateHtmlStatic(res.text);
+    await recordToolRun({
+      deps,
+      projectId,
+      runId,
+      kind: 'validate',
+      tool: 'html.validate',
+      ok: validation.report.ok,
+      durationMs: Date.now() - validateStart,
+      agent,
+      errorCode: validation.report.ok ? null : (validation.report.issues.find((i) => i.severity === 'blocker')?.code ?? 'VALIDATION_FAILED'),
+      meta: { stage: 'static', attempt, issues: validation.report.issues.map((i) => i.code) },
+    });
+    send(emit, { type: 'verify', stage: 'static', ok: validation.report.ok, issues: validation.report.issues });
+
+    if (validation.report.ok && validation.html) {
+      return { html: validation.html, model, promptTokens, completionTokens, durationMs: Date.now() - startedAt, ttftMs, retries: attempt };
+    }
+
+    const blockers = validation.report.issues.filter((i) => i.severity === 'blocker');
+    if (attempt >= AGENT_POLICY.staticRetriesPerVersion) {
+      throw new AppError(`产物校验未通过：${issuesToMessage(blockers.length ? blockers : validation.report.issues)}`, 'RETRY_EXHAUSTED');
+    }
+    // 把 VerifyReport 回灌给模型，由模型决定修复（次数由 harness 封顶）
+    const prevHtml = validation.html ?? truncate(res.text, 12000);
+    res = await callLLM({
+      deps,
+      projectId,
+      runId,
+      agent,
+      modelRole: 'coder',
+      purpose: 'heal',
+      messages: [
+        { role: 'system', content: HEAL_SYSTEM },
+        { role: 'user', content: healUserMessage(prevHtml, { message: `静态校验未通过：\n${issuesToMessage(blockers.length ? blockers : validation.report.issues)}` }) },
+      ],
+      maxOutputTokens: llmMaxOutputTokens(),
+      signal,
+      onDelta: (text) => send(emit, { type: 'delta', agent, text }),
+      meta: { ...(opts.meta ?? {}), step: 'static-retry', attempt: attempt + 1 },
+    });
+    promptTokens += res.promptTokens;
+    completionTokens += res.completionTokens;
+    model = res.model;
+  }
+}
+
+// ─── 请求 1：规划（Mike 分诊 → Emma 计划 → Bob 蓝图? → 审批门 / fast 直通构建）────────────
+
+export interface PlanningOpts {
+  project: ProjectDTO;
+  prompt: string;
+  mode: 'review' | 'fast';
+  runId: string;
+}
+
+export async function runPlanning(deps: Deps, opts: PlanningOpts, emit: Emit, signal: AbortSignal): Promise<void> {
+  const { project, prompt, mode, runId } = opts;
+  const projectId = project.id;
+  try {
+    await deps.store.addMessage({ projectId, role: 'user', kind: 'prompt', content: prompt }).catch(() => {});
+
+    // 1) Mike 分诊
+    send(emit, { type: 'stage', agent: 'mike', status: 'start', label: AGENT_LABELS.mike });
+    let triage: TriageResult;
+    try {
+      const r = await callLLM({
+        deps,
+        projectId,
+        runId,
+        agent: 'mike',
+        modelRole: 'fast',
+        purpose: 'triage',
+        messages: [
+          { role: 'system', content: MIKE_SYSTEM },
+          { role: 'user', content: `用户需求：${prompt}` },
+        ],
+        maxOutputTokens: 600,
+        signal,
+        meta: { step: 'triage' },
+      });
+      triage = parseTriage(r.text);
+    } catch (err) {
+      if (isAbortError(err)) throw err;
+      triage = fallbackTriage();
+    }
+    send(emit, { type: 'triage', complexity: triage.complexity, roles: triage.roles, skipped: triage.skipped, summary: triage.summary });
+    send(emit, { type: 'stage', agent: 'mike', status: 'done', label: AGENT_LABELS.mike });
+
+    // 2) Emma 计划
+    send(emit, { type: 'stage', agent: 'emma', status: 'start', label: AGENT_LABELS.emma });
+    const planRes = await callLLM({
+      deps,
+      projectId,
+      runId,
+      agent: 'emma',
+      modelRole: 'fast',
+      purpose: 'plan',
+      messages: [
+        { role: 'system', content: EMMA_SYSTEM },
+        { role: 'user', content: `用户需求：${prompt}` },
+      ],
+      maxOutputTokens: 800,
+      signal,
+      meta: { step: 'plan' },
+    });
+    const plan: Plan = parsePlan(planRes.text, prompt);
+    send(emit, { type: 'stage', agent: 'emma', status: 'done', label: AGENT_LABELS.emma });
+
+    // 3) Bob 架构蓝图（按需：roles 含 bob）
+    if (triage.roles.some((r) => r.id === 'bob')) {
+      send(emit, { type: 'stage', agent: 'bob', status: 'start', label: AGENT_LABELS.bob });
+      try {
+        const bpRes = await callLLM({
+          deps,
+          projectId,
+          runId,
+          agent: 'bob',
+          modelRole: 'fast',
+          purpose: 'blueprint',
+          messages: [
+            { role: 'system', content: BOB_SYSTEM },
+            { role: 'user', content: `用户需求：${prompt}\n\n产品计划：\n${JSON.stringify(plan)}` },
+          ],
+          maxOutputTokens: 1200,
+          signal,
+          meta: { step: 'blueprint' },
+        });
+        const bp = parseBlueprint(bpRes.text);
+        if (bp) plan.blueprint = bp;
+      } catch (err) {
+        if (isAbortError(err)) throw err;
+        // 蓝图失败不阻塞：丢弃蓝图
+      }
+      send(emit, { type: 'stage', agent: 'bob', status: 'done', label: AGENT_LABELS.bob });
+    }
+
+    // 4) 计划落库（plans 版本化）
+    await deps.store.supersedePlans(projectId);
+    const planDto: PlanDTO = await deps.store.createPlan({ projectId, plan, expiresAt: Date.now() + AGENT_POLICY.planTtlMs });
+
+    if (mode === 'fast') {
+      await deps.store.updatePlan(planDto.id, { status: 'approved', approvedAt: Date.now() });
+      const ok = await deps.store.casUpdateProject(projectId, { status: 'planning', activeRunId: runId }, { status: 'building', title: plan.title });
+      if (!ok) throw new AppError('状态冲突：项目状态已变化', 'STATE_CONFLICT');
+      send(emit, { type: 'plan_draft', planId: planDto.id, plan, status: 'draft' });
+      send(emit, { type: 'plan_approved', planId: planDto.id, edited: false, auto: true });
+      await runBuild(deps, { project: { ...project, title: plan.title }, prompt, plan, planId: planDto.id, runId }, emit, signal);
+      return;
+    }
+
+    const ok = await deps.store.casUpdateProject(projectId, { status: 'planning', activeRunId: runId }, { status: 'awaiting_approval', activeRunId: null, title: plan.title });
+    if (!ok) throw new AppError('状态冲突：项目状态已变化', 'STATE_CONFLICT');
+    send(emit, { type: 'plan_draft', planId: planDto.id, plan, status: 'draft' });
+    send(emit, { type: 'done', projectId, status: 'awaiting_approval' });
+  } catch (err) {
+    await finalizeFailure(deps, projectId, runId, err, emit);
+  }
+}
+
+// ─── 构建（Alex）：生成 → 校验（≤1 次模型修复）→ 快照候选版本 → verifying + probe_request ──
+
+export interface BuildOpts {
+  project: ProjectDTO;
+  prompt: string;
+  plan: Plan;
+  planId: string;
+  runId: string;
+}
+
+export async function runBuild(deps: Deps, opts: BuildOpts, emit: Emit, signal: AbortSignal): Promise<void> {
+  const { project, prompt, plan, runId } = opts;
+  const projectId = project.id;
+  try {
+    send(emit, { type: 'stage', agent: 'alex', status: 'start', label: AGENT_LABELS.alex });
+    const art = await generateWithVerify({
+      deps,
+      projectId,
+      runId,
+      agent: 'alex',
+      basePurpose: 'build',
+      systemPrompt: BUILDER_SYSTEM,
+      userContent: buildUserMessage(prompt, plan),
+      signal,
+      emit,
+      meta: { step: 'build' },
+    });
+    send(emit, { type: 'stage', agent: 'alex', status: 'done', label: AGENT_LABELS.alex });
+
+    const candidate = await deps.store.addVersion({
+      projectId,
+      kind: 'initial',
+      html: art.html,
+      summary: plan.summary || '初始版本',
+      plan,
+      model: art.model,
+      promptTokens: art.promptTokens,
+      completionTokens: art.completionTokens,
+      durationMs: art.durationMs,
+      parentId: project.currentVersionId ?? null,
+    });
+
+    const ok = await deps.store.casUpdateProject(projectId, { status: 'building', activeRunId: runId }, { status: 'verifying' });
+    if (!ok) throw new AppError('状态冲突：项目状态已变化', 'STATE_CONFLICT');
+
+    send(emit, { type: 'probe_request', versionId: candidate.id, windowMs: AGENT_POLICY.probeWindowMs });
+    send(emit, { type: 'done', projectId, status: 'verifying', versionId: candidate.id });
+  } catch (err) {
+    await finalizeFailure(deps, projectId, runId, err, emit);
+  }
+}
+
+// ─── 重规划（replan）：重新生成计划并停在审批门 ──────────────────────────────────────
+
+export interface ReplanOpts {
+  project: ProjectDTO;
+  prompt: string;
+  runId: string;
+}
+
+export async function runReplan(deps: Deps, opts: ReplanOpts, emit: Emit, signal: AbortSignal): Promise<void> {
+  const { project, prompt, runId } = opts;
+  const projectId = project.id;
+  try {
+    send(emit, { type: 'stage', agent: 'emma', status: 'start', label: AGENT_LABELS.emma });
+    const planRes = await callLLM({
+      deps,
+      projectId,
+      runId,
+      agent: 'emma',
+      modelRole: 'fast',
+      purpose: 'plan',
+      messages: [
+        { role: 'system', content: EMMA_SYSTEM },
+        { role: 'user', content: `用户需求：${prompt}\n\n请重新规划一个不同的方案。` },
+      ],
+      maxOutputTokens: 800,
+      signal,
+      meta: { step: 'replan' },
+    });
+    const plan = parsePlan(planRes.text, prompt);
+    send(emit, { type: 'stage', agent: 'emma', status: 'done', label: AGENT_LABELS.emma });
+
+    await deps.store.supersedePlans(projectId);
+    const planDto = await deps.store.createPlan({ projectId, plan, expiresAt: Date.now() + AGENT_POLICY.planTtlMs });
+    const ok = await deps.store.casUpdateProject(projectId, { status: 'planning', activeRunId: runId }, { status: 'awaiting_approval', activeRunId: null, title: plan.title });
+    if (!ok) throw new AppError('状态冲突：项目状态已变化', 'STATE_CONFLICT');
+    send(emit, { type: 'plan_draft', planId: planDto.id, plan, status: 'draft' });
+    send(emit, { type: 'done', projectId, status: 'awaiting_approval' });
+  } catch (err) {
+    await finalizeFailure(deps, projectId, runId, err, emit);
+  }
+}
+
+// ─── 迭代（editor）：基于当前版本 HTML + 修改要求 → 新版本 → verifying ────────────────
+
+export interface EditOpts {
+  project: ProjectDTO;
+  current: VersionDTO;
+  instruction: string;
+  runId: string;
+}
+
+export async function runEdit(deps: Deps, opts: EditOpts, emit: Emit, signal: AbortSignal): Promise<void> {
+  const { project, current, instruction, runId } = opts;
+  const projectId = project.id;
+  try {
+    send(emit, { type: 'stage', agent: 'editor', status: 'start', label: AGENT_LABELS.editor });
+    const art = await generateWithVerify({
+      deps,
+      projectId,
+      runId,
+      agent: 'editor',
+      basePurpose: 'edit',
+      systemPrompt: EDIT_SYSTEM,
+      userContent: editUserMessage(current.html, instruction),
+      signal,
+      emit,
+      meta: { step: 'edit' },
+    });
+    send(emit, { type: 'stage', agent: 'editor', status: 'done', label: AGENT_LABELS.editor });
+
+    const candidate = await deps.store.addVersion({
+      projectId,
+      kind: 'edit',
+      html: art.html,
+      summary: `已更新：${truncate(instruction, 26)}`,
+      model: art.model,
+      promptTokens: art.promptTokens,
+      completionTokens: art.completionTokens,
+      durationMs: art.durationMs,
+      parentId: current.id,
+    });
+
+    const ok = await deps.store.casUpdateProject(projectId, { status: 'building', activeRunId: runId }, { status: 'verifying' });
+    if (!ok) throw new AppError('状态冲突：项目状态已变化', 'STATE_CONFLICT');
+
+    send(emit, { type: 'probe_request', versionId: candidate.id, windowMs: AGENT_POLICY.probeWindowMs });
+    send(emit, { type: 'done', projectId, status: 'verifying', versionId: candidate.id });
+  } catch (err) {
+    await finalizeFailure(deps, projectId, runId, err, emit);
+  }
+}
+
+// ─── 探测结果闭环（POST /probe）：ok → ready；runtime-error → 自愈 → 再探测 ─────────────
+
+export interface ProbeResultOpts {
+  project: ProjectDTO;
+  candidate: VersionMetaDTO;
+  ok: boolean;
+  issues: VerifyIssue[];
+  runId: string;
+}
+
+export async function runProbeResult(deps: Deps, opts: ProbeResultOpts, emit: Emit, signal: AbortSignal): Promise<void> {
+  const { project, candidate, ok, issues, runId } = opts;
+  const projectId = project.id;
+  const probeStart = Date.now();
+  await recordToolRun({
+    deps,
+    projectId,
+    runId,
+    kind: 'probe',
+    tool: 'runtime.probe',
+    ok,
+    durationMs: 0,
+    meta: { versionId: candidate.id, ok, issues: issues.map((i) => i.code || i.message).slice(0, 5), waitedMs: probeStart - project.updatedAt },
+  });
+  send(emit, { type: 'verify', stage: 'probe', ok, issues });
+
+  if (ok) {
+    try {
+      const updated = await deps.store.casUpdateProject(
+        projectId,
+        { status: 'verifying', activeRunId: runId },
+        { status: 'ready', currentVersionId: candidate.id, activeRunId: null },
+      );
+      if (!updated) throw new AppError('状态冲突：项目状态已变化', 'STATE_CONFLICT');
+      const full = await deps.store.getVersion(candidate.id);
+      const summaryMsg =
+        candidate.kind === 'initial'
+          ? `已生成 v${candidate.number} · ${project.title}`
+          : candidate.kind === 'edit'
+            ? `已更新为 v${candidate.number}`
+            : `已自动修复为 v${candidate.number}`;
+      await deps.store.addMessage({ projectId, role: 'assistant', kind: 'result', content: summaryMsg, versionId: candidate.id }).catch(() => {});
+      if (full) send(emit, { type: 'version', version: full });
+      send(emit, { type: 'done', projectId, status: 'ready', versionId: candidate.id });
+    } catch (err) {
+      await finalizeFailure(deps, projectId, runId, err, emit);
+    }
+    return;
+  }
+
+  // 探测到运行时错误：先判断自愈预算（每版本 ≤1 次；heal 版本不再自愈）
+  const errorsText = issuesToMessage(issues.filter((i) => i.severity !== 'warning')) || '浏览器运行时错误';
+  const budgetExhausted = candidate.kind === 'heal' || (await deps.store.hasHealChild(candidate.id));
+  if (budgetExhausted) {
+    const fresh = await deps.store.getProject(projectId);
+    const hasPrev = Boolean(fresh?.currentVersionId);
+    const target: ProjectStatus = hasPrev ? 'ready' : 'error';
+    const updated = await deps.store.casUpdateProject(projectId, { status: 'verifying', activeRunId: runId }, { status: target, activeRunId: null });
+    if (updated && target === 'error' && fresh) await deps.store.refundQuota(fresh.owner).catch(() => {});
+    await deps.store
+      .addMessage({
+        projectId,
+        role: 'assistant',
+        kind: 'result',
+        content: hasPrev ? `自检未通过：${truncate(errorsText, 80)}（已保留上一版本）` : `自检未通过：${truncate(errorsText, 80)}`,
+      })
+      .catch(() => {});
+    send(emit, { type: 'heal', trigger: 'probe', attempt: 1, ok: false });
+    send(emit, { type: 'error', code: 'HEAL_BUDGET_EXHAUSTED', message: '自检未通过，已达自愈上限（每版本最多修复 1 次）', retryable: false });
+    send(emit, { type: 'done', projectId, status: target, versionId: fresh?.currentVersionId ?? undefined });
+    return;
+  }
+
+  let healingStarted = false;
+  try {
+    const moved = await deps.store.casUpdateProject(projectId, { status: 'verifying', activeRunId: runId }, { status: 'healing' });
+    if (!moved) throw new AppError('状态冲突：项目状态已变化', 'STATE_CONFLICT');
+    healingStarted = true;
+    await deps.store.addMessage({ projectId, role: 'user', kind: 'heal', content: `运行时错误：${truncate(errorsText, 300)}` }).catch(() => {});
+
+    const currentFull = await deps.store.getVersion(candidate.id);
+    if (!currentFull) throw new AppError('候选版本不存在', 'NOT_FOUND');
+
+    send(emit, { type: 'stage', agent: 'healer', status: 'start', label: AGENT_LABELS.healer });
+    const healRes = await callLLM({
+      deps,
+      projectId,
+      runId,
+      agent: 'healer',
+      modelRole: 'coder',
+      purpose: 'heal',
+      messages: [
+        { role: 'system', content: HEAL_SYSTEM },
+        { role: 'user', content: healUserMessage(currentFull.html, { message: errorsText }) },
+      ],
+      maxOutputTokens: llmMaxOutputTokens(),
+      signal,
+      onDelta: (text) => send(emit, { type: 'delta', agent: 'healer', text }),
+      meta: { step: 'heal', trigger: 'probe' },
+    });
+
+    const validateStart = Date.now();
+    const validation = validateHtmlStatic(healRes.text);
+    await recordToolRun({
+      deps,
+      projectId,
+      runId,
+      kind: 'validate',
+      tool: 'html.validate',
+      ok: validation.report.ok,
+      durationMs: Date.now() - validateStart,
+      agent: 'healer',
+      errorCode: validation.report.ok ? null : 'VALIDATION_FAILED',
+      meta: { stage: 'static', step: 'heal' },
+    });
+    send(emit, { type: 'verify', stage: 'static', ok: validation.report.ok, issues: validation.report.issues });
+    send(emit, { type: 'stage', agent: 'healer', status: 'done', label: AGENT_LABELS.healer });
+
+    const blockers = validation.report.issues.filter((i) => i.severity === 'blocker');
+    if (!validation.report.ok || !validation.html) {
+      throw new AppError(`自愈产物未通过校验：${issuesToMessage(blockers)}`, 'VALIDATION_FAILED');
+    }
+
+    const healVersion = await deps.store.addVersion({
+      projectId,
+      kind: 'heal',
+      html: validation.html,
+      summary: `自动修复：${truncate(issues[0]?.message ?? errorsText, 26)}`,
+      model: healRes.model,
+      promptTokens: healRes.promptTokens,
+      completionTokens: healRes.completionTokens,
+      durationMs: healRes.durationMs,
+      parentId: candidate.id,
+    });
+    const back = await deps.store.casUpdateProject(projectId, { status: 'healing', activeRunId: runId }, { status: 'verifying' });
+    if (!back) throw new AppError('状态冲突：项目状态已变化', 'STATE_CONFLICT');
+
+    send(emit, { type: 'heal', trigger: 'probe', attempt: 1, ok: true });
+    send(emit, { type: 'probe_request', versionId: healVersion.id, windowMs: AGENT_POLICY.probeWindowMs });
+    send(emit, { type: 'done', projectId, status: 'verifying', versionId: healVersion.id });
+  } catch (err) {
+    if (healingStarted) send(emit, { type: 'heal', trigger: 'probe', attempt: 1, ok: false });
+    await finalizeFailure(deps, projectId, runId, err, emit);
+  }
+}
+
+// ─── 手动修复（POST /heal）：用户在「自检未通过」后主动触发 Healer ─────────────────────
+
+export interface ManualHealOpts {
+  project: ProjectDTO;
+  current: VersionDTO;
+  error: { message: string; stack?: string };
+  runId: string;
+}
+
+export async function runManualHeal(deps: Deps, opts: ManualHealOpts, emit: Emit, signal: AbortSignal): Promise<void> {
+  const { project, current, error, runId } = opts;
+  const projectId = project.id;
+  let healingStarted = false;
+  try {
+    const moved = await deps.store.casUpdateProject(projectId, { status: 'ready', activeRunId: runId }, { status: 'healing' });
+    if (!moved) throw new AppError('状态冲突：项目状态已变化', 'STATE_CONFLICT');
+    healingStarted = true;
+    await deps.store.addMessage({ projectId, role: 'user', kind: 'heal', content: `运行时错误：${truncate(error.message, 300)}` }).catch(() => {});
+    send(emit, { type: 'stage', agent: 'healer', status: 'start', label: AGENT_LABELS.healer });
+    const healRes = await callLLM({
+      deps,
+      projectId,
+      runId,
+      agent: 'healer',
+      modelRole: 'coder',
+      purpose: 'heal',
+      messages: [
+        { role: 'system', content: HEAL_SYSTEM },
+        { role: 'user', content: healUserMessage(current.html, error) },
+      ],
+      maxOutputTokens: llmMaxOutputTokens(),
+      signal,
+      onDelta: (text) => send(emit, { type: 'delta', agent: 'healer', text }),
+      meta: { step: 'heal', trigger: 'manual' },
+    });
+    const validation = validateHtmlStatic(healRes.text);
+    await recordToolRun({
+      deps,
+      projectId,
+      runId,
+      kind: 'validate',
+      tool: 'html.validate',
+      ok: validation.report.ok,
+      durationMs: 0,
+      agent: 'healer',
+      errorCode: validation.report.ok ? null : 'VALIDATION_FAILED',
+      meta: { stage: 'static', step: 'manual-heal' },
+    });
+    send(emit, { type: 'verify', stage: 'static', ok: validation.report.ok, issues: validation.report.issues });
+    send(emit, { type: 'stage', agent: 'healer', status: 'done', label: AGENT_LABELS.healer });
+    if (!validation.report.ok || !validation.html) {
+      throw new AppError(`修复产物未通过校验：${issuesToMessage(validation.report.issues)}`, 'VALIDATION_FAILED');
+    }
+    const healed = await deps.store.addVersion({
+      projectId,
+      kind: 'heal',
+      html: validation.html,
+      summary: `自动修复：${truncate(error.message, 26)}`,
+      model: healRes.model,
+      promptTokens: healRes.promptTokens,
+      completionTokens: healRes.completionTokens,
+      durationMs: healRes.durationMs,
+      parentId: current.id,
+    });
+    const back = await deps.store.casUpdateProject(projectId, { status: 'healing', activeRunId: runId }, { status: 'verifying' });
+    if (!back) throw new AppError('状态冲突：项目状态已变化', 'STATE_CONFLICT');
+    send(emit, { type: 'heal', trigger: 'probe', attempt: 1, ok: true });
+    send(emit, { type: 'probe_request', versionId: healed.id, windowMs: AGENT_POLICY.probeWindowMs });
+    send(emit, { type: 'done', projectId, status: 'verifying', versionId: healed.id });
+  } catch (err) {
+    if (healingStarted) send(emit, { type: 'heal', trigger: 'probe', attempt: 1, ok: false });
+    await finalizeFailure(deps, projectId, runId, err, emit);
+  }
+}

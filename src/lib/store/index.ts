@@ -2,7 +2,7 @@ import path from 'node:path';
 import { Pool } from 'pg';
 import type { Store } from './types.ts';
 import { createPgStore } from './pg.ts';
-import { createSqliteStore, openSqlite } from './sqlite.ts';
+import { createSqliteStore, isSqliteReady, openSqlite } from './sqlite.ts';
 
 export type { Store } from './types.ts';
 
@@ -27,7 +27,6 @@ function buildSslConfig(url: string): false | { rejectUnauthorized: boolean } | 
   } catch {
     /* 非法 URL 交给 pg 自己报错 */
   }
-  // 未显式配置：交给连接串自身（如 ?sslmode=require）
   return undefined;
 }
 
@@ -36,7 +35,11 @@ interface StoreGlobal {
   __nucleusStoreKey?: string;
 }
 
-/** 进程级单例（挂 globalThis，避免 dev HMR / 多个 route bundle 重复建连接池） */
+/**
+ * 进程级单例（挂 globalThis）。
+ * 运行时不自动建表/改 schema：SQLite 校验 schema_migrations，Postgres 在首次使用时校验版本；
+ * 迁移请显式执行 `pnpm db:migrate`（scripts/migrate.ts）。
+ */
 export function getStore(): Store {
   const g = globalThis as unknown as StoreGlobal;
   const url = resolveDatabaseUrl();
@@ -55,14 +58,18 @@ export function getStore(): Store {
       allowExitOnIdle: true,
     });
     pool.on('error', (err) => {
-      // 空闲连接被服务端断开时不要让进程崩溃
       console.error('[nucleus] postgres pool idle error:', err.message);
     });
-    store = createPgStore({
-      query: (text, params) => pool.query(text, params ? [...params] : undefined),
-    });
+    store = createPgStore(
+      { query: (text, params) => pool.query(text, params ? [...params] : undefined) },
+      { autoSchema: false },
+    );
   } else {
-    store = createSqliteStore(openSqlite(sqlitePath));
+    const db = openSqlite(sqlitePath, { autoSchema: false });
+    if (!isSqliteReady(db)) {
+      throw new Error('数据库未迁移：请先执行 pnpm db:migrate（生产禁止自动建表）');
+    }
+    store = createSqliteStore(db);
   }
 
   g.__nucleusStore = store;

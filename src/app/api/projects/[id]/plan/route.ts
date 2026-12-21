@@ -1,0 +1,116 @@
+import { NextRequest } from 'next/server';
+import { getStore } from '@/lib/store';
+import { getOwner } from '@/lib/owner';
+import { checkRateLimit } from '@/lib/rate-limit';
+import { getClientIp } from '@/lib/owner';
+import { sseResponse, sseStream } from '@/lib/sse';
+import { errorResponseFrom, jsonError } from '@/lib/errors';
+import { beginIdempotent, hashRequest, idempotencyKeyFrom } from '@/lib/idempotency';
+import { getDeps, runBuild, runReplan, send } from '@/lib/agents/orchestrator';
+import { validatePlanInput } from '@/lib/contracts/validate';
+import type { Plan } from '@/lib/types';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+export const maxDuration = 300;
+
+type Ctx = { params: Promise<{ id: string }> };
+
+/**
+ * 计划审批门：approve | edit | replan
+ * 仅 awaiting_approval 状态可调用；缺省（无 Idempotency-Key）不做重放。
+ */
+export async function POST(request: NextRequest, ctx: Ctx) {
+  const traceId = crypto.randomUUID();
+  const { id } = await ctx.params;
+  let body: { action?: unknown; plan?: unknown };
+  try {
+    body = await request.json();
+  } catch {
+    return jsonError('INVALID_ARGUMENT', '请求格式错误', { traceId });
+  }
+  const action = body.action;
+  if (action !== 'approve' && action !== 'edit' && action !== 'replan') {
+    return jsonError('INVALID_ARGUMENT', 'action 必须为 approve | edit | replan', { traceId });
+  }
+  let editedPlan: Plan | null = null;
+  if (action === 'edit') {
+    editedPlan = validatePlanInput(body.plan);
+    if (!editedPlan) return jsonError('INVALID_ARGUMENT', '编辑后的计划无效（至少需要标题或摘要）', { traceId });
+  }
+
+  const store = getStore();
+  const project = await store.getProject(id);
+  const owner = getOwner(request);
+  if (!project || !owner || project.owner !== owner) return jsonError('NOT_FOUND', '项目不存在', { traceId });
+
+  for (const key of [idempotencyKeyFrom(request)]) {
+    if (key) {
+      const begin = await beginIdempotent(store, {
+        owner,
+        key,
+        endpoint: 'POST /api/projects/:id/plan',
+        requestHash: hashRequest({ action, plan: editedPlan ?? null }),
+        resourceId: project.id,
+        responseBody: JSON.stringify({ projectId: project.id, replayed: false }),
+      });
+      if (begin.kind === 'replay') return begin.response;
+      if (begin.kind === 'conflict') return jsonError('IDEMPOTENCY_CONFLICT', '相同的 Idempotency-Key 被用于不同的请求体', { traceId });
+    }
+  }
+
+  const rl = checkRateLimit(getClientIp(request));
+  if (!rl.ok) return jsonError('RATE_LIMITED', rl.message, { traceId, headers: { 'Retry-After': '60' } });
+
+  if (project.status !== 'awaiting_approval') {
+    return jsonError('STATE_CONFLICT', `当前状态不可审批（status=${project.status}）`, { traceId });
+  }
+  const latest = await store.getLatestPlan(id);
+  if (!latest || latest.status !== 'draft') {
+    return jsonError('STATE_CONFLICT', '没有待审批的计划', { traceId });
+  }
+  if (latest.expiresAt <= Date.now()) {
+    await store.updatePlan(latest.id, { status: 'expired' }).catch(() => {});
+    const moved = await store.casUpdateProject(id, { status: 'awaiting_approval', activeRunId: null }, { status: 'error', activeRunId: null }).catch(() => false);
+    if (moved) await store.refundQuota(project.owner).catch(() => {});
+    return jsonError('CONFIRM_EXPIRED', '计划已过期，请重新发起', { traceId });
+  }
+
+  const runId = crypto.randomUUID();
+  const deps = getDeps();
+
+  if (action === 'replan') {
+    const moved = await store.casUpdateProject(id, { status: 'awaiting_approval', activeRunId: null }, { status: 'planning', activeRunId: runId });
+    if (!moved) return jsonError('STATE_CONFLICT', '状态冲突：项目状态已变化', { traceId });
+    const stream = sseStream(async (emit, signal) => {
+      await runReplan(deps, { project: { ...project, status: 'planning', activeRunId: runId }, prompt: project.initialPrompt, runId }, emit, signal);
+    }, request.signal);
+    return sseResponse(stream);
+  }
+
+  // approve / edit
+  const plan: Plan = action === 'edit' && editedPlan ? editedPlan : latest.plan;
+  const edited = action === 'edit';
+  const moved = await store.casUpdateProject(
+    id,
+    { status: 'awaiting_approval', activeRunId: null },
+    { status: 'building', activeRunId: runId, title: plan.title || project.title },
+  );
+  if (!moved) return jsonError('STATE_CONFLICT', '状态冲突：项目状态已变化', { traceId });
+
+  try {
+    if (edited) {
+      await store.updatePlan(latest.id, { status: 'edited', plan, editedByUser: true, approvedAt: Date.now() });
+    } else {
+      await store.updatePlan(latest.id, { status: 'approved', approvedAt: Date.now() });
+    }
+  } catch (err) {
+    return errorResponseFrom(err, traceId);
+  }
+
+  const stream = sseStream(async (emit, signal) => {
+    send(emit, { type: 'plan_approved', planId: latest.id, edited, auto: false });
+    await runBuild(deps, { project: { ...project, status: 'building', activeRunId: runId, title: plan.title || project.title }, prompt: project.initialPrompt, plan, planId: latest.id, runId }, emit, signal);
+  }, request.signal);
+  return sseResponse(stream);
+}

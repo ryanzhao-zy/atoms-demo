@@ -7,19 +7,19 @@ import type { Store } from './types.ts';
 
 const base = { id: 'p1', slug: 'abc123', owner: 'owner-1', title: '未命名应用', initialPrompt: '做一个待办清单' };
 
-/** 同一份契约测试同时跑 SQLite 与 PostgreSQL（PGlite = 进程内真实 Postgres 引擎） */
 async function runContract(label: string, store: Store) {
-  // 1) 项目 CRUD / 过滤 / 时间戳归一化
-  const p = await store.createProject(base);
-  assert.equal(p.status, 'generating', label);
+  const now = 1_700_000_000_000;
+
+  // 1) 项目 CRUD + 新字段
+  const p = await store.createProject({ ...base, status: 'planning', activeRunId: 'run-1', now });
+  assert.equal(p.status, 'planning', label);
+  assert.equal(p.activeRunId, 'run-1');
+  assert.equal(p.publishMode, 'latest');
+  assert.equal(p.publishedVersionId, null);
   assert.equal(p.versionCount, 0);
-  assert.equal(p.isSeed, false);
-  assert.equal(p.currentVersionId, null);
-  assert.equal(typeof p.createdAt, 'number');
 
   await store.createProject({ ...base, id: 'p2', slug: 'def456', owner: 'owner-2' });
   await store.createProject({ ...base, id: 'p3', slug: 'ghi789', owner: 'seed', isSeed: true });
-
   assert.deepEqual(
     (await store.listProjectsByOwner('owner-1')).map((x) => x.id),
     ['p1'],
@@ -33,50 +33,39 @@ async function runContract(label: string, store: Store) {
   assert.equal((await store.getProjectBySlug('ghi789'))?.id, 'p3');
   assert.equal(await store.getProject('nope'), null);
 
-  await store.updateProject('p1', { status: 'ready', title: '待办清单', currentVersionId: 'v1' }, 1700000000000);
-  const updated = await store.getProject('p1');
-  assert.equal(updated?.title, '待办清单');
-  assert.equal(updated?.status, 'ready');
-  assert.equal(updated?.currentVersionId, 'v1');
-  assert.equal(updated?.updatedAt, 1700000000000);
+  // 2) CAS（status + active_run_id fencing）
+  assert.equal(await store.casUpdateProject('p1', { status: 'planning', activeRunId: 'wrong' }, { status: 'awaiting_approval' }), false);
+  assert.equal(await store.casUpdateProject('p1', { status: 'planning', activeRunId: 'run-1' }, { status: 'awaiting_approval', activeRunId: null }, now + 1000), true);
+  let fresh = (await store.getProject('p1'))!;
+  assert.equal(fresh.status, 'awaiting_approval');
+  assert.equal(fresh.activeRunId, null);
+  assert.equal(fresh.updatedAt, now + 1000);
+  // 旧 token 写入落空
+  assert.equal(await store.casUpdateProject('p1', { activeRunId: 'run-1' }, { status: 'error' }), false);
+  assert.equal(await store.casUpdateProject('p1', { status: 'awaiting_approval', activeRunId: null }, { status: 'building', activeRunId: 'run-2', title: '待办清单' }), true);
+  await store.updateProject('p1', { publishMode: 'pinned', publishedVersionId: 'v-x' });
+  fresh = (await store.getProject('p1'))!;
+  assert.equal(fresh.title, '待办清单');
+  assert.equal(fresh.publishMode, 'pinned');
+  assert.equal(fresh.publishedVersionId, 'v-x');
 
-  // 2) 消息与版本
+  // 3) 消息与版本
   await store.addMessage({ projectId: 'p1', role: 'user', kind: 'prompt', content: '做一个待办清单', now: 1000 });
   await store.addMessage({ projectId: 'p1', role: 'assistant', kind: 'result', content: '已生成 v1', versionId: 'v1', now: 2000 });
-  const msgs = await store.listMessages('p1');
   assert.deepEqual(
-    msgs.map((m) => m.role),
+    (await store.listMessages('p1')).map((m) => m.role),
     ['user', 'assistant'],
   );
-  assert.equal(msgs[1].versionId, 'v1');
-
-  const v1 = await store.addVersion({
-    projectId: 'p1',
-    kind: 'initial',
-    html: '<html>1</html>',
-    summary: '初始',
-    plan: { title: 'T', summary: 'S', features: ['a'] },
-    model: 'm',
-    promptTokens: 10,
-    completionTokens: 20,
-    durationMs: 123,
-  });
+  const v1 = await store.addVersion({ projectId: 'p1', kind: 'initial', html: '<html>1</html>', summary: '初始', plan: { title: 'T', summary: 'S', features: ['a'] }, model: 'm', promptTokens: 10, completionTokens: 20, durationMs: 123 });
   const v2 = await store.addVersion({ projectId: 'p1', kind: 'edit', html: '<html>2</html>', summary: '修改', parentId: v1.id });
   assert.equal(v1.number, 1);
   assert.equal(v2.number, 2);
-  assert.equal(v1.model, 'm');
-  assert.equal(v1.promptTokens, 10);
   assert.equal(v1.completionTokens, 20);
-  assert.equal(v1.durationMs, 123);
+  assert.equal(v1.model, 'm');
   assert.equal(typeof v1.createdAt, 'number');
   assert.equal((await store.getProject('p1'))?.versionCount, 2);
-
-  const full = await store.getVersion(v1.id);
-  assert.equal(full?.html, '<html>1</html>');
-  assert.equal(full?.number, 1);
+  assert.equal((await store.getVersion(v1.id))?.html, '<html>1</html>');
   assert.equal(await store.getVersion('missing'), null);
-  assert.equal(await store.getVersionMeta('missing'), null);
-
   assert.equal(await store.hasHealChild(v1.id), false);
   const v3 = await store.addVersion({ projectId: 'p1', kind: 'heal', html: '<html>3</html>', summary: '修复', parentId: v1.id });
   assert.equal(v3.number, 3);
@@ -87,13 +76,86 @@ async function runContract(label: string, store: Store) {
     [1, 2, 3],
   );
 
-  // 3) 删除级联
+  // 4) plans：版本化 + supersede
+  const nowT = Date.now();
+  const pl1 = await store.createPlan({ projectId: 'p1', plan: { title: 'P1', summary: 's', features: ['f'] }, expiresAt: nowT + 1000 });
+  assert.equal(pl1.version, 1);
+  assert.equal(pl1.status, 'draft');
+  await store.updatePlan(pl1.id, { status: 'edited', plan: { title: 'P1x', summary: 's', features: ['f'], interactions: ['i'] }, editedByUser: true, approvedAt: nowT });
+  const pl1b = (await store.getPlan(pl1.id))!;
+  assert.equal(pl1b.status, 'edited');
+  assert.equal(pl1b.plan.title, 'P1x');
+  assert.equal(pl1b.editedByUser, true);
+  assert.equal(pl1b.approvedAt, nowT);
+  const pl2 = await store.createPlan({ projectId: 'p1', plan: { title: 'P2', summary: 's2', features: [] }, expiresAt: nowT + 2000 });
+  assert.equal(pl2.version, 2);
+  assert.equal((await store.getLatestPlan('p1'))?.id, pl2.id);
+  await store.supersedePlans('p1');
+  assert.equal((await store.getPlan(pl1.id))?.status, 'superseded');
+  assert.equal((await store.getPlan(pl2.id))?.status, 'superseded');
+  assert.equal((await store.listPlans('p1')).length, 2);
+
+  // 5) runs
+  await store.addRun({ projectId: 'p1', runId: 'run-2', kind: 'build', agent: 'alex', status: 'succeeded', model: 'm', promptVersion: 'v1.0.0', promptTokens: 100, completionTokens: 200, costEst: 0.01, durationMs: 5000, ttftMs: 800, now: nowT });
+  await store.addRun({ projectId: 'p1', runId: 'run-2', kind: 'validate', tool: 'html.validate', status: 'failed', errorCode: 'NO_SCRIPT', durationMs: 3, now: nowT + 1 });
+  const runs = await store.listRuns({ projectId: 'p1' });
+  assert.equal(runs.length, 2);
+  assert.equal(runs[0].kind, 'validate');
+  const buildRun = runs.find((r) => r.kind === 'build')!;
+  assert.equal(buildRun.promptVersion, 'v1.0.0');
+  assert.equal(buildRun.agent, 'alex');
+  assert.equal(buildRun.ttftMs, 800);
+  assert.equal(buildRun.costEst, 0.01);
+  assert.equal((await store.listRuns({ runId: 'run-2' })).length, 2);
+
+  // 6) quotas：consume → 超限 → refund → 可再用
+  const q1 = await store.consumeQuota('owner-1', 2, nowT);
+  assert.equal(q1.ok, true);
+  assert.equal(q1.used, 1);
+  assert.equal(q1.limit, 2);
+  assert.equal((await store.consumeQuota('owner-1', 2, nowT)).ok, true);
+  const q3 = await store.consumeQuota('owner-1', 2, nowT);
+  assert.equal(q3.ok, false);
+  assert.equal(q3.used, 2);
+  await store.refundQuota('owner-1', nowT);
+  const q4 = await store.consumeQuota('owner-1', 2, nowT);
+  assert.equal(q4.ok, true);
+  assert.equal(q4.used, 2);
+
+  // 7) idempotency：唯一约束 + 原子插入
+  const rec = { owner: 'owner-1', key: 'k-1', endpoint: 'POST /api/projects', requestHash: 'h1', resourceId: 'res-1', responseStatus: 200, responseBody: '{"projectId":"res-1"}', createdAt: nowT };
+  assert.equal(await store.insertIdempotency(rec), true);
+  assert.equal(await store.insertIdempotency({ ...rec, requestHash: 'h2' }), false);
+  const got = await store.getIdempotency('owner-1', 'k-1');
+  assert.equal(got?.requestHash, 'h1');
+  assert.equal(got?.resourceId, 'res-1');
+  assert.equal(await store.getIdempotency('owner-1', 'missing'), null);
+
+  // 8) reaper 数据面：非终态超时回收 / 待审批过期
+  await store.createProject({ ...base, id: 'pr', slug: 'reap1', owner: 'owner-3', status: 'building', activeRunId: 'run-old', now: 1000 });
+  const reaped = await store.reapStaleProjects(5000, 9000);
+  assert.ok(reaped.some((r) => r.id === 'pr' && r.owner === 'owner-3'));
+  const pr = (await store.getProject('pr'))!;
+  assert.equal(pr.status, 'error');
+  assert.equal(pr.activeRunId, null);
+  assert.equal(pr.updatedAt, 9000);
+
+  await store.createProject({ ...base, id: 'pe', slug: 'exp1', owner: 'owner-4', status: 'planning', activeRunId: 'run-x', now: 1000 });
+  await store.casUpdateProject('pe', { status: 'planning', activeRunId: 'run-x' }, { status: 'awaiting_approval', activeRunId: null });
+  await store.createPlan({ projectId: 'pe', plan: { title: '旧计划', summary: '', features: [] }, expiresAt: 5000, now: 1000 });
+  const expired = await store.expirePendingPlans(9000);
+  assert.ok(expired.some((r) => r.id === 'pe'));
+  assert.equal((await store.getProject('pe'))?.status, 'error');
+  assert.equal((await store.getLatestPlan('pe'))?.status, 'expired');
+
+  // 9) 删除级联
   await store.deleteProject('p1');
   assert.equal(await store.getProject('p1'), null);
   assert.deepEqual(await store.listMessages('p1'), []);
   assert.deepEqual(await store.listVersions('p1'), []);
+  assert.deepEqual(await store.listPlans('p1'), []);
+  assert.deepEqual(await store.listRuns({ projectId: 'p1' }), []);
 
-  // 4) 连通性检查
   await store.ping();
 }
 
@@ -107,8 +169,8 @@ test('PostgreSQL 仓储契约（PGlite 真实 Postgres 引擎，自动建表）'
   try {
     const store = createPgStore({
       query: async (text, params) => {
-        const res = await pg.query(text, params as unknown[] | undefined);
-        return { rows: res.rows as Record<string, unknown>[] };
+        const res = (await pg.query(text, params as unknown[] | undefined)) as unknown as { rows: Record<string, unknown>[]; rowCount?: number; affectedRows?: number };
+        return { rows: res.rows, rowCount: res.rowCount ?? res.affectedRows ?? res.rows.length };
       },
     });
     await runContract('postgres', store);

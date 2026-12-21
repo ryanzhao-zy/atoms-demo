@@ -3,7 +3,7 @@ export interface ChatMessage {
   content: string;
 }
 
-export type ChatPurpose = 'plan' | 'build' | 'edit' | 'heal';
+export type ChatPurpose = 'triage' | 'plan' | 'blueprint' | 'build' | 'edit' | 'heal';
 
 export type ChatChunk =
   | { type: 'text'; text: string }

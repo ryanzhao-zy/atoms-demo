@@ -47,7 +47,7 @@ export function sseStream(
         await producer(emit, signal);
       } catch (err) {
         const message = err instanceof Error ? err.message : '服务异常';
-        emit({ type: 'error', message });
+        emit({ v: 1, ts: Date.now(), type: 'error', code: 'INTERNAL', message, retryable: false });
       } finally {
         onClose?.();
         if (!closed) {

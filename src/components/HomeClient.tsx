@@ -16,10 +16,11 @@ import {
   UserRound,
   Vote,
   Wallet,
+  Zap,
   type LucideIcon,
 } from 'lucide-react';
-import type { AgentId, Plan, ProjectDTO, SSEEvent } from '@/lib/types';
-import { AGENT_LABELS, AGENT_NAMES } from '@/lib/types';
+import type { AgentId, Plan, ProjectDTO, SSEEvent, TriageResult } from '@/lib/types';
+import { AGENT_NAMES } from '@/lib/types';
 import { streamPost } from '@/lib/client/sse';
 import { versionRawUrl } from '@/lib/client/preview';
 import { cn, timeAgo } from '@/lib/client-utils';
@@ -39,15 +40,25 @@ const EXAMPLES: { icon: LucideIcon; label: string; prompt: string }[] = [
 ];
 
 interface ActiveState {
-  agents: AgentId[];
-  done: AgentId[];
-  text: string;
+  stages: { agent: AgentId; label: string; status: 'run' | 'done' }[];
+  triage: TriageResult | null;
   plan: Plan | null;
+  text: string;
 }
+
+const STATUS_BADGE: Partial<Record<ProjectDTO['status'], { label: string; cls: string }>> = {
+  planning: { label: '规划中', cls: 'bg-warn/15 text-warn' },
+  awaiting_approval: { label: '待确认计划', cls: 'bg-accent/15 text-accent' },
+  building: { label: '构建中', cls: 'bg-warn/15 text-warn' },
+  verifying: { label: '运行时自检中', cls: 'bg-warn/15 text-warn' },
+  healing: { label: '自动修复中', cls: 'bg-warn/15 text-warn' },
+  error: { label: '失败', cls: 'bg-err/15 text-err' },
+};
 
 export default function HomeClient({ llmMode }: { llmMode: LlmInfo }) {
   const router = useRouter();
   const [prompt, setPrompt] = useState('');
+  const [mode, setMode] = useState<'review' | 'fast'>('review');
   const [creating, setCreating] = useState(false);
   const [active, setActive] = useState<ActiveState | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -55,10 +66,8 @@ export default function HomeClient({ llmMode }: { llmMode: LlmInfo }) {
   const [mine, setMine] = useState<ProjectDTO[]>([]);
   const [seeds, setSeeds] = useState<ProjectDTO[]>([]);
   const [loading, setLoading] = useState(true);
-  const [tick, setTick] = useState(0);
 
   const abortRef = useRef<AbortController | null>(null);
-  const pidRef = useRef<string | null>(null);
   const startedAtRef = useRef(0);
   const streamRef = useRef<HTMLPreElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -83,10 +92,7 @@ export default function HomeClient({ llmMode }: { llmMode: LlmInfo }) {
 
   useEffect(() => {
     if (!creating) return;
-    const id = window.setInterval(() => {
-      setElapsed(Date.now() - startedAtRef.current);
-      setTick((t) => t + 1);
-    }, 150);
+    const id = window.setInterval(() => setElapsed(Date.now() - startedAtRef.current), 150);
     return () => window.clearInterval(id);
   }, [creating]);
 
@@ -110,42 +116,59 @@ export default function HomeClient({ llmMode }: { llmMode: LlmInfo }) {
     startedAtRef.current = Date.now();
     const ctrl = new AbortController();
     abortRef.current = ctrl;
+    const idemKey = crypto.randomUUID();
 
-    let gotVersion = false;
     let failedMessage: string | null = null;
-    pidRef.current = null;
+    let navigated = false;
+    const go = (pid: string) => {
+      if (navigated) return;
+      navigated = true;
+      router.push(`/project/${pid}`);
+    };
 
     try {
-      await streamPost('/api/projects', { prompt: text }, {
-        signal: ctrl.signal,
-        onEvent: (ev: SSEEvent) => {
-          if (ev.type === 'project') {
-            pidRef.current = ev.project.id;
-          } else if (ev.type === 'stage') {
-            setActive((prev) => {
-              const base: ActiveState = prev ?? { agents: [], done: [], text: '', plan: null };
-              if (ev.status === 'start') {
-                return { ...base, agents: base.agents.includes(ev.agent) ? base.agents : [...base.agents, ev.agent] };
+      const res = await streamPost(
+        '/api/projects',
+        { prompt: text, mode },
+        {
+          signal: ctrl.signal,
+          headers: { 'Idempotency-Key': idemKey },
+          onEvent: (ev: SSEEvent) => {
+            if (ev.type === 'project') {
+              // 记录 project id 供后续事件使用
+              pidRef.current = ev.project.id;
+            } else if (ev.type === 'stage') {
+              setActive((prev) => {
+                const base: ActiveState = prev ?? { stages: [], triage: null, plan: null, text: '' };
+                const others = base.stages.filter((s) => s.agent !== ev.agent);
+                return { ...base, stages: [...others, { agent: ev.agent, label: ev.label, status: ev.status === 'done' ? 'done' : 'run' }] };
+              });
+            } else if (ev.type === 'triage') {
+              setActive((prev) => {
+                const base: ActiveState = prev ?? { stages: [], triage: null, plan: null, text: '' };
+                return { ...base, triage: { complexity: ev.complexity, roles: ev.roles, skipped: ev.skipped, summary: ev.summary } };
+              });
+            } else if (ev.type === 'plan_draft') {
+              setActive((prev) => (prev ? { ...prev, plan: ev.plan } : { stages: [], triage: null, plan: ev.plan, text: '' }));
+            } else if (ev.type === 'delta') {
+              setActive((prev) => (prev ? { ...prev, text: (prev.text + ev.text).slice(-2600) } : prev));
+            } else if (ev.type === 'probe_request') {
+              if (pidRef.current) go(pidRef.current);
+            } else if (ev.type === 'error') {
+              failedMessage = ev.message;
+            } else if (ev.type === 'done') {
+              if (ev.status === 'awaiting_approval' || ev.status === 'verifying' || ev.status === 'ready') {
+                go(ev.projectId);
+              } else {
+                setCreating(false);
+                setError(failedMessage ?? '生成失败，请重试');
               }
-              return { ...base, done: base.done.includes(ev.agent) ? base.done : [...base.done, ev.agent] };
-            });
-          } else if (ev.type === 'delta') {
-            setActive((prev) => (prev ? { ...prev, text: (prev.text + ev.text).slice(-2600) } : prev));
-          } else if (ev.type === 'plan') {
-            setActive((prev) => (prev ? { ...prev, plan: ev.plan } : prev));
-          } else if (ev.type === 'version') {
-            gotVersion = true;
-            const pid = pidRef.current ?? ev.version.projectId;
-            router.push(`/project/${pid}`);
-          } else if (ev.type === 'error') {
-            failedMessage = ev.message;
-          }
+            }
+          },
         },
-      });
-      if (!gotVersion) {
-        setCreating(false);
-        setError(failedMessage ?? '生成未完成，请重试');
-      }
+      );
+      const json = res.json as { projectId?: string } | undefined;
+      if (json?.projectId) go(json.projectId);
     } catch (err) {
       if (err instanceof Error && err.name === 'AbortError') {
         setError('已取消生成');
@@ -155,6 +178,8 @@ export default function HomeClient({ llmMode }: { llmMode: LlmInfo }) {
       setCreating(false);
     }
   }
+
+  const pidRef = useRef<string | null>(null);
 
   function stop() {
     abortRef.current?.abort();
@@ -169,7 +194,12 @@ export default function HomeClient({ llmMode }: { llmMode: LlmInfo }) {
         <Link href="/" className="transition-opacity hover:opacity-90">
           <Logo />
         </Link>
-        <ModeBadge llm={llmMode} />
+        <div className="flex items-center gap-3">
+          <Link href="/admin" className="text-xs text-dim transition hover:text-muted">
+            运行台
+          </Link>
+          <ModeBadge llm={llmMode} />
+        </div>
       </header>
 
       <main className="relative z-10 mx-auto max-w-5xl px-5 pb-24">
@@ -177,7 +207,7 @@ export default function HomeClient({ llmMode }: { llmMode: LlmInfo }) {
         <section className="mx-auto max-w-3xl pb-8 pt-8 text-center sm:pt-14">
           <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-line bg-panel/70 px-3 py-1 text-xs text-muted backdrop-blur">
             <span className="size-1.5 rounded-full bg-ok" />
-            多 Agent 协作 · 规划 → 构建 → 自检修复
+            多 Agent 协作 · 分诊 → 计划审批 → 构建 → 自检 / 自愈
           </div>
           <h1 className="text-balance text-4xl font-semibold leading-[1.12] tracking-tight sm:text-5xl">
             把一句话，
@@ -185,7 +215,7 @@ export default function HomeClient({ llmMode }: { llmMode: LlmInfo }) {
             <span className="text-gradient">变成真正能用的网页应用</span>
           </h1>
           <p className="mx-auto mt-4 max-w-xl text-pretty text-[15px] leading-relaxed text-muted">
-            描述你的想法，AI 智能体为你写出完整应用：生成过程实时可见、结果直接可交互、随时对话迭代，还能一键发布分享。
+            Mike 分诊组队，Emma / Bob 出方案，你确认后 Alex 构建并自检；运行时错误自动修复。每一步可见、可回退、可度量。
           </p>
         </section>
 
@@ -208,8 +238,27 @@ export default function HomeClient({ llmMode }: { llmMode: LlmInfo }) {
               className="w-full resize-none bg-transparent px-3 py-2.5 text-[15px] leading-relaxed text-ink outline-none placeholder:text-dim disabled:opacity-60"
             />
             <div className="flex items-center justify-between gap-2 px-1.5 pb-1">
-              <span className="hidden text-xs text-dim sm:inline">⌘/Ctrl + Enter 快速生成 · 项目自动保存</span>
-              <span className="text-xs text-dim sm:hidden" />
+              <div className="flex items-center gap-1 rounded-lg border border-line bg-bg/60 p-0.5 text-xs">
+                <button
+                  type="button"
+                  disabled={creating}
+                  onClick={() => setMode('review')}
+                  className={cn('rounded-md px-2.5 py-1 transition', mode === 'review' ? 'bg-panel-3 text-ink' : 'text-dim hover:text-muted')}
+                  title="先产出可编辑计划，确认后再构建"
+                >
+                  计划确认
+                </button>
+                <button
+                  type="button"
+                  disabled={creating}
+                  onClick={() => setMode('fast')}
+                  className={cn('inline-flex items-center gap-1 rounded-md px-2.5 py-1 transition', mode === 'fast' ? 'bg-panel-3 text-ink' : 'text-dim hover:text-muted')}
+                  title="自动批准计划，一步直达构建"
+                >
+                  <Zap className="size-3" />
+                  一步直达
+                </button>
+              </div>
               {creating ? (
                 <button
                   type="button"
@@ -262,27 +311,32 @@ export default function HomeClient({ llmMode }: { llmMode: LlmInfo }) {
             <div className="animate-fade-up mt-5 rounded-2xl border border-line bg-panel p-4">
               <div className="flex items-center gap-2">
                 <LoaderCircle className="size-4 animate-spin text-accent" />
-                <span className="text-sm font-medium text-ink">{active?.plan?.title || '正在理解你的想法…'}</span>
+                <span className="text-sm font-medium text-ink">{active?.plan?.title || '正在分诊与规划…'}</span>
                 <span className="ml-auto font-mono text-xs text-dim">{(elapsed / 1000).toFixed(1)}s</span>
               </div>
 
               <div className="mt-3 flex flex-wrap items-center gap-2">
-                {(active?.agents ?? ['planner' as AgentId]).map((agent) => {
-                  const isDone = active?.done.includes(agent) ?? false;
-                  return (
-                    <span
-                      key={agent}
-                      className={cn(
-                        'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors',
-                        isDone ? 'border-ok/30 bg-ok/10 text-ok' : 'border-accent/35 bg-accent/10 text-accent',
-                      )}
-                    >
-                      {isDone ? <Check className="size-3" /> : <LoaderCircle className="size-3 animate-spin" />}
-                      {AGENT_NAMES[agent]} · {AGENT_LABELS[agent]}
-                    </span>
-                  );
-                })}
+                {(active?.stages.length ? active.stages : []).map((s) => (
+                  <span
+                    key={`${s.agent}-${s.label}`}
+                    className={cn(
+                      'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors',
+                      s.status === 'done' ? 'border-ok/30 bg-ok/10 text-ok' : 'border-accent/35 bg-accent/10 text-accent',
+                    )}
+                  >
+                    {s.status === 'done' ? <Check className="size-3" /> : <LoaderCircle className="size-3 animate-spin" />}
+                    {AGENT_NAMES[s.agent]} · {s.label}
+                  </span>
+                ))}
               </div>
+
+              {active?.triage && (
+                <div className="mt-3 rounded-xl border border-line bg-panel-2 p-3 text-xs text-muted">
+                  <span className="text-ink">Mike 分诊：</span>
+                  {active.triage.summary}
+                  <span className="ml-2 text-dim">（{active.triage.complexity} · {active.triage.roles.map((r) => AGENT_NAMES[r.id]).join(' / ')}）</span>
+                </div>
+              )}
 
               {active?.plan && (
                 <div className="mt-3 rounded-xl border border-line bg-panel-2 p-3">
@@ -309,7 +363,7 @@ export default function HomeClient({ llmMode }: { llmMode: LlmInfo }) {
                 </pre>
               )}
               <div className="mt-3 text-[11px] text-dim">
-                {active?.plan ? 'Alex 正在编写完整应用代码…' : 'Emma 正在拆解需求…'} 通常需要 30–90 秒，请稍候（可随时停止）
+                {active?.plan ? 'Alex 正在构建（通常 30–90 秒）…' : 'Mike / Emma 正在分析与规划…'} 可随时停止
               </div>
             </div>
           )}
@@ -381,13 +435,14 @@ export default function HomeClient({ llmMode }: { llmMode: LlmInfo }) {
       </main>
 
       <footer className="relative z-10 border-t border-line/70 py-6 text-center text-xs text-dim">
-        Nucleus · Atoms 风格全栈笔试 Demo · 多 Agent 生成 · 实时预览 · 版本化 · 自动修复
+        Nucleus v1.0 · 受约束的多 Agent · 计划审批 · 运行自检 · 可观测闭环
       </footer>
     </div>
   );
 }
 
 function ProjectCard({ project, badge }: { project: ProjectDTO; badge?: string }) {
+  const status = STATUS_BADGE[project.status];
   return (
     <Link
       href={`/project/${project.id}`}
@@ -406,7 +461,7 @@ function ProjectCard({ project, badge }: { project: ProjectDTO; badge?: string }
           />
         ) : (
           <div className="grid h-full w-full place-items-center bg-panel-2 text-xs text-dim">
-            {project.status === 'generating' ? '生成中…' : '暂无预览'}
+            {project.status === 'error' ? '暂无预览' : '生成中…'}
           </div>
         )}
         {badge ? (
@@ -418,12 +473,7 @@ function ProjectCard({ project, badge }: { project: ProjectDTO; badge?: string }
       <div className="flex flex-1 flex-col gap-1.5 p-3.5">
         <div className="flex items-center gap-2">
           <h3 className="truncate text-sm font-semibold text-ink">{project.title}</h3>
-          {project.status === 'generating' && (
-            <span className="ml-auto shrink-0 rounded-full bg-warn/15 px-2 py-0.5 text-[10px] text-warn">生成中</span>
-          )}
-          {project.status === 'error' && (
-            <span className="ml-auto shrink-0 rounded-full bg-err/15 px-2 py-0.5 text-[10px] text-err">失败</span>
-          )}
+          {status && <span className={cn('ml-auto shrink-0 rounded-full px-2 py-0.5 text-[10px]', status.cls)}>{status.label}</span>}
         </div>
         <p className="line-clamp-2 text-xs leading-relaxed text-muted">{project.initialPrompt}</p>
         <div className="mt-auto flex items-center justify-between pt-1.5 text-[11px] text-dim">

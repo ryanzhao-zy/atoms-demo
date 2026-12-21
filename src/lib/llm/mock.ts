@@ -1,4 +1,4 @@
-import type { Plan } from '../types.ts';
+import type { Blueprint, Plan } from '../types.ts';
 import type { ChatChunk, ChatRequest, LLMProvider } from './types.ts';
 import { deriveFallbackTitle } from './prompts.ts';
 import { applyMockEdit, applyMockHeal, buildMockApp } from './mock-template.ts';
@@ -34,6 +34,35 @@ export function buildMockPlan(prompt: string): Plan {
     title,
     summary: `「${title}」：开箱即用的小工具，数据保存在浏览器本地。`,
     features: ['快速新增与删除条目', '按状态筛选（全部 / 进行中 / 已完成）', '完成进度统计', 'localStorage 本地持久化'],
+    interactions: ['回车快速添加', '点击切换完成状态', '清除已完成'],
+  };
+}
+
+export function buildMockTriage(prompt: string) {
+  const complex = prompt.length > 60;
+  const standard = prompt.length > 24;
+  const complexity = complex ? 'complex' : standard ? 'standard' : 'simple';
+  const roles = [
+    { id: 'emma', reason: '把需求收敛为可执行规格' },
+    ...(complex ? [{ id: 'bob', reason: '复杂需求需要架构蓝图' }] : []),
+    { id: 'alex', reason: '实现并交付应用' },
+  ];
+  const skipped = [
+    ...(complex ? [] : [{ id: 'bob', reason: '需求简单，无需架构蓝图' }]),
+  ];
+  return { complexity, roles, skipped, summary: complex ? 'Emma 规划、Bob 出蓝图、Alex 构建' : 'Emma 规划、Alex 构建' };
+}
+
+export function buildMockBlueprint(): Blueprint {
+  return {
+    pages: [{ name: '主页', purpose: '列表 + 筛选 + 统计的主工作区' }],
+    dataModel: [{ name: 'items', fields: ['id', 'text', 'category', 'done', 'createdAt'] }],
+    interactions: [
+      { name: '添加', behavior: '输入文本回车或点击添加按钮' },
+      { name: '筛选', behavior: '按状态与分类切换列表' },
+      { name: '清除', behavior: '删除已完成项' },
+    ],
+    techNotes: ['localStorage 保存 items', 'CSS 变量定义主题色'],
   };
 }
 
@@ -43,14 +72,13 @@ function extractHtmlFromUserMessage(userMsg: string): string {
 }
 
 export interface MockProviderOptions {
-  /** 每块流式输出的间隔毫秒；默认读 MOCK_DELAY_MS，未配置为 14 */
   chunkDelayMs?: number;
   chunkSize?: number;
 }
 
 /**
  * Mock Provider：输出与真实模型同构的原始文本（JSON / ```html 围栏），
- * 让 pipeline 的解析、抽取、校验、持久化逻辑在无 Key 时也能被完整地端到端验证。
+ * 让解析、校验、持久化与 SSE 事件在无 Key 时也能被完整地端到端验证。
  */
 export function createMockProvider(options: MockProviderOptions = {}): LLMProvider {
   const envDelay = Number(process.env.MOCK_DELAY_MS);
@@ -61,9 +89,13 @@ export function createMockProvider(options: MockProviderOptions = {}): LLMProvid
     const lastUser = [...req.messages].reverse().find((m) => m.role === 'user')?.content ?? '';
     let output = '';
 
-    if (req.purpose === 'plan') {
-      const prompt = lastUser.replace(/^用户需求：/, '');
+    if (req.purpose === 'triage') {
+      output = JSON.stringify(buildMockTriage(lastUser.replace(/^用户需求：/, '')), null, 2);
+    } else if (req.purpose === 'plan') {
+      const prompt = (lastUser.match(/用户需求：([\s\S]*?)(\n\n|$)/)?.[1] ?? lastUser).trim();
       output = JSON.stringify(buildMockPlan(prompt), null, 2);
+    } else if (req.purpose === 'blueprint') {
+      output = JSON.stringify(buildMockBlueprint(), null, 2);
     } else if (req.purpose === 'build') {
       const promptMatch = /用户需求：([\s\S]*?)\n\n产品方案：/.exec(lastUser);
       const titleMatch = /标题：([^\n]+)/.exec(lastUser);
@@ -76,32 +108,28 @@ export function createMockProvider(options: MockProviderOptions = {}): LLMProvid
       const instruction = instructionMatch ? instructionMatch[1].trim() : '优化界面';
       output = '```html\n' + applyMockEdit(html, instruction) + '\n```';
     } else {
+      // heal（运行错误 / 校验问题修复）
       const html = extractHtmlFromUserMessage(lastUser);
       const healed = applyMockHeal(html);
       if (!healed.fixed) {
-        // 没有找到注入的模拟错误：原样返回，并附带一行注释说明
-        output = '```html\n' + html.replace(/<\/body>/i, '<!-- mock-heal: no-op -->\n</body>') + '\n```';
+        const notice = '\n<!-- mock-heal: no-op -->';
+        output = '```html\n' + (html.includes('</body>') ? html.replace(/<\/body>/i, `${notice}\n</body>`) : html + notice) + '\n```';
       } else {
         output = '```html\n' + healed.html + '\n```';
       }
     }
 
     const promptChars = req.messages.reduce((n, m) => n + m.content.length, 0);
-    const step = req.purpose === 'plan' ? 48 : chunkSize;
-
-    // 模拟首 token 延迟
-    await delay(req.purpose === 'plan' ? chunkDelayMs * 6 : chunkDelayMs * 10, req.signal);
+    const step = req.purpose === 'triage' || req.purpose === 'plan' || req.purpose === 'blueprint' ? 48 : chunkSize;
+    const firstDelay = req.purpose === 'build' ? chunkDelayMs * 10 : chunkDelayMs * 3;
+    await delay(firstDelay, req.signal);
 
     for (let i = 0; i < output.length; i += step) {
       if (req.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
       yield { type: 'text', text: output.slice(i, i + step) };
       await delay(chunkDelayMs, req.signal);
     }
-    yield {
-      type: 'usage',
-      promptTokens: Math.ceil(promptChars / 3),
-      completionTokens: Math.ceil(output.length / 2.5),
-    };
+    yield { type: 'usage', promptTokens: Math.ceil(promptChars / 3), completionTokens: Math.ceil(output.length / 2.5) };
   }
 
   return { name: 'mock', streamChat };

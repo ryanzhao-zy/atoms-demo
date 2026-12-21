@@ -1,12 +1,8 @@
 #!/usr/bin/env node
 /**
- * 本地假 OpenAI 兼容服务：用于在没有真实 Key 时验证「live 代码路径」
- * （HTTP 请求体、SSE 解析、usage、finish_reason、400 降级重试）。
- * 只做测试用，不用于生产。
- *
- *   node scripts/fake-openai-server.mjs              # http://127.0.0.1:4010/v1
- *   FAKE_REJECT_EXTENDED=1 node scripts/fake-openai-server.mjs   # 模拟不识别 stream_options/thinking 的端点（返回 400）
- *   LLM_PROVIDER=openai LLM_BASE_URL=http://127.0.0.1:4010/v1 LLM_API_KEY=test-key LLM_MODEL=fake-coder pnpm dev
+ * 本地假 OpenAI 兼容服务：无真实 Key 时验证 live 代码路径（HTTP、SSE、usage、finish_reason、400 降级）。
+ *   node scripts/fake-openai-server.mjs            # http://127.0.0.1:4010/v1
+ *   FAKE_REJECT_EXTENDED=1 node scripts/fake-openai-server.mjs
  */
 import http from 'node:http';
 
@@ -75,21 +71,39 @@ const BASE_HTML = `<!doctype html>
 </body>
 </html>`;
 
-function planJson() {
-  return JSON.stringify({
-    title: '假模型清单',
-    summary: '一个用来验证 live 链路的极简清单应用。',
-    features: ['添加条目', '点击标记完成', '清除全部', 'localStorage 持久化'],
-  });
-}
+const TRIAGE = JSON.stringify({
+  complexity: 'standard',
+  roles: [
+    { id: 'emma', reason: '把需求收敛为规格' },
+    { id: 'alex', reason: '实现并交付应用' },
+  ],
+  skipped: [{ id: 'bob', reason: '需求不复杂' }],
+  summary: 'Emma 规划、Alex 构建',
+});
+
+const PLAN = JSON.stringify({
+  title: '假模型清单',
+  summary: '一个用来验证 live 链路的极简清单应用。',
+  features: ['添加条目', '点击标记完成', '清除全部', 'localStorage 持久化'],
+  interactions: ['回车添加条目', '点击切换完成状态'],
+});
+
+const BLUEPRINT = JSON.stringify({
+  pages: [{ name: '主页', purpose: '清单与输入' }],
+  dataModel: [{ name: 'items', fields: ['text', 'done'] }],
+  interactions: [{ name: '添加', behavior: '输入文本后点击添加' }],
+  techNotes: ['localStorage 持久化'],
+});
 
 function completionFor(body) {
   const messages = Array.isArray(body.messages) ? body.messages : [];
   const system = messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n');
   const lastUser = [...messages].reverse().find((m) => m.role === 'user')?.content ?? '';
-  if (system.includes('产品经理')) return planJson();
+  if (system.includes('团队负责人') || system.includes('分诊')) return TRIAGE;
+  if (system.includes('产品经理') || system.includes('最小可行方案')) return PLAN;
+  if (system.includes('架构师') || system.includes('架构蓝图')) return BLUEPRINT;
   if (lastUser.includes('用户的修改要求')) {
-    return '```html\n' + BASE_HTML.replace('由 Nucleus 生成', '由 Nucleus 生成 · 已按修改要求更新（绿色主题）') + '\n```';
+    return '```html\n' + BASE_HTML.replace('由 Nucleus 生成', '由 Nucleus 生成 · 已按修改要求更新') + '\n```';
   }
   return '```html\n' + BASE_HTML + '\n```';
 }
@@ -111,7 +125,7 @@ const server = http.createServer((req, res) => {
       res.end(JSON.stringify({ error: { message: 'invalid json' } }));
       return;
     }
-    if (REJECT_EXTENDED && (body.stream_options || body.thinking)) {
+    if (REJECT_EXTENDED && (body.stream_options || body.thinking || body.enable_thinking !== undefined)) {
       res.writeHead(400, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: { message: 'unknown field: stream_options/thinking' } }));
       return;

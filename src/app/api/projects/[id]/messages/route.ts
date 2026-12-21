@@ -1,10 +1,10 @@
 import { NextRequest } from 'next/server';
 import { getStore } from '@/lib/store';
-import { getClientIp } from '@/lib/owner';
+import { getClientIp, getOwner } from '@/lib/owner';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { sseResponse, sseStream } from '@/lib/sse';
-import { getProvider } from '@/lib/llm';
-import { runEdit } from '@/lib/pipeline';
+import { jsonError } from '@/lib/errors';
+import { getDeps, runEdit } from '@/lib/agents/orchestrator';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -12,34 +12,42 @@ export const maxDuration = 300;
 
 type Ctx = { params: Promise<{ id: string }> };
 
+/** 对话迭代：基于当前版本 HTML + 修改要求 → 新候选版本 → verifying + probe_request（SSE） */
 export async function POST(request: NextRequest, ctx: Ctx) {
+  const traceId = crypto.randomUUID();
   const { id } = await ctx.params;
   let body: { content?: unknown };
   try {
     body = await request.json();
   } catch {
-    return Response.json({ error: '请求格式错误' }, { status: 400 });
+    return jsonError('INVALID_ARGUMENT', '请求格式错误', { traceId });
   }
   const content = typeof body.content === 'string' ? body.content.trim() : '';
-  if (content.length < 2) return Response.json({ error: '请描述你想要的修改（至少 2 个字）' }, { status: 400 });
-  if (content.length > 1000) return Response.json({ error: '修改描述过长（最多 1000 字）' }, { status: 400 });
+  if (content.length < 2) return jsonError('INVALID_ARGUMENT', '请描述你想要的修改（至少 2 个字）', { traceId });
+  if (content.length > 1000) return jsonError('INVALID_ARGUMENT', '修改描述过长（最多 1000 字）', { traceId });
 
   const store = getStore();
   const project = await store.getProject(id);
-  if (!project) return Response.json({ error: '项目不存在' }, { status: 404 });
-  if (project.status === 'generating') return Response.json({ error: '应用正在生成中，请稍候' }, { status: 409 });
-  if (!project.currentVersionId) return Response.json({ error: '项目还没有可修改的版本' }, { status: 409 });
+  const owner = getOwner(request);
+  if (!project || !owner || project.owner !== owner) return jsonError('NOT_FOUND', '项目不存在', { traceId });
+  if (project.status !== 'ready' || !project.currentVersionId) {
+    return jsonError('STATE_CONFLICT', `当前状态不可迭代（status=${project.status}）`, { traceId });
+  }
+  const current = await store.getVersion(project.currentVersionId);
+  if (!current) return jsonError('STATE_CONFLICT', '当前版本不存在', { traceId });
 
   const rl = checkRateLimit(getClientIp(request));
-  if (!rl.ok) return Response.json({ error: rl.message }, { status: 429 });
+  if (!rl.ok) return jsonError('RATE_LIMITED', rl.message, { traceId, headers: { 'Retry-After': '60' } });
 
-  await store.updateProject(id, { status: 'generating' });
-  const { provider, model, plannerModel } = getProvider();
-  const deps = { store, provider, model, plannerModel };
+  const runId = crypto.randomUUID();
+  const moved = await store.casUpdateProject(id, { status: 'ready', activeRunId: null }, { status: 'building', activeRunId: runId });
+  if (!moved) return jsonError('STATE_CONFLICT', '状态冲突：项目正在处理中', { traceId });
 
+  await store.addMessage({ projectId: id, role: 'user', kind: 'edit', content }).catch(() => {});
+
+  const deps = getDeps();
   const stream = sseStream(async (emit, signal) => {
-    await runEdit(deps, project, content, emit, signal);
+    await runEdit(deps, { project: { ...project, status: 'building', activeRunId: runId }, current, instruction: content, runId }, emit, signal);
   }, request.signal);
-
   return sseResponse(stream);
 }

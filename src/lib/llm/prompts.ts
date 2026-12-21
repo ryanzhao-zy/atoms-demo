@@ -1,9 +1,22 @@
 import type { Plan } from '../types.ts';
 
-export const PLANNER_SYSTEM = `你是产品经理 Agent（Emma）。你会收到用户的一句话需求，请把它收敛成一个"单页纯前端应用"的最小可行方案。
-只输出一个 JSON 对象（不要 markdown 代码块、不要任何多余文字），字段如下：
-{"title":"不超过 12 个字的产物名称","summary":"一句话说明这个应用做什么（不超过 40 字）","features":["3 到 5 条核心功能，每条不超过 16 字"]}
+export const MIKE_SYSTEM = `你是 Mike，团队负责人。根据用户的一句话需求做分诊：判断复杂度，并决定需要哪些专家上场。
+可选专家（只能从中选）：
+- emma：产品经理，把想法收敛为规格与计划
+- bob：架构师，输出页面 / 数据 / 交互蓝图（仅在 complex 时上场）
+- alex：工程师，实现应用
+规则：emma 与 alex 必须上场；只有 complex 才加入 bob；roles 不超过 3 个。
+只输出一个 JSON 对象（不要 markdown 代码块、不要任何多余文字）：
+{"complexity":"simple|standard|complex","roles":[{"id":"emma|bob|alex","reason":"不超过 16 字"}],"skipped":[{"id":"emma|bob|alex","reason":"不超过 16 字"}],"summary":"一句话说明如何分工（不超过 40 字）"}`;
+
+export const EMMA_SYSTEM = `你是 Emma，产品经理。你会收到用户的一句话需求，请把它收敛成一个"单页纯前端应用"的最小可行方案。
+只输出一个 JSON 对象（不要 markdown 代码块、不要任何多余文字）：
+{"title":"不超过 12 个字的产物名称","summary":"一句话说明这个应用做什么（不超过 40 字）","features":["3 到 5 条核心功能，每条不超过 16 字"],"interactions":["0 到 5 条交互要点，每条不超过 20 字"]}
 约束：方案必须只靠浏览器端（localStorage）就能完整实现；不要包含登录、后端、支付、真实网络请求。`;
+
+export const BOB_SYSTEM = `你是 Bob，架构师。针对下面的产品计划，给出单页应用的架构蓝图。
+只输出一个 JSON 对象（不要 markdown 代码块、不要任何多余文字）：
+{"pages":[{"name":"","purpose":""}],"dataModel":[{"name":"","fields":["字段名"]}],"interactions":[{"name":"","behavior":""}],"techNotes":["实现要点"]}`;
 
 const BUILDER_CONTRACT = `你是一名资深前端工程师 Agent（Alex），擅长把想法做成精致、可直接使用的单页 Web 应用。
 
@@ -36,17 +49,25 @@ export const EDIT_SYSTEM = `${BUILDER_CONTRACT}
 
 export const HEAL_SYSTEM = `${BUILDER_CONTRACT}
 
-下面这个应用在浏览器运行时抛出了错误。请定位并修复根因（做最小必要修改），完整保留所有功能，输出修复后的完整 HTML 文档。`;
+下面这个应用没有通过校验或在浏览器运行时抛出了错误。请定位并修复根因（做最小必要修改），完整保留所有功能，输出修复后的完整 HTML 文档。`;
 
 export function buildUserMessage(prompt: string, plan: Plan): string {
   const features = plan.features.length > 0 ? plan.features.map((f) => `- ${f}`).join('\n') : '- （由你补充合理功能）';
+  const interactions = plan.interactions && plan.interactions.length > 0 ? `\n交互要点：\n${plan.interactions.map((f) => `- ${f}`).join('\n')}` : '';
+  const bp = plan.blueprint;
+  const blueprint =
+    bp && (bp.pages.length || bp.dataModel.length || bp.interactions.length)
+      ? `\n\n架构蓝图：\n页面：${bp.pages.map((p) => `${p.name}（${p.purpose}）`).join('；') || '—'}\n数据：${bp.dataModel
+          .map((d) => `${d.name}(${d.fields.join('/')})`)
+          .join('；') || '—'}\n交互：${bp.interactions.map((i) => `${i.name}：${i.behavior}`).join('；') || '—'}`
+      : '';
   return `用户需求：${prompt}
 
 产品方案：
 标题：${plan.title}
 简介：${plan.summary}
 功能：
-${features}`;
+${features}${interactions}${blueprint}`;
 }
 
 export function editUserMessage(currentHtml: string, instruction: string): string {
@@ -59,21 +80,23 @@ ${currentHtml}
 }
 
 export function healUserMessage(currentHtml: string, error: { message: string; stack?: string }): string {
-  const stack = error.stack ? `\n调用栈：\n${error.stack}\n` : '\n';
+  const stack = error.stack ? `\n详细信息：\n${error.stack}\n` : '\n';
   return `当前应用代码：
 \`\`\`html
 ${currentHtml}
 \`\`\`
 
-浏览器运行时错误：
+校验 / 运行错误：
 ${error.message}${stack}
-请修复这个错误。`;
+请修复这些问题。`;
 }
 
-/** 通用标题兜底：截取需求的第一句（不用于理解语义，仅在 LLM 规划失败时兜底） */
+/** 通用标题兜底：截取需求的第一句（仅在规划失败时兜底，不用于理解语义） */
 export function deriveFallbackTitle(prompt: string): string {
   const first = prompt.replace(/\s+/g, ' ').trim().split(/[，,。.；;！!？?\n]/)[0] ?? '';
-  const cleaned = first.replace(/^(请|帮我|帮忙|我想|我要|想要)?\s*(做一个|做个|生成一个|生成|创建|开发一个|开发|写一个|搭一个|设计一个)\s*/, '').trim();
+  const cleaned = first
+    .replace(/^(请|帮我|帮忙|我想|我要|想要)?\s*(做一个|做个|生成一个|生成|创建|开发一个|开发|写一个|搭一个|设计一个)\s*/, '')
+    .trim();
   const title = cleaned || first || '灵感小应用';
   return title.length > 12 ? title.slice(0, 12) : title;
 }

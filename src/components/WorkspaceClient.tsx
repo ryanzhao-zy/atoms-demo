@@ -27,18 +27,29 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import type { AgentId, MessageDTO, Plan, ProjectDetailDTO, ProjectDTO, SSEEvent, VersionMetaDTO } from '@/lib/types';
+import type {
+  AgentId,
+  MessageDTO,
+  Plan,
+  PlanDTO,
+  ProjectDetailDTO,
+  ProjectDTO,
+  ProjectStatus,
+  SSEEvent,
+  VerifyIssue,
+  VersionMetaDTO,
+} from '@/lib/types';
 import { AGENT_LABELS } from '@/lib/types';
 import { streamPost } from '@/lib/client/sse';
-import { getPreviewOrigin } from '@/lib/client/preview';
+import { getPreviewOrigin, versionRawUrl } from '@/lib/client/preview';
 import { cn, copyToClipboard, formatDuration, formatTokens, timeAgo } from '@/lib/client-utils';
 import { LogoMark, ModeBadge } from '@/components/Brand';
 
 interface ActiveRun {
-  kind: 'edit' | 'heal';
-  agent: AgentId;
-  text: string;
+  kind: 'plan' | 'build' | 'edit' | 'heal' | 'probe';
+  agent: AgentId | null;
   label: string;
+  text: string;
 }
 
 const KIND_META: Record<VersionMetaDTO['kind'], { label: string; icon: typeof Sparkles; tone: string }> = {
@@ -47,27 +58,89 @@ const KIND_META: Record<VersionMetaDTO['kind'], { label: string; icon: typeof Sp
   heal: { label: '自动修复', icon: Wrench, tone: 'text-ok bg-ok/10' },
 };
 
+const STATUS_META: Record<ProjectStatus, { label: string; cls: string; spin?: boolean }> = {
+  planning: { label: '规划中', cls: 'border-warn/25 bg-warn/10 text-warn', spin: true },
+  awaiting_approval: { label: '待确认计划', cls: 'border-accent/30 bg-accent/10 text-accent' },
+  building: { label: '构建中', cls: 'border-warn/25 bg-warn/10 text-warn', spin: true },
+  verifying: { label: '运行时自检中', cls: 'border-warn/25 bg-warn/10 text-warn', spin: true },
+  healing: { label: '自动修复中', cls: 'border-warn/25 bg-warn/10 text-warn', spin: true },
+  ready: { label: '已保存', cls: 'border-ok/20 bg-ok/10 text-ok' },
+  error: { label: '失败', cls: 'border-err/25 bg-err/10 text-err' },
+  racing: { label: '竞速中', cls: 'border-warn/25 bg-warn/10 text-warn', spin: true },
+};
+
 const QUICK_EDITS = ['换成暗色主题', '优化视觉与动效细节', '加一个搜索框'];
+const PROBE_WINDOW_MS = 2500;
 
 const ICON_BTN =
   'inline-flex size-8 items-center justify-center rounded-lg text-muted transition hover:bg-panel-2 hover:text-ink disabled:pointer-events-none disabled:opacity-35';
 
-function IconButton({
-  title,
-  onClick,
-  disabled,
-  children,
-}: {
-  title: string;
-  onClick: () => void;
-  disabled?: boolean;
-  children: ReactNode;
-}) {
+function IconButton({ title, onClick, disabled, children }: { title: string; onClick: () => void; disabled?: boolean; children: ReactNode }) {
   return (
     <button type="button" title={title} aria-label={title} onClick={onClick} disabled={disabled} className={ICON_BTN}>
       {children}
     </button>
   );
+}
+
+/** 客户端运行时探测：隐藏 iframe（第二 origin + bridge）收集 runtime-error */
+function runClientProbe(versionId: string, windowMs: number): Promise<VerifyIssue[]> {
+  return new Promise((resolve) => {
+    const src = `${getPreviewOrigin()}/api/versions/${versionId}/raw?bridge=1&probe=${Date.now()}`;
+    const iframe = document.createElement('iframe');
+    iframe.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-modals allow-popups');
+    iframe.setAttribute('aria-hidden', 'true');
+    iframe.tabIndex = -1;
+    iframe.style.cssText = 'position:fixed;width:390px;height:844px;left:-10000px;top:0;border:0;opacity:0;pointer-events:none;';
+    iframe.src = src;
+    const issues: VerifyIssue[] = [];
+    const seen = new Set<string>();
+    let done = false;
+    let timer = 0;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      window.removeEventListener('message', onMsg);
+      window.clearTimeout(timer);
+      try {
+        iframe.remove();
+      } catch {
+        /* ignore */
+      }
+      resolve(issues);
+    };
+    const onMsg = (e: MessageEvent) => {
+      if (e.source !== iframe.contentWindow) return;
+      const data = e.data as { __atoms?: number; type?: string; payload?: { message?: string; stack?: string } } | null;
+      if (!data || data.__atoms !== 1 || data.type !== 'runtime-error') return;
+      const message = String(data.payload?.message ?? '未知运行时错误');
+      if (/ResizeObserver loop/i.test(message)) return;
+      if (seen.has(message)) return;
+      seen.add(message);
+      issues.push({ code: 'RUNTIME_ERROR', severity: 'blocker', message: message.slice(0, 500), detail: data.payload?.stack?.slice(0, 1000) });
+    };
+    window.addEventListener('message', onMsg);
+    iframe.addEventListener(
+      'load',
+      () => {
+        window.clearTimeout(timer);
+        timer = window.setTimeout(finish, windowMs);
+      },
+      { once: true },
+    );
+    document.body.appendChild(iframe);
+    timer = window.setTimeout(finish, windowMs + 2500);
+  });
+}
+
+function normalizePlan(plan: Plan): Plan {
+  return {
+    title: (plan.title ?? '').trim() || '未命名应用',
+    summary: (plan.summary ?? '').trim(),
+    features: (plan.features ?? []).map((f) => f.trim()).filter(Boolean),
+    interactions: (plan.interactions ?? []).map((f) => f.trim()).filter(Boolean),
+    blueprint: plan.blueprint,
+  };
 }
 
 export default function WorkspaceClient({
@@ -81,8 +154,12 @@ export default function WorkspaceClient({
   const [project, setProject] = useState<ProjectDTO>(initial.project);
   const [messages, setMessages] = useState<MessageDTO[]>(initial.messages);
   const [versions, setVersions] = useState<VersionMetaDTO[]>(initial.versions);
+  const [plans, setPlans] = useState<PlanDTO[]>(initial.plans);
   const [previewVersionId, setPreviewVersionId] = useState<string | null>(
-    initial.project.currentVersionId ?? initial.versions[initial.versions.length - 1]?.id ?? null,
+    initial.project.currentVersionId ??
+      (initial.project.status === 'verifying' ? initial.versions[initial.versions.length - 1]?.id : undefined) ??
+      initial.versions[initial.versions.length - 1]?.id ??
+      null,
   );
   const [device, setDevice] = useState<'desktop' | 'mobile'>('desktop');
   const [refreshKey, setRefreshKey] = useState(0);
@@ -98,6 +175,12 @@ export default function WorkspaceClient({
   const [mounted, setMounted] = useState(false);
   const [previewOrigin, setPreviewOrigin] = useState('');
   const [pageOrigin, setPageOrigin] = useState('');
+  // 计划编辑
+  const [editTitle, setEditTitle] = useState('');
+  const [editSummary, setEditSummary] = useState('');
+  const [editFeatures, setEditFeatures] = useState('');
+  const [editInteractions, setEditInteractions] = useState('');
+  const [planDirty, setPlanDirty] = useState(false);
 
   const running = run !== null;
   const versionsById = useMemo(() => {
@@ -106,14 +189,16 @@ export default function WorkspaceClient({
     return map;
   }, [versions]);
   const previewVersion = previewVersionId ? versionsById[previewVersionId] : undefined;
+  const latestPlan = plans.length > 0 ? plans[plans.length - 1] : null;
   const isPreviewingCurrent = Boolean(previewVersionId && previewVersionId === project.currentVersionId);
   const shareUrl = pageOrigin ? `${pageOrigin}/p/${project.slug}` : '';
-  const iframeUrl = mounted && previewVersionId ? `${previewOrigin}/api/versions/${previewVersionId}/raw?bridge=1&r=${refreshKey}` : null;
+  const iframeUrl = mounted && previewVersionId ? versionRawUrl(previewVersionId, { bridge: false, cacheBust: refreshKey }) : null;
+  const statusMeta = STATUS_META[project.status] ?? STATUS_META.ready;
+  const pinnedVersion = project.publishedVersionId ? versionsById[project.publishedVersionId] : undefined;
 
-  const stateRef = useRef({ project, versions, previewVersionId, run });
-  stateRef.current = { project, versions, previewVersionId, run };
-  const healingRef = useRef<string | null>(null);
-  const healTimerRef = useRef<number | null>(null);
+  const stateRef = useRef({ project, versions, plans, previewVersionId, run });
+  stateRef.current = { project, versions, plans, previewVersionId, run };
+  const probingRef = useRef<string | null>(null);
   const streamRef = useRef<HTMLPreElement | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
@@ -132,7 +217,18 @@ export default function WorkspaceClient({
     setProject(data.project);
     setMessages(data.messages);
     setVersions(data.versions);
+    setPlans(data.plans ?? []);
   }, [project.id]);
+
+  // 最新计划 → 初始化编辑表单
+  useEffect(() => {
+    if (!latestPlan) return;
+    setEditTitle(latestPlan.plan.title ?? '');
+    setEditSummary(latestPlan.plan.summary ?? '');
+    setEditFeatures((latestPlan.plan.features ?? []).join('\n'));
+    setEditInteractions((latestPlan.plan.interactions ?? []).join('\n'));
+    setPlanDirty(false);
+  }, [latestPlan?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 计时
   useEffect(() => {
@@ -145,127 +241,200 @@ export default function WorkspaceClient({
     return () => window.clearInterval(id);
   }, [running]);
 
-  // 首屏/首次生成尚未完成时轮询详情
+  // 非终态且本客户端没有活跃流（例如刷新/其他标签页发起）：轮询详情
   useEffect(() => {
-    if (project.status !== 'generating' || running || versions.length > 0) return;
+    if (running) return;
+    if (!['planning', 'building', 'healing', 'verifying'].includes(project.status)) return;
+    if (project.status === 'verifying') return; // 由探测 effect 接管
     const id = window.setInterval(() => {
       void refreshDetail().catch(() => {});
     }, 2500);
     return () => window.clearInterval(id);
-  }, [project.status, running, versions.length, refreshDetail]);
+  }, [project.status, running, refreshDetail]);
 
   useEffect(() => {
     if (!previewVersionId && project.currentVersionId) setPreviewVersionId(project.currentVersionId);
   }, [previewVersionId, project.currentVersionId]);
 
-  // 对话区自动滚到底
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ block: 'end' });
-  }, [messages.length, running]);
+  }, [messages.length, running, project.status]);
 
-  // 流式输出框自动滚到底
   useEffect(() => {
     const el = streamRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [run?.text]);
 
-  const triggerHeal = useCallback(
-    async (err: { message: string; stack?: string }) => {
-      if (stateRef.current.run) return;
-      setRunError(null);
-      setNotice(null);
-      setRun({ kind: 'heal', agent: 'healer', text: '', label: AGENT_LABELS.healer });
-      const outcome: { versionId: string | null; error: string | null } = { versionId: null, error: null };
-      try {
-        await streamPost(`/api/projects/${project.id}/heal`, err, {
-          onEvent: (ev: SSEEvent) => {
-            if (ev.type === 'delta') {
-              setRun((prev) => (prev ? { ...prev, text: (prev.text + ev.text).slice(-3200) } : prev));
-            } else if (ev.type === 'version') {
-              outcome.versionId = ev.version.id;
-            } else if (ev.type === 'error') {
-              outcome.error = ev.message;
-            }
-          },
-        });
-      } catch (e) {
-        outcome.error = e instanceof Error ? e.message : '自动修复失败';
-      }
-      await refreshDetail().catch(() => {});
-      setRun(null);
-      if (outcome.versionId) {
-        setPreviewVersionId(outcome.versionId);
-        setNotice('检测到运行时错误，已自动修复并生成新版本');
-        window.setTimeout(() => setNotice((cur) => (cur && cur.includes('自动修复') ? null : cur)), 7000);
-      } else if (outcome.error) {
-        setRunError(`自动修复未完成：${outcome.error}`);
+  // ─── 探测 → /probe → （必要时）自愈 → 再探测 的循环 ──────────────────────────────
+  const triggerProbe = useCallback(
+    async (startVersionId: string) => {
+      let versionId: string | null = startVersionId;
+      let first = true;
+      while (versionId) {
+        probingRef.current = versionId;
+        setRun({ kind: first ? 'probe' : 'probe', agent: null, label: '运行时自检', text: '' });
+        first = false;
+        let issues: VerifyIssue[] = [];
+        try {
+          issues = await runClientProbe(versionId, PROBE_WINDOW_MS);
+        } catch {
+          issues = [];
+        }
+        const ok = issues.length === 0;
+        let nextProbe: string | null = null;
+        let failed: string | null = null;
+        let doneVersion: string | null = null;
+        try {
+          await streamPost(
+            `/api/projects/${project.id}/probe`,
+            { versionId, ok, issues },
+            {
+              onEvent: (ev: SSEEvent) => {
+                if (ev.type === 'stage') setRun((prev) => (prev ? { ...prev, label: ev.label, agent: ev.agent } : prev));
+                else if (ev.type === 'delta') setRun((prev) => (prev ? { ...prev, text: (prev.text + ev.text).slice(-3200) } : prev));
+                else if (ev.type === 'probe_request') {
+                  nextProbe = ev.versionId;
+                  setPreviewVersionId(ev.versionId);
+                } else if (ev.type === 'version') {
+                  doneVersion = ev.version.id;
+                } else if (ev.type === 'error') {
+                  failed = ev.message;
+                } else if (ev.type === 'done') {
+                  if (ev.status === 'verifying' && ev.versionId) nextProbe = nextProbe ?? ev.versionId;
+                }
+              },
+            },
+          );
+        } catch (err) {
+          failed = err instanceof Error ? err.message : '探测回报失败';
+        }
+        await refreshDetail().catch(() => {});
+        if (nextProbe) {
+          setPreviewVersionId(nextProbe);
+          versionId = nextProbe;
+          continue;
+        }
+        setRun(null);
+        if (failed) setRunError(failed);
+        if (doneVersion) setPreviewVersionId(doneVersion);
+        versionId = null;
       }
     },
     [project.id, refreshDetail],
   );
 
-  // 监听预览 iframe 上报的运行时错误 → 自动修复
+  // 页面加载 / 刷新后若处于 verifying：自动对候选版本发起探测
   useEffect(() => {
-    function onMessage(e: MessageEvent) {
-      const data = e.data as { __atoms?: number; type?: string; payload?: { message?: string; stack?: string } } | null;
-      if (!data || data.__atoms !== 1 || data.type !== 'runtime-error') return;
-      const msg = String(data.payload?.message ?? '未知运行时错误');
-      if (/ResizeObserver loop/i.test(msg)) return;
-      const st = stateRef.current;
-      const vid = st.previewVersionId;
-      if (!vid || st.run) return;
-      if (vid !== st.project.currentVersionId) return; // 只自动修复当前版本
-      if (healingRef.current === vid) return; // 每个版本最多自动修复一次
-      if (healTimerRef.current) window.clearTimeout(healTimerRef.current);
-      healTimerRef.current = window.setTimeout(() => {
-        const cur = stateRef.current;
-        if (cur.run || cur.previewVersionId !== cur.project.currentVersionId || healingRef.current === vid) return;
-        healingRef.current = vid;
-        void triggerHeal({ message: msg, stack: data.payload?.stack });
-      }, 700);
-    }
-    window.addEventListener('message', onMessage);
-    return () => {
-      window.removeEventListener('message', onMessage);
-      if (healTimerRef.current) window.clearTimeout(healTimerRef.current);
-    };
-  }, [triggerHeal]);
+    if (!mounted) return;
+    if (project.status !== 'verifying' || !project.activeRunId) return;
+    const cand = versions[versions.length - 1];
+    if (!cand) return;
+    if (probingRef.current === cand.id) return;
+    setPreviewVersionId(cand.id);
+    void triggerProbe(cand.id);
+  }, [mounted, project.status, project.activeRunId, versions, triggerProbe]);
 
-  async function runEditFlow() {
-    const text = input.trim();
-    if (text.length < 2 || stateRef.current.run) return;
+  // ─── 通用 SSE 流处理 ─────────────────────────────────────────────────────────
+  async function startRun(opts: {
+    url: string;
+    body: unknown;
+    kind: ActiveRun['kind'];
+    label: string;
+    agent: AgentId | null;
+    headers?: Record<string, string>;
+  }): Promise<string | null> {
+    if (stateRef.current.run) return '正在处理中，请稍候';
     setRunError(null);
     setNotice(null);
-    setInput('');
-    setRun({ kind: 'edit', agent: 'editor', text: '', label: AGENT_LABELS.editor });
-    const outcome: { versionId: string | null; error: string | null } = { versionId: null, error: null };
+    setRun({ kind: opts.kind, agent: opts.agent, label: opts.label, text: '' });
+    let pendingProbe: string | null = null;
+    let failed: string | null = null;
+    let doneVersion: string | null = null;
     try {
-      await streamPost(
-        `/api/projects/${project.id}/messages`,
-        { content: text },
-        {
-          onEvent: (ev: SSEEvent) => {
-            if (ev.type === 'delta') {
-              setRun((prev) => (prev ? { ...prev, text: (prev.text + ev.text).slice(-3200) } : prev));
-            } else if (ev.type === 'version') {
-              outcome.versionId = ev.version.id;
-            } else if (ev.type === 'error') {
-              outcome.error = ev.message;
-            }
-          },
+      const res = await streamPost(opts.url, opts.body, {
+        headers: opts.headers,
+        onEvent: (ev: SSEEvent) => {
+          if (ev.type === 'stage') {
+            setRun((prev) => (prev ? { ...prev, label: ev.label, agent: ev.agent } : prev));
+          } else if (ev.type === 'delta') {
+            setRun((prev) => (prev ? { ...prev, text: (prev.text + ev.text).slice(-3200) } : prev));
+          } else if (ev.type === 'probe_request') {
+            pendingProbe = ev.versionId;
+            setPreviewVersionId(ev.versionId);
+          } else if (ev.type === 'version') {
+            doneVersion = ev.version.id;
+          } else if (ev.type === 'error') {
+            failed = ev.message;
+          } else if (ev.type === 'done') {
+            if (ev.status === 'verifying' && ev.versionId) pendingProbe = pendingProbe ?? ev.versionId;
+          }
         },
-      );
+      });
+      if (res.json) {
+        // 幂等重放：刷新详情即可
+        await refreshDetail().catch(() => {});
+        setRun(null);
+        return null;
+      }
     } catch (err) {
-      outcome.error = err instanceof Error ? err.message : '修改失败';
+      failed = err instanceof Error ? err.message : '请求失败';
     }
     await refreshDetail().catch(() => {});
-    setRun(null);
-    if (outcome.versionId) {
-      setPreviewVersionId(outcome.versionId);
-    } else {
-      setRunError(outcome.error ?? '修改失败，请重试');
-      setInput(text);
+    if (pendingProbe) {
+      setPreviewVersionId(pendingProbe);
+      const pid = pendingProbe;
+      void (async () => {
+        setNotice(null);
+        await triggerProbe(pid);
+      })();
+      return null;
     }
+    setRun(null);
+    if (failed) {
+      setRunError(failed);
+      return failed;
+    }
+    if (doneVersion) setPreviewVersionId(doneVersion);
+    return null;
+  }
+
+  async function handlePlanAction(action: 'approve' | 'edit' | 'replan') {
+    if (!latestPlan) return;
+    let planPayload: Plan | undefined;
+    if (action === 'edit') {
+      planPayload = normalizePlan({
+        title: editTitle,
+        summary: editSummary,
+        features: editFeatures.split('\n').map((s) => s.trim()).filter(Boolean),
+        interactions: editInteractions.split('\n').map((s) => s.trim()).filter(Boolean),
+      });
+    }
+    await startRun({
+      url: `/api/projects/${project.id}/plan`,
+      body: { action, plan: planPayload },
+      headers: { 'Idempotency-Key': crypto.randomUUID() },
+      kind: action === 'replan' ? 'plan' : 'build',
+      label: action === 'replan' ? AGENT_LABELS.emma : AGENT_LABELS.alex,
+      agent: action === 'replan' ? 'emma' : 'alex',
+    });
+  }
+
+  async function sendEdit() {
+    const text = input.trim();
+    if (text.length < 2 || stateRef.current.run) return;
+    setInput('');
+    setMessages((prev) => [
+      ...prev,
+      { id: `local-${crypto.randomUUID()}`, projectId: project.id, role: 'user', kind: 'edit', content: text, versionId: null, createdAt: Date.now() },
+    ]);
+    const err = await startRun({
+      url: `/api/projects/${project.id}/messages`,
+      body: { content: text },
+      kind: 'edit',
+      label: AGENT_LABELS.editor,
+      agent: 'editor',
+    });
+    if (err) setInput(text);
   }
 
   async function handleRollback(versionId: string) {
@@ -277,8 +446,8 @@ export default function WorkspaceClient({
         body: JSON.stringify({ versionId }),
       });
       if (!res.ok) {
-        const data = (await res.json().catch(() => null)) as { error?: string } | null;
-        setRunError(data?.error ?? '恢复版本失败');
+        const data = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
+        setRunError(data?.error?.message ?? '恢复版本失败');
         return;
       }
       await refreshDetail().catch(() => {});
@@ -286,6 +455,25 @@ export default function WorkspaceClient({
       setNotice(null);
     } catch {
       setRunError('恢复版本失败，请检查网络');
+    }
+  }
+
+  async function setPublishMode(mode: 'latest' | 'pinned') {
+    try {
+      const targetVersion = mode === 'pinned' ? previewVersionId ?? project.currentVersionId : undefined;
+      const res = await fetch(`/api/projects/${project.id}/publish`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(mode === 'pinned' ? { mode, versionId: targetVersion } : { mode }),
+      });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
+        setRunError(data?.error?.message ?? '切换发布模式失败');
+        return;
+      }
+      await refreshDetail().catch(() => {});
+    } catch {
+      setRunError('切换发布模式失败，请检查网络');
     }
   }
 
@@ -313,15 +501,13 @@ export default function WorkspaceClient({
   }
 
   const hasVersions = versions.length > 0;
+  const awaitingApproval = project.status === 'awaiting_approval' && latestPlan?.status === 'draft';
 
   return (
     <div className="flex h-[100dvh] flex-col overflow-hidden bg-bg">
       {/* Top bar */}
       <header className="flex h-12 flex-none items-center gap-2.5 border-b border-line bg-panel/70 px-3">
-        <Link
-          href="/"
-          className="inline-flex items-center gap-1 rounded-lg px-1.5 py-1 text-xs text-muted transition hover:bg-panel-2 hover:text-ink"
-        >
+        <Link href="/" className="inline-flex items-center gap-1 rounded-lg px-1.5 py-1 text-xs text-muted transition hover:bg-panel-2 hover:text-ink">
           <ChevronLeft className="size-4" />
           首页
         </Link>
@@ -332,23 +518,16 @@ export default function WorkspaceClient({
           <Layers className="size-3" />
           {versions.length} 个版本
         </span>
-        {running || project.status === 'generating' ? (
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-warn/25 bg-warn/10 px-2.5 py-1 text-[11px] text-warn">
-            <LoaderCircle className="size-3 animate-spin" />
-            生成中
-          </span>
-        ) : (
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-ok/20 bg-ok/10 px-2.5 py-1 text-[11px] text-ok">
-            <Check className="size-3" />
-            已保存
-          </span>
-        )}
+        <span className={cn('inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px]', statusMeta.cls)}>
+          {statusMeta.spin ? <LoaderCircle className="size-3 animate-spin" /> : project.status === 'error' ? <CircleAlert className="size-3" /> : <Check className="size-3" />}
+          {statusMeta.label}
+        </span>
         <span className="hidden md:inline-flex">
           <ModeBadge llm={llmMode} />
         </span>
       </header>
 
-      <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,48%)_minmax(0,52%)] lg:grid-cols-[248px_360px_minmax(0,1fr)] lg:grid-rows-1">
+      <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,48%)_minmax(0,52%)] lg:grid-cols-[248px_380px_minmax(0,1fr)] lg:grid-rows-1">
         {/* Sidebar: version timeline */}
         <aside className="hidden min-h-0 flex-col border-r border-line bg-panel/35 lg:flex">
           <div className="border-b border-line px-4 py-4">
@@ -402,30 +581,18 @@ export default function WorkspaceClient({
               <>
                 <span className="text-err">确认删除？</span>
                 <div className="flex gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setConfirmDelete(false)}
-                    className="rounded-md border border-line-2 px-2 py-1 text-muted hover:text-ink"
-                  >
+                  <button type="button" onClick={() => setConfirmDelete(false)} className="rounded-md border border-line-2 px-2 py-1 text-muted hover:text-ink">
                     取消
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleDelete()}
-                    className="rounded-md bg-err/20 px-2 py-1 font-medium text-err hover:bg-err/30"
-                  >
+                  <button type="button" onClick={() => void handleDelete()} className="rounded-md bg-err/20 px-2 py-1 font-medium text-err hover:bg-err/30">
                     删除
                   </button>
                 </div>
               </>
             ) : (
               <>
-                <span className="text-dim">Nucleus · Demo</span>
-                <button
-                  type="button"
-                  onClick={() => setConfirmDelete(true)}
-                  className="inline-flex items-center gap-1 text-dim transition hover:text-err"
-                >
+                <span className="text-dim">Nucleus v1.0</span>
+                <button type="button" onClick={() => setConfirmDelete(true)} className="inline-flex items-center gap-1 text-dim transition hover:text-err">
                   <Trash2 className="size-3.5" />
                   删除项目
                 </button>
@@ -438,36 +605,144 @@ export default function WorkspaceClient({
         <section className="flex min-h-0 flex-col border-line bg-bg lg:border-r">
           <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-3.5 py-4">
             <div className="flex flex-col gap-3">
-              {messages.length === 0 && !run && (
+              {messages.length === 0 && !run && !awaitingApproval && (
                 <div className="rounded-2xl border border-dashed border-line-2 bg-panel/40 px-4 py-6 text-center text-xs leading-relaxed text-muted">
-                  {project.status === 'error' ? '首次生成失败，请返回首页重试。' : '应用正在生成中，完成后对话记录会出现在这里…'}
+                  {project.status === 'error' ? '本次生成失败，可返回首页重试。' : '应用正在处理中，完成后对话记录会出现在这里…'}
                 </div>
               )}
               {messages.map((m) => (
-                <MessageItem
-                  key={m.id}
-                  m={m}
-                  version={m.versionId ? versionsById[m.versionId] : undefined}
-                  currentVersionId={project.currentVersionId}
-                  onPreview={setPreviewVersionId}
-                />
+                <MessageItem key={m.id} m={m} version={m.versionId ? versionsById[m.versionId] : undefined} currentVersionId={project.currentVersionId} onPreview={setPreviewVersionId} />
               ))}
+
+              {/* 计划审批卡 / 计划摘要 */}
+              {latestPlan && awaitingApproval && (
+                <div className="animate-fade-up rounded-2xl border border-accent/35 bg-panel p-3.5">
+                  <div className="flex items-center gap-2 text-[10px] font-medium uppercase tracking-[0.12em] text-dim">
+                    <Sparkles className="size-3.5 text-accent" />
+                    Emma · 产品方案（待你确认）
+                  </div>
+                  <div className="mt-2.5 space-y-2">
+                    <label className="block">
+                      <span className="text-[10px] text-dim">标题</span>
+                      <input
+                        aria-label="计划标题"
+                        value={editTitle}
+                        disabled={running}
+                        onChange={(e) => {
+                          setEditTitle(e.target.value);
+                          setPlanDirty(true);
+                        }}
+                        className="mt-0.5 w-full rounded-lg border border-line bg-bg/70 px-2.5 py-1.5 text-sm font-semibold text-ink outline-none focus:border-accent/60 disabled:opacity-60"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="text-[10px] text-dim">简介</span>
+                      <textarea
+                        aria-label="计划简介"
+                        value={editSummary}
+                        rows={2}
+                        disabled={running}
+                        onChange={(e) => {
+                          setEditSummary(e.target.value);
+                          setPlanDirty(true);
+                        }}
+                        className="mt-0.5 w-full resize-none rounded-lg border border-line bg-bg/70 px-2.5 py-1.5 text-xs leading-relaxed text-ink outline-none focus:border-accent/60 disabled:opacity-60"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="text-[10px] text-dim">功能（一行一条）</span>
+                      <textarea
+                        aria-label="功能列表"
+                        value={editFeatures}
+                        rows={3}
+                        disabled={running}
+                        onChange={(e) => {
+                          setEditFeatures(e.target.value);
+                          setPlanDirty(true);
+                        }}
+                        className="mt-0.5 w-full resize-none rounded-lg border border-line bg-bg/70 px-2.5 py-1.5 text-xs leading-relaxed text-ink outline-none focus:border-accent/60 disabled:opacity-60"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="text-[10px] text-dim">交互要点（一行一条）</span>
+                      <textarea
+                        aria-label="交互要点"
+                        value={editInteractions}
+                        rows={2}
+                        disabled={running}
+                        onChange={(e) => {
+                          setEditInteractions(e.target.value);
+                          setPlanDirty(true);
+                        }}
+                        className="mt-0.5 w-full resize-none rounded-lg border border-line bg-bg/70 px-2.5 py-1.5 text-xs leading-relaxed text-ink outline-none focus:border-accent/60 disabled:opacity-60"
+                      />
+                    </label>
+                    {latestPlan.plan.blueprint && (
+                      <div className="rounded-lg border border-line bg-panel-2 p-2.5 text-[11px] leading-relaxed text-muted">
+                        <span className="text-ink">Bob 架构蓝图：</span>
+                        {latestPlan.plan.blueprint.pages.map((p) => `${p.name}（${p.purpose}）`).join('；')}
+                        {latestPlan.plan.blueprint.dataModel.length > 0 && ` · 数据：${latestPlan.plan.blueprint.dataModel.map((d) => d.name).join('/')}`}
+                      </div>
+                    )}
+                  </div>
+                  <div className="mt-3 flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={running}
+                      onClick={() => void handlePlanAction(planDirty ? 'edit' : 'approve')}
+                      className="btn-gradient inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-40"
+                    >
+                      <Check className="size-3.5" />
+                      {planDirty ? '保存修改并生成' : '批准并生成'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={running}
+                      onClick={() => void handlePlanAction('replan')}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-line-2 bg-panel-2 px-3 py-1.5 text-xs text-muted transition hover:text-ink disabled:opacity-40"
+                    >
+                      <RotateCw className="size-3.5" />
+                      重新规划
+                    </button>
+                    <span className="ml-auto text-[10px] text-dim">可以先改计划再批准</span>
+                  </div>
+                </div>
+              )}
+
+              {latestPlan && !awaitingApproval && (
+                <div className="rounded-2xl border border-line bg-panel p-3.5">
+                  <div className="flex items-center gap-2 text-[10px] font-medium uppercase tracking-[0.12em] text-dim">
+                    <Sparkles className="size-3.5 text-accent" />
+                    Emma · 产品方案
+                    <span className="ml-auto normal-case tracking-normal text-[10px] text-dim">v{latestPlan.version}</span>
+                  </div>
+                  <div className="mt-2 text-sm font-semibold">{latestPlan.plan.title}</div>
+                  {latestPlan.plan.summary && <div className="mt-0.5 text-xs leading-relaxed text-muted">{latestPlan.plan.summary}</div>}
+                  {latestPlan.plan.features.length > 0 && (
+                    <ul className="mt-2 flex flex-col gap-1">
+                      {latestPlan.plan.features.map((f) => (
+                        <li key={f} className="flex items-start gap-1.5 text-xs text-muted">
+                          <Check className="mt-0.5 size-3 shrink-0 text-ok" />
+                          {f}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+
               {run && (
                 <div className="animate-fade-up rounded-2xl border border-accent/25 bg-panel p-3.5">
                   <div className="flex items-center gap-2 text-[13px]">
-                    <LoaderCircle
-                      className={cn('size-4 animate-spin', run.kind === 'heal' ? 'text-ok' : 'text-accent')}
-                    />
-                    <span className="font-medium">
-                      {run.agent === 'healer' ? 'Healer' : 'Alex'} · {run.label}
-                    </span>
+                    <LoaderCircle className={cn('size-4 animate-spin', run.kind === 'heal' ? 'text-ok' : 'text-accent')} />
+                    <span className="font-medium">{run.label}</span>
                     <span className="ml-auto font-mono text-[11px] text-dim">{(elapsed / 1000).toFixed(1)}s</span>
                   </div>
                   <pre
                     ref={streamRef}
                     className="scroll-thin mt-2.5 max-h-36 overflow-y-auto whitespace-pre-wrap break-all rounded-xl bg-bg/80 p-2.5 font-mono text-[11px] leading-relaxed text-muted"
                   >
-                    {run.text || '思考中…'}
+                    {run.text || '处理中…'}
                   </pre>
                 </div>
               )}
@@ -475,12 +750,7 @@ export default function WorkspaceClient({
                 <div className="animate-fade-up flex items-start gap-2 rounded-xl border border-err/30 bg-err/10 px-3 py-2.5 text-xs text-err">
                   <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
                   <span className="flex-1 leading-relaxed">{runError}</span>
-                  <button
-                    type="button"
-                    aria-label="关闭"
-                    onClick={() => setRunError(null)}
-                    className="text-err/70 hover:text-err"
-                  >
+                  <button type="button" aria-label="关闭" onClick={() => setRunError(null)} className="text-err/70 hover:text-err">
                     <X className="size-3.5" />
                   </button>
                 </div>
@@ -491,17 +761,18 @@ export default function WorkspaceClient({
 
           {/* Composer */}
           <div className="flex-none border-t border-line bg-panel/50 p-3">
-            {!running && hasVersions && (
+            {!running && hasVersions && !awaitingApproval && (
               <div className="mb-2 flex flex-wrap gap-1.5">
                 {QUICK_EDITS.map((q) => (
                   <button
                     key={q}
                     type="button"
+                    disabled={project.status !== 'ready'}
                     onClick={() => {
                       setInput(q);
                       composerRef.current?.focus();
                     }}
-                    className="rounded-full border border-line bg-panel px-2.5 py-1 text-[11px] text-muted transition hover:border-accent/40 hover:text-ink"
+                    className="rounded-full border border-line bg-panel px-2.5 py-1 text-[11px] text-muted transition hover:border-accent/40 hover:text-ink disabled:opacity-40"
                   >
                     {q}
                   </button>
@@ -516,20 +787,26 @@ export default function WorkspaceClient({
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                     e.preventDefault();
-                    void runEditFlow();
+                    void sendEdit();
                   }
                 }}
                 rows={2}
-                disabled={running || !hasVersions}
-                placeholder={hasVersions ? '继续描述修改，例如：把主题换成暗色并加上搜索…' : '应用生成完成后，可以在这里继续迭代…'}
+                disabled={running || !hasVersions || project.status !== 'ready'}
+                placeholder={
+                  awaitingApproval
+                    ? '请先在上方确认计划…'
+                    : project.status === 'ready'
+                      ? '继续描述修改，例如：把主题换成暗色并加上搜索…'
+                      : '应用处理中，完成后可以继续迭代…'
+                }
                 className="w-full resize-none bg-transparent px-3 py-2.5 text-[13px] leading-relaxed text-ink outline-none placeholder:text-dim disabled:opacity-55"
               />
               <div className="flex items-center justify-between px-2 pb-2">
                 <span className="pl-1 text-[10px] text-dim">Enter 发送 · Shift+Enter 换行</span>
                 <button
                   type="button"
-                  onClick={() => void runEditFlow()}
-                  disabled={running || !hasVersions || input.trim().length < 2}
+                  onClick={() => void sendEdit()}
+                  disabled={running || !hasVersions || project.status !== 'ready' || input.trim().length < 2}
                   className="btn-gradient inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-semibold text-white transition disabled:opacity-35"
                 >
                   {running ? '生成中…' : '发送'}
@@ -544,9 +821,7 @@ export default function WorkspaceClient({
         <section className="flex min-h-0 flex-col bg-[#08080c]">
           <div className="flex h-12 flex-none items-center gap-2 border-b border-line bg-panel/60 px-2.5 sm:px-3">
             <div className="flex min-w-0 items-center gap-2">
-              <span className="rounded-md border border-line-2 bg-panel-2 px-1.5 py-0.5 font-mono text-[11px] text-ink">
-                v{previewVersion?.number ?? '–'}
-              </span>
+              <span className="rounded-md border border-line-2 bg-panel-2 px-1.5 py-0.5 font-mono text-[11px] text-ink">v{previewVersion?.number ?? '–'}</span>
               {isPreviewingCurrent ? (
                 <span className="hidden items-center gap-1.5 text-xs text-ok sm:inline-flex">
                   <span className="size-1.5 rounded-full bg-ok" />
@@ -555,7 +830,7 @@ export default function WorkspaceClient({
               ) : (
                 <span className="hidden items-center gap-1.5 text-xs text-warn sm:inline-flex">
                   <History className="size-3" />
-                  历史版本
+                  {project.status === 'verifying' ? '候选版本 · 自检中' : '历史版本'}
                 </span>
               )}
               <select
@@ -570,7 +845,7 @@ export default function WorkspaceClient({
                   </option>
                 ))}
               </select>
-              {!isPreviewingCurrent && previewVersionId && (
+              {!isPreviewingCurrent && previewVersionId && project.status === 'ready' && (
                 <button
                   type="button"
                   disabled={running}
@@ -583,22 +858,10 @@ export default function WorkspaceClient({
             </div>
 
             <div className="mx-auto hidden items-center gap-0.5 rounded-lg border border-line bg-bg/60 p-0.5 sm:flex">
-              <button
-                type="button"
-                title="桌面视图"
-                aria-label="桌面视图"
-                onClick={() => setDevice('desktop')}
-                className={cn('rounded-md p-1.5 transition', device === 'desktop' ? 'bg-panel-3 text-ink' : 'text-dim hover:text-muted')}
-              >
+              <button type="button" title="桌面视图" aria-label="桌面视图" onClick={() => setDevice('desktop')} className={cn('rounded-md p-1.5 transition', device === 'desktop' ? 'bg-panel-3 text-ink' : 'text-dim hover:text-muted')}>
                 <Monitor className="size-4" />
               </button>
-              <button
-                type="button"
-                title="手机视图"
-                aria-label="手机视图"
-                onClick={() => setDevice('mobile')}
-                className={cn('rounded-md p-1.5 transition', device === 'mobile' ? 'bg-panel-3 text-ink' : 'text-dim hover:text-muted')}
-              >
+              <button type="button" title="手机视图" aria-label="手机视图" onClick={() => setDevice('mobile')} className={cn('rounded-md p-1.5 transition', device === 'mobile' ? 'bg-panel-3 text-ink' : 'text-dim hover:text-muted')}>
                 <Smartphone className="size-4" />
               </button>
             </div>
@@ -621,56 +884,62 @@ export default function WorkspaceClient({
                 <ExternalLink className="size-4" />
               </a>
               <div className="relative ml-1">
-                <button
-                  type="button"
-                  onClick={() => setShareOpen((s) => !s)}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-ink px-2.5 py-1.5 text-xs font-semibold text-bg transition hover:bg-white"
-                >
+                <button type="button" onClick={() => setShareOpen((s) => !s)} className="inline-flex items-center gap-1.5 rounded-lg bg-ink px-2.5 py-1.5 text-xs font-semibold text-bg transition hover:bg-white">
                   <Share2 className="size-3.5" />
                   发布
                 </button>
                 {shareOpen && (
                   <>
                     <div className="fixed inset-0 z-30" onClick={() => setShareOpen(false)} />
-                    <div className="animate-fade-up absolute right-0 top-[calc(100%+8px)] z-40 w-[min(86vw,340px)] rounded-xl border border-line-2 bg-panel-2 p-3.5 shadow-2xl">
+                    <div className="animate-fade-up absolute right-0 top-[calc(100%+8px)] z-40 w-[min(86vw,360px)] rounded-xl border border-line-2 bg-panel-2 p-3.5 shadow-2xl">
                       <div className="flex items-center justify-between">
                         <div className="text-sm font-semibold">发布链接</div>
-                        <button
-                          type="button"
-                          aria-label="关闭"
-                          onClick={() => setShareOpen(false)}
-                          className="text-dim hover:text-ink"
-                        >
+                        <button type="button" aria-label="关闭" onClick={() => setShareOpen(false)} className="text-dim hover:text-ink">
                           <X className="size-4" />
                         </button>
                       </div>
-                      <p className="mt-1 text-[11px] leading-relaxed text-muted">
-                        任何拿到链接的人都能直接打开并使用这个应用（无需登录，始终指向当前版本）。
-                      </p>
+                      <p className="mt-1 text-[11px] leading-relaxed text-muted">任何拿到链接的人都能直接打开并使用这个应用（无需登录）。</p>
                       <div className="mt-3 flex items-center gap-1.5 rounded-lg border border-line bg-bg/70 p-1 pl-2.5">
                         <Link2 className="size-3.5 shrink-0 text-dim" />
-                        <input
-                          readOnly
-                          value={shareUrl}
-                          onFocus={(e) => e.currentTarget.select()}
-                          className="min-w-0 flex-1 bg-transparent py-1 font-mono text-[11px] text-ink outline-none"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => void copyShare()}
-                          className="inline-flex shrink-0 items-center gap-1 rounded-md bg-accent px-2.5 py-1.5 text-[11px] font-semibold text-white transition hover:brightness-110"
-                        >
+                        <input readOnly value={shareUrl} onFocus={(e) => e.currentTarget.select()} className="min-w-0 flex-1 bg-transparent py-1 font-mono text-[11px] text-ink outline-none" />
+                        <button type="button" onClick={() => void copyShare()} className="inline-flex shrink-0 items-center gap-1 rounded-md bg-accent px-2.5 py-1.5 text-[11px] font-semibold text-white transition hover:brightness-110">
                           {copied ? <Check className="size-3" /> : <Copy className="size-3" />}
                           {copied ? '已复制' : '复制'}
                         </button>
                       </div>
+                      <div className="mt-3 rounded-lg border border-line bg-bg/50 p-2.5">
+                        <div className="text-[11px] font-medium text-ink">发布模式</div>
+                        <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+                          <button
+                            type="button"
+                            disabled={project.status !== 'ready'}
+                            onClick={() => void setPublishMode('latest')}
+                            className={cn(
+                              'rounded-lg border px-2 py-1.5 text-left text-[11px] transition disabled:opacity-40',
+                              project.publishMode === 'latest' ? 'border-accent/50 bg-accent/10 text-ink' : 'border-line text-muted hover:text-ink',
+                            )}
+                          >
+                            <div className="font-medium">始终最新</div>
+                            <div className="mt-0.5 text-[10px] text-dim">跟随当前版本</div>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={project.status !== 'ready' || !previewVersionId}
+                            onClick={() => void setPublishMode('pinned')}
+                            className={cn(
+                              'rounded-lg border px-2 py-1.5 text-left text-[11px] transition disabled:opacity-40',
+                              project.publishMode === 'pinned' ? 'border-accent/50 bg-accent/10 text-ink' : 'border-line text-muted hover:text-ink',
+                            )}
+                          >
+                            <div className="font-medium">固定版本</div>
+                            <div className="mt-0.5 text-[10px] text-dim">
+                              {pinnedVersion ? `当前固定在 v${pinnedVersion.number}` : `固定为 v${previewVersion?.number ?? '–'}`}
+                            </div>
+                          </button>
+                        </div>
+                      </div>
                       <div className="mt-3 flex items-center justify-between text-xs">
-                        <a
-                          href={shareUrl || '#'}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 text-accent hover:underline"
-                        >
+                        <a href={shareUrl || '#'} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-accent hover:underline">
                           打开发布页 <ExternalLink className="size-3" />
                         </a>
                         <span className="text-[10px] text-dim">URL 不可猜测 · 匿名可访问</span>
@@ -694,7 +963,7 @@ export default function WorkspaceClient({
             {running && (
               <div className="absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full border border-accent/30 bg-panel/95 px-3.5 py-1.5 text-xs text-accent shadow-xl backdrop-blur">
                 <LoaderCircle className="size-3.5 animate-spin" />
-                {run?.kind === 'heal' ? '检测到运行时错误，Agent 正在自动修复' : `Agent 正在生成 v${versions.length + 1}`}
+                {run?.label}
                 <span className="font-mono text-dim">{(elapsed / 1000).toFixed(1)}s</span>
               </div>
             )}
@@ -710,7 +979,6 @@ export default function WorkspaceClient({
                     sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-downloads"
                     referrerPolicy="no-referrer"
                   />
-                  {running && <div className="pointer-events-none absolute inset-0 bg-bg/30" />}
                 </div>
               ) : (
                 <div className="relative h-full max-h-[780px] w-[min(100%,390px)] overflow-hidden rounded-[30px] border-[6px] border-[#1b1b25] bg-white shadow-[0_24px_60px_-30px_rgba(0,0,0,.85)]">
@@ -722,7 +990,6 @@ export default function WorkspaceClient({
                     sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-downloads"
                     referrerPolicy="no-referrer"
                   />
-                  {running && <div className="pointer-events-none absolute inset-0 bg-bg/30" />}
                 </div>
               )
             ) : (
@@ -730,18 +997,15 @@ export default function WorkspaceClient({
                 {project.status === 'error' ? (
                   <>
                     <CircleAlert className="size-6 text-err" />
-                    <span>首次生成失败，没有可预览的版本</span>
-                    <Link
-                      href="/"
-                      className="rounded-lg border border-line-2 bg-panel-2 px-3 py-1.5 text-xs text-ink transition hover:bg-panel-3"
-                    >
+                    <span>没有可预览的版本</span>
+                    <Link href="/" className="rounded-lg border border-line-2 bg-panel-2 px-3 py-1.5 text-xs text-ink transition hover:bg-panel-3">
                       返回首页重新尝试
                     </Link>
                   </>
                 ) : (
                   <>
                     <LoaderCircle className="size-5 animate-spin text-accent" />
-                    <span>应用生成中，完成后会自动出现在这里…</span>
+                    <span>{awaitingApproval ? '等待你确认计划…' : '应用生成中，完成后会自动出现在这里…'}</span>
                   </>
                 )}
               </div>
@@ -750,9 +1014,7 @@ export default function WorkspaceClient({
         </section>
       </div>
 
-      {codeOpen && previewVersion && (
-        <CodeModal version={previewVersion} onClose={() => setCodeOpen(false)} />
-      )}
+      {codeOpen && previewVersion && <CodeModal version={previewVersion} onClose={() => setCodeOpen(false)} />}
     </div>
   );
 }
@@ -807,26 +1069,17 @@ function MessageItem({
         </div>
         <div className="mt-2 text-sm font-semibold">{plan.title}</div>
         {plan.summary && <div className="mt-0.5 text-xs leading-relaxed text-muted">{plan.summary}</div>}
-        {plan.features.length > 0 && (
-          <ul className="mt-2.5 flex flex-col gap-1">
-            {plan.features.map((f) => (
-              <li key={f} className="flex items-start gap-1.5 text-xs text-muted">
-                <Check className="mt-0.5 size-3 shrink-0 text-ok" />
-                {f}
-              </li>
-            ))}
-          </ul>
-        )}
       </div>
     );
   }
 
   if (m.role === 'assistant' && m.kind === 'result') {
+    const failed = m.content.startsWith('失败（') || m.content.startsWith('自检未通过');
     return (
       <div className="animate-fade-up rounded-2xl border border-line bg-panel p-3.5">
         <div className="flex items-start gap-2.5">
-          <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-ok/15 text-ok">
-            <Check className="size-3" />
+          <span className={cn('mt-0.5 grid size-5 shrink-0 place-items-center rounded-full', failed ? 'bg-err/15 text-err' : 'bg-ok/15 text-ok')}>
+            {failed ? <CircleAlert className="size-3" /> : <Check className="size-3" />}
           </span>
           <div className="min-w-0 flex-1">
             <div className="text-[13px] font-medium leading-snug text-ink">{m.content}</div>
@@ -837,9 +1090,7 @@ function MessageItem({
                 <span className="max-w-[140px] truncate font-mono" title={version.model}>
                   {(version.model || 'mock').split('/').pop()}
                 </span>
-                {version.id === currentVersionId && (
-                  <span className="rounded bg-accent/15 px-1.5 py-px font-medium text-accent">当前</span>
-                )}
+                {version.id === currentVersionId && <span className="rounded bg-accent/15 px-1.5 py-px font-medium text-accent">当前</span>}
               </div>
             )}
           </div>
@@ -906,20 +1157,12 @@ function CodeModal({ version, onClose }: { version: VersionMetaDTO; onClose: () 
   const bytes = code ? new Blob([code]).size : 0;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3 backdrop-blur-sm sm:p-6"
-      onClick={onClose}
-    >
-      <div
-        className="flex h-[82vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-line-2 bg-panel shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3 backdrop-blur-sm sm:p-6" onClick={onClose}>
+      <div className="flex h-[82vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-line-2 bg-panel shadow-2xl" onClick={(e) => e.stopPropagation()}>
         <div className="flex h-12 flex-none items-center gap-2.5 border-b border-line px-4">
           <Code2 className="size-4 text-accent" />
           <span className="text-sm font-semibold">v{version.number} 源码</span>
-          <span className="text-[11px] text-dim">
-            {lines > 0 ? `${lines} 行 · ${(bytes / 1024).toFixed(1)} KB · 单文件 HTML` : '加载中…'}
-          </span>
+          <span className="text-[11px] text-dim">{lines > 0 ? `${lines} 行 · ${(bytes / 1024).toFixed(1)} KB · 单文件 HTML` : '加载中…'}</span>
           <div className="ml-auto flex items-center gap-1.5">
             <button
               type="button"
@@ -937,28 +1180,16 @@ function CodeModal({ version, onClose }: { version: VersionMetaDTO; onClose: () 
               {copied ? <Check className="size-3.5 text-ok" /> : <Copy className="size-3.5" />}
               {copied ? '已复制' : '复制'}
             </button>
-            <button
-              type="button"
-              disabled={!code}
-              onClick={download}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-line-2 bg-panel-2 px-2.5 py-1.5 text-xs text-muted transition hover:text-ink disabled:opacity-40"
-            >
+            <button type="button" disabled={!code} onClick={download} className="inline-flex items-center gap-1.5 rounded-lg border border-line-2 bg-panel-2 px-2.5 py-1.5 text-xs text-muted transition hover:text-ink disabled:opacity-40">
               <Download className="size-3.5" />
               下载 HTML
             </button>
-            <button
-              type="button"
-              aria-label="关闭"
-              onClick={onClose}
-              className="ml-1 grid size-8 place-items-center rounded-lg text-dim transition hover:bg-panel-2 hover:text-ink"
-            >
+            <button type="button" aria-label="关闭" onClick={onClose} className="ml-1 grid size-8 place-items-center rounded-lg text-dim transition hover:bg-panel-2 hover:text-ink">
               <X className="size-4" />
             </button>
           </div>
         </div>
-        <pre className="scroll-thin min-h-0 flex-1 overflow-auto whitespace-pre p-4 font-mono text-[12px] leading-relaxed text-muted">
-          {code ?? '加载中…'}
-        </pre>
+        <pre className="scroll-thin min-h-0 flex-1 overflow-auto whitespace-pre p-4 font-mono text-[12px] leading-relaxed text-muted">{code ?? '加载中…'}</pre>
       </div>
     </div>
   );
