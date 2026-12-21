@@ -183,7 +183,7 @@ Atoms 的 0→1 是三段路：**可信主链路 → 平台能力（Race / Visua
 | NUC-114 | 执行 | **护栏、配额与授权**：IP 限流、全站日上限、每日生成配额（默认 20；准入 hold → 失败/取消/中断按 runId 幂等返还）、对象级授权（写接口 owner 校验、跨 owner 404）、可取消、中文错误 | 必做 |
 | NUC-116 | 执行 | **API 契约硬化**：统一错误信封（`code / message / retryable / traceId`）；`Idempotency-Key` + `idempotency_keys` 唯一约束 + 响应重放（`POST /projects`、`POST /plan`）；状态码：400 参数 / 422 语义（`VALIDATION_FAILED`、`RETRY_EXHAUSTED`、`QUOTA_EXCEEDED`）/ 409 状态与幂等冲突、确认过期 / 429 限流（`RATE_LIMITED` + `Retry-After`） | 必做 |
 | NUC-117 | 执行 | **并发与恢复硬化**：`active_run_id` fencing CAS；reaper 回收非终态超时 → `error(INTERRUPTED)`；审批过期 `plans.expires_at` → `CONFIRM_EXPIRED`；LLM 超时/断流不自动重发 | 必做 |
-| NUC-118 | 执行 | **健康探针**：`/api/health/live`（进程活）、`/api/health/ready`（DB ping + 必需 env，失败 503）、`/api/health` 兼容别名 | 必做 |
+| NUC-118 | 执行 | **健康探针**：`/api/health/live`（进程活，不查依赖）、`/api/health/ready`（DB ping，失败 503）、`/api/health` 兼容别名 → ready | 必做 |
 | NUC-115 | 执行 | **发布模式**：`latest / pinned` + `published_version_id` + 发布浮层 | 必做 |
 | NUC-121 | 观测 | **runs 埋点**：LLM 调用 + 校验/探测/重试全部记录（含 `prompt_version`、ttft_ms、cost_est、error_code；`traceId = runId`） | 必做 |
 | NUC-122 | 观测 | **`/admin` 运行台**：`ADMIN_TOKEN`；成功率、P50/P95/P99 时长、TTFT、成本、失败 Top、最近 runs 明细（最小版 = 指标卡 + 最近 runs 表；图表细节为争取项） | 必做 |
@@ -339,8 +339,8 @@ Race（默认路径）、Visual Editor、Cloud Lite、Credits 账本、Discover/
 | 构建校验失败 | 回灌模型修复（≤1 次）；仍失败 → `error` + 原因 |
 | 运行时探测超时 | 视为通过（warning），不阻塞交付 |
 | 自愈失败 | 保留原版本并标注「自检未通过」 |
-| 限流触发 | 429 `RATE_LIMITED` + `Retry-After` + 提示语 |
-| 配额耗尽（owner 每日 / 全站日上限） | 422 `QUOTA_EXCEEDED` + 剩余额度提示（语义不满足约束，对应 ADR-002） |
+| 限流触发（每 IP 每小时 / 全站日上限） | 429 `RATE_LIMITED` + `Retry-After` + 提示语 |
+| owner 每日配额耗尽（`quotas`） | 422 `QUOTA_EXCEEDED` + 剩余额度提示（语义不满足约束，对应 ADR-002） |
 | 任意调用取消 / 失败 | 状态回 `error`（或 `ready` 保留旧版本）；写 runs；配额按 runId 返还 |
 | 非法 / 冲突 / 重复 / 过期请求 | 400 `INVALID_ARGUMENT`（参数 / 格式）；422 `VALIDATION_FAILED`·`RETRY_EXHAUSTED`（语义校验）；409 `STATE_CONFLICT`·`IDEMPOTENCY_CONFLICT`·`CONFIRM_EXPIRED`·`HEAL_BUDGET_EXHAUSTED`；同键同 body 重放首次响应 |
 | 进程中断 / 非终态超时 | reaper CAS 置 `error(INTERRUPTED)`；配额返还；LLM 调用不自动重发 |
@@ -446,7 +446,7 @@ T0 = 12-21 18:30（立项定稿）；提交截止 12-23 04:00。工作量估算�
 | 平台能力 | v1.1 | Race Mode（N=2→N=4、四类评分）、Visual Editor、版本 diff |
 | | v1.2 | Cloud（OIDC、托管 Postgres、对象存储、预览/生产环境、Stripe）、Credits 计费（套餐 / 日额度 / 结转）、长任务队列与断线续传 |
 | | v1.3 | Discover / Remix / 模板、账号与团队协作、自定义域名、GitHub 同步导出 |
-| | v1.4 | worker 池、限流/配额迁 Redis、schema 版本化与 migration 工具、缓存与性能、外部 APM |
+| | v1.4 | worker 池、限流/配额迁 Redis、迁移脚本多版本化与回滚（当前为单版本 `scripts/migrate.ts`）、缓存与性能、外部 APM |
 | 商业化与增长 | v2.0 | 增长 Agent（Sarah SEO / Adrian Ads / David 数据分析，GA4 / GSC / Ads）、多模态品类、多文件工程 + 真实沙箱 + 生成后端 schema、移动端、协作与支付、异构后端服务 |
 
 P1 未完成项（`NUC-131~137`）自动成为 v1.x 首批需求。

@@ -11,7 +11,7 @@
 - **确定性执行**：状态机 `planning → awaiting_approval → building → verifying → healing → ready / error`；CAS + `active_run_id` fencing；产物契约校验（9 项 + 截断检测）失败回灌模型修复 ≤1 次；客户端运行时探测（隐藏 iframe + bridge 2.5s）→ 失败触发 Healer 自愈（每版本 ≤1 次熔断）→ 复验。
 - **发布模式**：`latest`（始终最新）/ `pinned`（固定版本）；`/p/[slug]` 公开访问；版本时间线可预览、回滚。
 - **服务端可靠性基线**：统一错误信封 `{code, message, retryable, traceId}`；`Idempotency-Key` + 唯一约束 + 响应重放；对象级授权（写接口校验 owner，跨 owner 404）；配额准入 hold → 失败/取消/中断按 runId 返还；reaper 回收非终态超时（`INTERRUPTED`）与过期计划（`CONFIRM_EXPIRED`）；`/api/health/live` + `/api/health/ready`；显式迁移（生产不自动建表）。
-- **可观测闭环**：`runs` 记录每次 LLM / 工具调用（agent、tool、model、prompt_version、tokens、cost_est、duration、ttft、error_code）；`/admin` 运行台（`ADMIN_TOKEN`，成功率、P50/P95/P99、TTFT、成本、失败 Top）；`scripts/eval.mjs`（待补）。
+- **可观测闭环**：`runs` 记录每次 LLM / 工具调用（agent、tool、model、prompt_version、tokens、cost_est、duration、ttft、error_code）；`/admin` 运行台（`ADMIN_TOKEN`，成功率、P50/P95/P99、TTFT、成本、失败 Top）；`pnpm eval` 评测 harness（10 prompts + 真实浏览器探测，报告落 `docs/eval/`）。
 
 ## 快速开始
 
@@ -52,6 +52,50 @@ SSE 事件为封套 `{v:1, ts, type, …}`：`project` `stage` `triage` `plan_dr
 | HTTP 冒烟 `pnpm smoke` | ✅ 17 项（mock，SQLite；Postgres 后端同样 17 项通过） |
 | 浏览器 E2E `pnpm e2e` | ✅ 11 项：计划编辑批准 → 构建 → 客户端探测 → ready → 沙箱/交互 → 刷新持久化 → 注入 bug → 探测 → 自愈 → 回滚 → 发布 pinned → 源码 → `/admin` → 移动端 |
 | 真实模型 `pnpm check:live --edit` | ✅ `qwen3.8-flash`：规划 3.2s（分诊 + 计划）；构建 45.0s / 6,417 tokens / 436 行 HTML；迭代 44.0s |
+| 评测 `pnpm eval`（live，10 prompts） | ✅ 可运行率 **10/10**；自愈触发 1 次且成功；TTFT P50 611ms；构建 P50 55.2s；吞吐 94,301 tokens（[基线报告](docs/eval/report-2026-12-21-live-baseline.md)）。调优（自检清单 + Healer 全局修复规则）后复测 dashboard/todo/ledger 3/3 一次通过，dashboard 不再触发自愈（[对比](docs/eval/report-2026-12-21-live-baseline.md#调优对比nuc-1242026-12-21)） |
+
+## 评测
+
+```bash
+node scripts/eval.mjs                      # 全量 10 条（docs/eval/prompts.json）→ docs/eval/report-<date>.md
+node scripts/eval.mjs --only dashboard     # 抽测
+node scripts/eval.mjs --limit 3            # 前 N 条
+```
+
+评测流程：`mode=fast` 创建 → 构建 → **Playwright 真实浏览器加载产物 2.5s 采集 pageerror** → `POST /probe` → 有错则 Healer 自愈 → 复验 → ready；汇总「可运行率 / 静态重试率 / 自愈触发与成功率 / 端到端与构建 P50·P95 / TTFT / tokens / 成本估算」。
+基线报告：[docs/eval/report-2026-12-21-live-baseline.md](docs/eval/report-2026-12-21-live-baseline.md)（含 NUC-124 调优对比）；调优复测：[docs/eval/report-2026-12-21-live-tuned.md](docs/eval/report-2026-12-21-live-tuned.md)。
+
+## 部署与 CI
+
+### 方案 A：Docker（单机 / 自托管，推荐用于无 Vercel 账号时）
+
+```bash
+# SQLite + 持久卷（零外部依赖）；启动时显式执行迁移 scripts/migrate.ts
+docker build -t nucleus --build-arg NEXT_PUBLIC_PREVIEW_ORIGIN=https://preview.example.com .
+docker run -d -p 3000:3000 -v nucleus-data:/app/data \
+  -e LLM_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1 \
+  -e LLM_API_KEY=... -e LLM_MODEL=qwen3.8-flash -e LLM_ENABLE_THINKING=false \
+  -e LLM_MAX_OUTPUT_TOKENS=16384 -e ADMIN_TOKEN=... -e ALLOW_SEED=1 nucleus
+
+# 或 app + Postgres
+LLM_API_KEY=... NEXT_PUBLIC_PREVIEW_ORIGIN=https://preview.example.com docker compose up -d --build
+```
+
+- 自托管时「第二 origin」可用同服务器的另一个域名/端口（`NEXT_PUBLIC_PREVIEW_ORIGIN` 是构建期 build arg）。
+- 已用本地等价物验证：生产构建 → `node scripts/migrate.ts` → `next start`（health / home / API 200）。
+
+### 方案 B：Vercel + Neon
+
+1. Neon 建库，复制 **pooled** 连接串；本地执行迁移：`DATABASE_URL=<pooled> pnpm db:migrate`。
+2. Vercel 导入 GitHub 仓库（Framework: Next.js），配置环境变量：`DATABASE_URL`、`LLM_BASE_URL / LLM_API_KEY / LLM_MODEL / LLM_ENABLE_THINKING / LLM_MAX_OUTPUT_TOKENS`、`NEXT_PUBLIC_PREVIEW_ORIGIN`（第二域名，构建期内联）、`ADMIN_TOKEN`、`PG_POOL_MAX=2`、`ALLOW_SEED=1`、`DAILY_GENERATION_QUOTA`。
+3. 部署后访问 `/api/health/ready` 确认 `db=postgres, llm.mode=live`；`BASE_URL=https://<domain> pnpm seed` 生成种子 Gallery；手机流量 + 无痕窗口走一遍主链路。
+
+> 当前状态：本机无任何部署账号/凭据，**线上尚未部署**；部署配置（Dockerfile / docker-compose / 迁移 / 健康检查 / 种子脚本）已就绪，登录任一平台即可上线。
+
+### CI
+
+`.github/workflows/ci.yml`：push / PR → `pnpm install` → `pnpm db:migrate` → `typecheck` → `test` → `build` → 启动 mock 服务 → `smoke` + `e2e`（Ubuntu + Chrome）。
+> 推送 workflow 文件需要 GitHub token 具备 `workflow` scope（当前 `gh` 登录为 `repo, read:org, gist`）：执行 `gh auth refresh -h github.com -s workflow` 后提交并推送。
 
 ## 目录
 

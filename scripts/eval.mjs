@@ -151,14 +151,15 @@ async function main() {
           headers: { 'Content-Type': 'application/json', cookie },
           body: JSON.stringify({ versionId: probeReq.versionId, ok: blockers.length === 0, issues: blockers }),
         });
-        probeEvs.push(...(await readSSE(probeRes)));
-        if (probeEvs.some((e) => e.type === 'heal')) {
+        const roundEvents = await readSSE(probeRes);
+        probeEvs.push(...roundEvents);
+        if (roundEvents.some((e) => e.type === 'heal')) {
           rec.healed = true;
-          rec.healOk = probeEvs.some((e) => e.type === 'heal' && e.ok === true);
+          rec.healOk = roundEvents.some((e) => e.type === 'heal' && e.ok === true);
         }
-        const lastDone = [...probeEvs].reverse().find((e) => e.type === 'done');
+        const lastDone = [...roundEvents].reverse().find((e) => e.type === 'done');
         if (lastDone && lastDone.status === 'ready') break;
-        const nextProbe = [...probeEvs].reverse().find((e) => e.type === 'probe_request');
+        const nextProbe = [...roundEvents].reverse().find((e) => e.type === 'probe_request');
         if (!nextProbe) break;
         probeReq = nextProbe;
       }

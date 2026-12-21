@@ -126,7 +126,7 @@
 - 单飞锁：状态迁移用条件更新（`UPDATE … WHERE status = <expected>`，影响行数 = 0 则 `409 STATE_CONFLICT`），保证同项目不会并发两个 run；
 - 发布：`/p/[slug]` 按 `publish_mode` 取 `current_version_id` 或 `published_version_id`；预览始终是 current。
 
-### 7.1 服务端可靠性基线（对照《服务端架构课》20 问）
+### 7.1 服务端可靠性基线
 
 | 主题 | v1.0 落地 | 延后（版本） |
 |---|---|---|
@@ -140,10 +140,10 @@
 | 计费 / 配额 | v1.0 只有每日生成配额：准入 hold → 成功 settle / 失败、取消、中断 refund（终态 CAS 幂等）；`runs.cost_est` 只记账 | Credits 账本 hold/settle/refund + 对账（v1.2） |
 | 可观测 trace | `runs` 含 `run_id / kind / agent / tool / model / prompt_version / tokens / cost_est / duration_ms / ttft_ms / error_code / meta_json`；能回答「看到什么、决定了什么、校验为何放行/拒绝、每步执行与重试、失败后谁决定」；不存 prompt 全文与用户原话 | 外部 APM / 告警（v1.4） |
 | 配置 / 版本 / 回滚 | prompt 带 `PROMPT_VERSION` 写入 runs；模型路由与阈值走 env；发布 / 回滚按 Vercel deployment 或镜像 tag；trace 记录实际生效版本 | 灰度分桶 / feature flag（v1.4） |
-| 迁移纪律 | `scripts/migrate.mjs` + `schema_migrations`；expand / contract、只增不删；**生产不自动建表 / 改 schema**（启动只校验版本）；先 SQL 后代码 | migration 工具化（v1.4） |
+| 迁移纪律 | `scripts/migrate.ts`（`pnpm db:migrate`）+ `schema_migrations`；expand / contract、只增不删；**生产不自动建表 / 改 schema**（启动只校验版本）；先 SQL 后代码 | 迁移脚本多版本化与回滚（v1.4） |
 | 安全边界 | 密钥 / 真实端点 / 单价只在执行层，模型只见 `modelRole` 别名；生成代码不可信（第二 origin + sandbox + 工具闭集 + 输出校验）；对象级授权：写接口校验 owner，跨 owner 404；`/admin` 需 token；不打印 prompt 全文与密钥 | OIDC / 多租户 / 审计（v1.x） |
-| 健康探针 | `/api/health/live`（进程活）、`/api/health/ready`（DB ping + 必需 env；失败 503）、`/api/health` 兼容别名 → ready | startup probe（v1.4） |
-| 容量 / 背压 | 准入：IP 限流 + owner 每日配额 + 全站日上限；超限 429 + `Retry-After`；LLM 超时 + 重试 / 自愈上限；P50/P95/P99 进运行台 | 压测 + 容量模型 + Redis 限流 + 队列背压（v1.2 / v1.4） |
+| 健康探针 | `/api/health/live`（进程活，不查依赖）、`/api/health/ready`（DB ping；失败 503）、`/api/health` 兼容别名 → ready | startup probe（v1.4） |
+| 容量 / 背压 | 准入：IP 限流 + 全站日上限（进程内计数，超限 429 `RATE_LIMITED` + `Retry-After`）+ owner 每日配额（落库 `quotas`，耗尽 422 `QUOTA_EXCEEDED` + 剩余额度提示）；LLM 超时 + 重试 / 自愈上限；P50/P95/P99 进运行台 | 压测 + 容量模型 + Redis 限流 + 队列背压（v1.2 / v1.4） |
 | 缓存 / 读副本 | 不使用（v1.0）；权威状态不进缓存 | 只缓存可重建读视图（v1.4） |
 
 > 原则：状态与错误码一律以**事实源 + CAS + 唯一约束**兜底，不靠前端 disabled、不靠提示词；失败必须有 `code + retryable + traceId` 以及确定的状态与补偿。

@@ -37,7 +37,15 @@ const BUILDER_CONTRACT = `你是一名资深前端工程师 Agent（Alex），�
 - 界面文案全部使用简体中文。
 - 视觉要精致现代：清晰的视觉层级、统一的配色（用 CSS 变量）、圆角、留白、hover/active/focus 状态、适度过渡动画；不要停留在浏览器默认样式。
 - 响应式：在 390px 手机宽度和桌面端都要好用（max-width 容器、flex/grid、clamp()）。
-- 总代码控制在 800 行以内，确保一次性可运行、无语法错误。`;
+- 总代码控制在 800 行以内，确保一次性可运行、无语法错误。
+
+【输出前自检（逐条确认，避免运行时错误）】
+- 所有 DOM 查询（getElementById / querySelector）结果都可能为 null：使用前判空，或在 DOMContentLoaded 之后初始化。
+- <script> 放在 </body> 前或监听 DOMContentLoaded，确保绑定事件时元素已经存在。
+- 不使用未定义的变量或函数；canvas / audio 等对象先判空再调用方法。
+- 不访问任何跨域资源；localStorage 读写必须包在 try/catch 中。
+- 每个按钮、输入框、筛选项都必须有事件绑定与可见反馈。
+- 用 getElementById 构建的 DOM 缓存对象（如 els[id]）必须覆盖所有使用到的 id，且使用前判空；不要假设缓存键一定存在。`;
 
 export const BUILDER_SYSTEM = `${BUILDER_CONTRACT}
 
@@ -49,7 +57,8 @@ export const EDIT_SYSTEM = `${BUILDER_CONTRACT}
 
 export const HEAL_SYSTEM = `${BUILDER_CONTRACT}
 
-下面这个应用没有通过校验或在浏览器运行时抛出了错误。请定位并修复根因（做最小必要修改），完整保留所有功能，输出修复后的完整 HTML 文档。`;
+下面这个应用没有通过校验或在浏览器运行时抛出了错误。请定位并修复根因（做最小必要修改），完整保留所有功能，输出修复后的完整 HTML 文档。
+修复要求：同一类问题要全局排查并一起修复（例如同一对象中其他可能为 undefined 的键），不要只修报错的那一行。`;
 
 export function buildUserMessage(prompt: string, plan: Plan): string {
   const features = plan.features.length > 0 ? plan.features.map((f) => `- ${f}`).join('\n') : '- （由你补充合理功能）';

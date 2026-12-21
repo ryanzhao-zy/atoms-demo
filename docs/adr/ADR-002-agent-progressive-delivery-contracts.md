@@ -273,7 +273,7 @@ interface AgentPolicy {
 
 预留表（v1 不建）：`race_candidates`（v1.1）、`credit_ledger` / `app_data` / `jobs`（v1.2）。时间戳统一 epoch ms；SQLite 与 Postgres 同一契约测试。
 
-**迁移纪律**：`scripts/migrate.mjs` + `schema_migrations` 版本表；expand / contract、只增不删、幂等；**生产禁止自动建表 / 改 schema**（启动只校验 schema 版本）；先 SQL 后代码。
+**迁移纪律**：`scripts/migrate.ts`（`pnpm db:migrate`）+ `schema_migrations` 版本表；expand / contract、只增不删、幂等；**生产禁止自动建表 / 改 schema**（启动只校验 schema 版本）；先 SQL 后代码。
 
 **模型路由**：`ModelSpec{id, baseUrl, model, priceInPerM, priceOutPerM, maxOutputTokens, roles[]}`；`ROUTING`：mike/emma/bob → `fast`，alex/editor/healer → `coder`（预留 judge → `judge`，iris → `research`）；路由是配置不是模型自选；`runs.model` 记录实际值；`cost_est = prompt_tokens×priceIn/1e6 + completion_tokens×priceOut/1e6`。
 
@@ -289,7 +289,7 @@ interface AgentPolicy {
 
 **并发与终态**：每次用户动作分配新 `runId`；状态迁移 CAS 必须匹配 `status + active_run_id`（rowcount=1 才是唯一写者）；run 终态 `succeeded / failed / cancelled` 无出边；非法转移 `409 STATE_CONFLICT`；非终态超 `staleRunTimeoutMs` 由 reaper（读时惰性 + 可选定时）CAS 置 `error(INTERRUPTED)`；LLM 超时 / 断流视为结果未知，不自动重发。
 
-**健康探针**：`GET /api/health/live`（进程存活，不查依赖）；`GET /api/health/ready`（DB ping + 必需 env，失败 503）；`GET /api/health` 兼容别名 → ready。
+**健康探针**：`GET /api/health/live`（进程存活，不查依赖）；`GET /api/health/ready`（DB ping，失败 503）；`GET /api/health` 兼容别名 → ready。
 
 ## 4. 不锁的内容
 
