@@ -4,6 +4,18 @@
 >
 > 版本目标与契约见 [docs/nucleus-v1.0-立项文档.md](docs/nucleus-v1.0-立项文档.md)、[docs/agent-architecture.md](docs/agent-architecture.md)、[docs/adr/](docs/adr/)。
 
+## 截图
+
+> 来自真实 `qwen3.8-flash`（live）运行：工作台为「极简分类待办」（初始生成 → 迭代改绿色主题 → 运行时错误自愈，共 3 个版本）；调试工具台的一次真实试跑 50.4s / 739+6,472 tokens / 契约校验通过。
+
+| 首页：一句话需求 + 灵感 Gallery | 工作台：方案 / 对话 / 版本时间线 / 实时预览 |
+|---|---|
+| ![首页](docs/screenshots/01-home.png) | ![工作台](docs/screenshots/02-workspace.png) |
+| **线上运维台 `/admin`**：runs 成功率、P50 / P95 / P99、TTFT、成本、失败 Top | **调试工具台 `/debug`**：按角色预览 system / user 上下文（字符数、≈tokens、请求体 JSON） |
+| ![线上运维台](docs/screenshots/03-ops.png) | ![调试工具台 · 上下文预览](docs/screenshots/04-debug-context.png) |
+| **调试工具台**：真实试跑 → 原始输出 + 解析 / 9 项契约校验 + usage / TTFT | **发布页 `/p/[slug]`**：`latest` / `pinned` 公开访问 |
+| ![调试工具台 · 试跑结果](docs/screenshots/05-debug-run.png) | ![发布页](docs/screenshots/06-published.png) |
+
 ## v1.0 已实现
 
 - **受约束的多 Agent 团队**：`mike`（分诊/组队）→ `emma`（计划）→ `bob`（复杂需求蓝图）→ `alex`（工程）→ `healer`（修复）、`editor`（迭代）；每个 Agent 内部 `Plan → Act → Observe → Repair`，模型决定写什么/怎么修，harness 决定流程、通过判定与次数上限。

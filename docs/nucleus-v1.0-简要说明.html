@@ -230,7 +230,7 @@ td .cell-sub,.st-cell .cell-sub{display:block;font-family:var(--font-mono);font-
 <header class="masthead">
   <div class="wrap">
     <div class="m-left"><b>NUCLEUS v1.0</b> · BRIEF · 可信主链路（GOLDEN PATH）</div>
-    <div class="m-right">给评审的 3 分钟版本 · 数据截至 2026-12-21 18:20</div>
+    <div class="m-right">给评审的 3 分钟版本 · 数据截至 2026-12-21 21:50</div>
   </div>
 </header>
 
@@ -282,6 +282,7 @@ td .cell-sub,.st-cell .cell-sub{display:block;font-family:var(--font-mono);font-
       <span class="st st-ok">G2 模型决策</span>
       <span class="st st-ok">G3 确定性执行</span>
       <span class="st st-ok">G4 可观测</span>
+      <span class="st st-ok">调试工具台</span>
       <span class="st st-cfg">工程保障</span>
       <span class="s-label" style="margin-left:8px">待收尾</span>
       <span class="st st-todo">线上部署与交付（NUC-128）</span>
@@ -409,7 +410,7 @@ td .cell-sub,.st-cell .cell-sub{display:block;font-family:var(--font-mono);font-
       <div>
         <div class="sec-kicker">Current Status</div>
         <h2 class="sec-title" id="status-title">二、当前完成程度</h2>
-        <p class="sec-lede">截至 2026-12-21 18:20（仓库当前状态）。做完了什么、没做什么、拿什么证明，一张表看完。</p>
+        <p class="sec-lede">截至 2026-12-21 21:50（仓库当前状态）。做完了什么、没做什么、拿什么证明，一张表看完。</p>
       </div>
     </header>
 
@@ -425,7 +426,7 @@ td .cell-sub,.st-cell .cell-sub{display:block;font-family:var(--font-mono);font-
             <tr>
               <th scope="row">G1 主链路（创建 → 分诊 → 计划 → 审批 → 构建 → 校验 → 探测 → 自愈 → 预览 / 迭代 / 回滚 / 发布）</th>
               <td><span class="st st-ok">已实现</span></td>
-              <td>13 个 API 路由（projects / plan / probe / messages / heal / rollback / publish / admin/runs / health/live·ready / versions raw）；<code>/</code>、<code>/project/[id]</code>、<code>/p/[slug]</code>、<code>/admin</code> 四个页面</td>
+              <td>16 个 API 路由（projects / plan / probe / messages / heal / rollback / publish / admin/runs / debug/meta·context·run / health/live·ready / versions raw）；<code>/</code>、<code>/project/[id]</code>、<code>/p/[slug]</code>、<code>/admin</code>（线上运维台）、<code>/debug</code>（调试工具台）五个页面</td>
             </tr>
             <tr>
               <th scope="row">G2 模型决策（分诊、结构化计划 + 蓝图、审批门 <code>review / fast</code>、<code>replan</code>、模型注册表 + 阶段路由）</th>
@@ -441,6 +442,11 @@ td .cell-sub,.st-cell .cell-sub{display:block;font-family:var(--font-mono);font-
               <th scope="row">G4 可观测闭环（runs 埋点 → <code>/admin</code> 线上运维台 → eval harness → 基线报告）</th>
               <td class="st-cell"><span class="st st-part">已实现</span><span class="cell-sub">调优轮次待做</span></td>
               <td><code>runs</code> 表；<code>/admin</code>；<code>scripts/eval.mjs</code> + <code>docs/eval/prompts.json</code>（10 条）+ <a href="eval/report-2026-12-21-live-baseline.md">首轮基线报告</a></td>
+            </tr>
+            <tr>
+              <th scope="row">调试工具台（<code>/debug</code>：6 角色上下文预览 → 覆盖 system / user / max_tokens → 真实试跑 → 原始输出 / 解析 / 9 项契约校验）</th>
+              <td><span class="st st-ok">已实现</span></td>
+              <td><code>src/lib/debug/*</code>（上下文装配与 <code>prompts.ts</code> 单一事实源对齐，+5 项单测）；<code>/api/debug/{meta,context,run}</code>（<code>ADMIN_TOKEN</code> 保护）；不写 runs、不计配额；与线上运维台互相链接；截图见 README</td>
             </tr>
             <tr>
               <th scope="row">工程保障（CI、显式 migration、双驱动契约测试、smoke / e2e / live-check）</th>
@@ -475,6 +481,7 @@ td .cell-sub,.st-cell .cell-sub{display:block;font-family:var(--font-mono);font-
             <tr><th scope="row"><code>pnpm e2e</code></th><td><span class="st st-ok">11 项</span> 计划编辑批准 → 构建 → 探测 → 沙箱 / 交互 → 刷新持久化 → 注入 bug → 自愈 → 回滚 → 发布 pinned → 源码 → <code>/admin</code> → 移动端</td></tr>
             <tr><th scope="row"><code>pnpm check:live --edit</code><span class="cell-sub">qwen3.8-flash</span></th><td><span class="st st-ok">通过</span> 规划 3.2s；构建 45.0s / 6,417 tokens / 436 行；迭代 44.0s</td></tr>
             <tr><th scope="row"><code>pnpm eval</code> 首轮基线<span class="cell-sub">live · 10 条 prompts</span></th><td><span class="st st-ok">可运行率 10/10</span> 自愈触发 1/10、成功 1/1；端到端 P50 61.7s / P95 149.2s；构建 TTFT P50 611ms；平均 9,430 tokens</td></tr>
+            <tr><th scope="row">调试工具台 <code>/debug</code><span class="cell-sub">mock 走查 + live 试跑</span></th><td><span class="st st-ok">通过</span> 6 角色上下文装配（Alex：system 1,233 / user 157 字符 ≈ 464 tokens）+ 真实试跑 Alex：<code>qwen3.8-flash</code> 50.4s / TTFT 825ms / 739+6,472 tokens / 契约校验通过；不写 runs；390px 无溢出</td></tr>
           </tbody>
         </table>
       </div>
@@ -591,7 +598,7 @@ td .cell-sub,.st-cell .cell-sub{display:block;font-family:var(--font-mono);font-
   </section>
 
   <footer class="foot">
-    <span>Nucleus v1.0 简要说明 · 2026-12-21 18:20 · 数据来自仓库当前状态与 README / eval 基线报告</span>
+    <span>Nucleus v1.0 简要说明 · 2026-12-21 21:50 · 数据来自仓库当前状态与 README / eval 基线报告</span>
     <span>相对链接均指仓库 docs/ 目录；单独分发时请改用 GitHub 绝对链接</span>
   </footer>
 </main>

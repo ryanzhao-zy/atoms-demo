@@ -1,7 +1,7 @@
 # Nucleus v1.0 · 简要说明
 
 > 给评审的 3 分钟版本。完整方案、契约与里程碑见 [nucleus-v1.0-立项文档.md](nucleus-v1.0-立项文档.md)、[agent-architecture.md](agent-architecture.md)、[ADR-001](adr/ADR-001-agent-design-pattern.md) / [ADR-002](adr/ADR-002-agent-progressive-delivery-contracts.md)。
-> 数据截至 2026-12-21 18:20。
+> 数据截至 2026-12-21 21:50。
 
 Nucleus 是 Atoms 风格的 AI 应用生成原型：一句话需求 → AI 团队分诊、出计划、经人确认后构建 → 确定性校验 + 运行时探测 → 失败自愈 → 预览、迭代、回滚、发布 → 全程写 runs 可观测。
 
@@ -43,14 +43,15 @@ v1.0 只做一条「可信主链路」：证明的不只是能生成，而是**�
 
 ## 二、当前完成程度
 
-截至 2026-12-21 18:20（仓库当前状态）：
+截至 2026-12-21 21:50（仓库当前状态）：
 
 | 模块 | 状态 | 证据 |
 |---|---|---|
-| G1 主链路（创建 → 分诊 → 计划 → 审批 → 构建 → 校验 → 探测 → 自愈 → 预览 / 迭代 / 回滚 / 发布） | ✅ 已实现 | 13 个 API 路由（projects / plan / probe / messages / heal / rollback / publish / admin/runs / health/live·ready / versions raw）；`/`、`/project/[id]`、`/p/[slug]`、`/admin` 四个页面 |
+| G1 主链路（创建 → 分诊 → 计划 → 审批 → 构建 → 校验 → 探测 → 自愈 → 预览 / 迭代 / 回滚 / 发布） | ✅ 已实现 | 16 个 API 路由（projects / plan / probe / messages / heal / rollback / publish / admin/runs / debug/meta·context·run / health/live·ready / versions raw）；`/`、`/project/[id]`、`/p/[slug]`、`/admin`（线上运维台）、`/debug`（调试工具台）五个页面 |
 | G2 模型决策（分诊、结构化计划 + 蓝图、审批门 `review / fast`、`replan`、模型注册表 + 阶段路由） | ✅ 已实现 | `src/lib/agents/orchestrator.ts`、`src/lib/contracts/`、`src/lib/llm/models.ts`（默认单模型；配置 `LLM_MODEL_FAST` 后快慢分流） |
 | G3 确定性执行（7 状态机 + CAS + reaper；9 项契约校验 + 截断；探测握手 + 自愈熔断；幂等 / 配额 / 授权 / 错误信封；health 探针；发布 `latest / pinned`） | ✅ 已实现 | `src/lib/verify.ts`、`reaper.ts`、`idempotency.ts`、`errors.ts`、`health.ts` |
 | G4 可观测闭环（runs 埋点 → `/admin` 线上运维台 → eval harness → 基线报告） | ✅ 已实现（调优轮次待做） | `runs` 表；`/admin`；`scripts/eval.mjs` + `docs/eval/prompts.json`（10 条）+ [首轮基线报告](eval/report-2026-12-21-live-baseline.md) |
+| 调试工具台（`/debug`：6 角色上下文预览 → 覆盖 system / user / max_tokens → 真实试跑 → 原始输出 / 解析 / 9 项契约校验） | ✅ 已实现 | `src/lib/debug/*`（上下文装配与 `prompts.ts` 单一事实源对齐，+5 项单测）；`/api/debug/{meta,context,run}`（`ADMIN_TOKEN` 保护）；不写 runs、不计配额；与线上运维台互相链接；截图见 README |
 | 工程保障（CI、显式 migration、双驱动契约测试、smoke / e2e / live-check） | ✅ 已配置 | `.github/workflows/ci.yml`（install → db:migrate → typecheck → test → build → smoke → e2e）；`scripts/migrate.ts` |
 | 线上部署 + 种子 Gallery + 手机 / 无痕实测 + 2 分钟录屏 + 发布说明 | ⏳ 未完成（NUC-128） | 尚无在线 Demo 地址 |
 | 数据反哺调优（≥1 轮 before / after，NUC-124） | ⏳ 未完成 | 报告已留「调优对比」占位；`LLM_PRICE_*` 为 0，基线成本列显示 0 |
@@ -64,6 +65,7 @@ v1.0 只做一条「可信主链路」：证明的不只是能生成，而是**�
 | `pnpm e2e` | ✅ 11 项：计划编辑批准 → 构建 → 探测 → 沙箱 / 交互 → 刷新持久化 → 注入 bug → 自愈 → 回滚 → 发布 pinned → 源码 → `/admin` → 移动端 |
 | `pnpm check:live --edit`（qwen3.8-flash） | ✅ 规划 3.2s；构建 45.0s / 6,417 tokens / 436 行；迭代 44.0s |
 | `pnpm eval` 首轮基线（live，10 条 prompts） | ✅ 可运行率 10/10；自愈触发 1/10、成功 1/1；端到端 P50 61.7s / P95 149.2s；构建 TTFT P50 611ms；平均 9,430 tokens |
+| 调试工具台 `/debug`（mock 走查 + live 试跑） | ✅ 6 角色上下文装配（Alex：system 1,233 / user 157 字符 ≈ 464 tokens）+ 真实试跑 Alex：`qwen3.8-flash` 50.4s / TTFT 825ms / 739+6,472 tokens / 契约校验通过；不写 runs；390px 无溢出 |
 
 **明确没做（v1.0 之外 / 已知限制）**
 
