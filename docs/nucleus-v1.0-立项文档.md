@@ -28,12 +28,12 @@
 
 | 维度 | 本项目对应 | 文档位置 | 可验证证据 |
 |---|---|---|---|
-| 产品体验 | 角色化 AI 团队分工、可编辑计划卡与审批门、流式构建、隔离预览、发布 latest / pinned、`/admin` 运行台 | 本期补充（产品体验专节） | 待补：E2E 截图、2 分钟演示录屏 |
+| 产品体验 | 角色化 AI 团队分工、可编辑计划卡与审批门、流式构建、隔离预览、发布 latest / pinned、`/admin` 线上运维台 | 本期补充（产品体验专节） | 待补：E2E 截图、2 分钟演示录屏 |
 | 前后端实现（前端架构） | 三栏工作台与版本时间线、SSE 消费状态机、第二 origin 预览沙箱、bridge 探测握手 | 本期补充（前端架构专节） | 待补：E2E 用例、组件与状态边界说明 |
 | 后端实现 | 7 状态机 + CAS fencing、幂等键 + 响应重放、统一错误信封、配额 hold / 返还、产物契约校验、探测 → 自愈闭环 | §2 G2–G3、§5（状态机 / 数据模型 / 兜底矩阵）、§7 | 单测与契约测试、smoke、E2E（SQLite + Postgres）、runs 记录 |
 | 系统架构 | 受约束多 Agent + 自研 Orchestrator；模型注册表与阶段路由；契约冻结（只加不改）；选型候选与换框架触发条件 | §1、§2、§5、ADR-001、ADR-002、[agent-architecture.md](agent-architecture.md) | ADR、契约测试、选型表 |
 | 云端部署 | Vercel + Neon；第二域名作预览 origin；`/api/health/live` 与 `/api/health/ready` 探针；显式 migration；Docker Compose 备选；外部依赖降级 | §5「云端部署与运维」、§6 | 线上 `/api/health/ready`、迁移记录、上线检查清单 |
-| 上线后的性能迭代 | runs 埋点 → `/admin` 运行台 → eval（10 条固定 prompts）→ 至少 1 轮 before / after 调优 | §2 G4、§8「性能迭代记录」 | eval 报告、运行台截图、调优记录表 |
+| 上线后的性能迭代 | runs 埋点 → `/admin` 线上运维台 → eval（10 条固定 prompts）→ 至少 1 轮 before / after 调优 | §2 G4、§8「性能迭代记录」 | eval 报告、线上运维台截图、调优记录表 |
 
 ### 证据链接
 
@@ -43,7 +43,7 @@
 | 在线 Demo | 待部署后补充（NUC-128） | 〔本期目标〕M4 |
 | 产品 / 竞品调研 | [atoms-product-research.md](atoms-product-research.md) · [atoms-competitive-research.md](atoms-competitive-research.md) | 〔已交付〕 |
 | 架构与 ADR | [agent-architecture.md](agent-architecture.md) · [ADR-001](adr/ADR-001-agent-design-pattern.md) · [ADR-002](adr/ADR-002-agent-progressive-delivery-contracts.md) | 〔已交付〕 |
-| 运行台 `/admin` | `/admin`（`ADMIN_TOKEN` 保护） | 〔本期目标〕M3 |
+| 线上运维台 `/admin` | `/admin`（`ADMIN_TOKEN` 保护） | 〔本期目标〕M3 |
 | 评测报告 | `docs/eval/`（首轮 + 第 1 轮对比） | 〔本期目标〕M3 |
 | 演示录屏（2 分钟） | 随发布说明提交 | 〔本期目标〕M4 |
 
@@ -69,7 +69,7 @@ Atoms 的 0→1 是三段路：**可信主链路 → 平台能力（Race / Visua
 |---|---|
 | **模型决策** | LLM 负责判断：分诊（要哪些角色）、规划（做成什么样）、构建（怎么写）、修复（错了怎么改）；工程只约束输出契约与兜底 |
 | **确定性执行** | 状态机、产物契约校验、运行时探测、超时取消、受控重试、自愈熔断、版本快照、发布模式——同样输入必有可解释、可恢复的结果 |
-| **可观测闭环** | 每次模型调用与校验步骤留痕（runs）→ 运行台 → 评测集回归 → 数据结论反哺路由 / 提示词 / 开关 |
+| **可观测闭环** | 每次模型调用与校验步骤留痕（runs）→ 线上运维台 → 评测集回归 → 数据结论反哺路由 / 提示词 / 开关 |
 
 现有工程基础（〔已交付〕）：单文件 HTML 生成、第二 origin 预览沙箱、对话迭代、版本回滚、自愈与发布、SQLite / Postgres 双驱动。v1.0 要补的是「可信」（〔本期目标〕）：**团队化决策、生成后校验与自愈、运行观测与评测、交付闭环**。
 
@@ -123,10 +123,10 @@ Atoms 的 0→1 是三段路：**可信主链路 → 平台能力（Race / Visua
 - **API 契约硬化（服务端标准）**：统一错误信封 `{ code, message, retryable, traceId }`（HTTP 与 SSE 共用）；写入接口 `Idempotency-Key` + `idempotency_keys` 唯一约束 + 响应重放；状态码口径（与 ADR-002 一致）：400 `INVALID_ARGUMENT`（参数 / 格式）、422 语义不满足（`VALIDATION_FAILED`、`RETRY_EXHAUSTED`、`QUOTA_EXCEEDED`）、409 `STATE_CONFLICT` / `IDEMPOTENCY_CONFLICT` / `CONFIRM_EXPIRED` / `HEAL_BUDGET_EXHAUSTED`、429 `RATE_LIMITED`（+ `Retry-After`）；`/api/health/live` 与 `/api/health/ready` 拆分；LLM 超时/断流视为结果未知不自动重发；
 - **发布模式**：`latest / pinned`；预览 = 草稿环境，`/p/[slug]` = 发布环境；版本快照可回滚、不删历史。
 
-### G4 · 可观测闭环：runs → 运行台 → 评测 → 反哺
+### G4 · 可观测闭环：runs → 线上运维台 → 评测 → 反哺
 
 - **runs 埋点**：LLM 调用与校验步骤全部落库（kind、status、model、tokens、cost_est、duration_ms、ttft_ms、error_code）；
-- **`/admin` 运行台**：`ADMIN_TOKEN` 保护；成功率、P50/P95 时长、TTFT、成本、失败 Top、最近明细；
+- **`/admin` 线上运维台**：`ADMIN_TOKEN` 保护；成功率、P50/P95 时长、TTFT、成本、失败 Top、最近明细；
 - **评测 harness**：`scripts/eval.mjs` + 10 条固定 prompts，输出可运行率、自愈触发/成功率、重试率、TTFT、时长、成本；
 - **数据反哺**：根据首轮报告至少完成 1 轮调优，记录 before / after；
 - **工程保障**：GitHub Actions CI（typecheck + test + build）；`scripts/migrate.ts`（`pnpm db:migrate`）；新表双驱动契约测试。
@@ -142,8 +142,8 @@ Atoms 的 0→1 是三段路：**可信主链路 → 平台能力（Race / Visua
 | Builder 首 token 延迟 | P50 ≤ 3s | runs.ttft_ms |
 | 运行时自检覆盖率 | 100% | runs |
 | 自愈修复成功率 | ≥ 60% | runs |
-| 状态机悬挂 | 0 | 单测 + 运行台 |
-| 线上生成失败率 | ≤ 5% | 运行台 |
+| 状态机悬挂 | 0 | 单测 + 线上运维台 |
+| 线上生成失败率 | ≤ 5% | 线上运维台 |
 | 单次初始生成成本 | ≤ ¥0.15（qwen3.8-flash 基准） | runs.cost_est |
 | 错误响应带 `code / retryable / traceId` | 100% | 契约测试 + smoke |
 
@@ -186,7 +186,7 @@ Atoms 的 0→1 是三段路：**可信主链路 → 平台能力（Race / Visua
 | NUC-118 | 执行 | **健康探针**：`/api/health/live`（进程活，不查依赖）、`/api/health/ready`（DB ping，失败 503）、`/api/health` 兼容别名 → ready | 必做 |
 | NUC-115 | 执行 | **发布模式**：`latest / pinned` + `published_version_id` + 发布浮层 | 必做 |
 | NUC-121 | 观测 | **runs 埋点**：LLM 调用 + 校验/探测/重试全部记录（含 `prompt_version`、ttft_ms、cost_est、error_code；`traceId = runId`） | 必做 |
-| NUC-122 | 观测 | **`/admin` 运行台**：`ADMIN_TOKEN`；成功率、P50/P95/P99 时长、TTFT、成本、失败 Top、最近 runs 明细（最小版 = 指标卡 + 最近 runs 表；图表细节为争取项） | 必做 |
+| NUC-122 | 观测 | **`/admin` 线上运维台**：`ADMIN_TOKEN`；成功率、P50/P95/P99 时长、TTFT、成本、失败 Top、最近 runs 明细（最小版 = 指标卡 + 最近 runs 表；图表细节为争取项） | 必做 |
 | NUC-123 | 评测 | **eval harness**：`scripts/eval.mjs` + `docs/eval/prompts.json`（10 条）→ 报告落盘 | 必做 |
 | NUC-124 | 评测 | **数据反哺调优**：≥1 轮 before/after（提示词 / 路由 / max_tokens / 重试策略） | 必做 |
 | NUC-125 | 工程 | **CI**：GitHub Actions typecheck + test + build | 必做 |
@@ -273,7 +273,7 @@ Race（默认路径）、Visual Editor、Cloud Lite、Credits 账本、Discover/
 | 预览第二 origin | 同一部署绑定的第二个域名（如 `preview.example.com`） | `NEXT_PUBLIC_PREVIEW_ORIGIN` 构建期内联；iframe 与宿主不同源，保住原生 localStorage 与同源策略隔离 |
 | 数据库 | Neon Postgres（pooled 连接串；`PG_POOL_MAX ≤ 2`） | 单一事实源；SQLite 仅本地 / 单机卷备选 |
 | LLM 出口 | OpenAI 兼容端点（HTTPS） | 仅服务端调用；`LLM_TIMEOUT_MS` 控超时；超时 / 断流视为结果未知，不自动重发 |
-| 运维入口 | `/admin`（`ADMIN_TOKEN` 保护）、`/api/health/live`、`/api/health/ready` | 探针与运行台不暴露密钥，不记录 prompt 全文 |
+| 运维入口 | `/admin`（`ADMIN_TOKEN` 保护）、`/api/health/live`、`/api/health/ready` | 探针与线上运维台不暴露密钥，不记录 prompt 全文 |
 | 备选 | Docker Compose（app + Postgres）或单机 SQLite 卷 | Vercel 不可用时的降级路线；同一镜像多阶段构建，Next standalone |
 
 **环境变量矩阵**
@@ -394,7 +394,7 @@ T0 = 12-21 18:30（立项定稿）；提交截止 12-23 04:00。工作量估算�
 
 ### 目标 DoD（v1.0 验收）
 
-- **功能**：G1–G4 验收通过；P0「必做」需求全部完成；线上可完成「输入 → 分诊 → 计划（可编辑）→ 批准 → 构建 → 自检 → 预览交互 → 迭代 → 发布（可切换固定版本）→ 运行台与评测报告」。
+- **功能**：G1–G4 验收通过；P0「必做」需求全部完成；线上可完成「输入 → 分诊 → 计划（可编辑）→ 批准 → 构建 → 自检 → 预览交互 → 迭代 → 发布（可切换固定版本）→ 线上运维台与评测报告」。
 - **质量**：typecheck / test / build / CI 全绿；smoke（mock + live）、E2E（SQLite + Postgres）、live-check、eval 全部通过或产出报告；注入用例（坏产物 / 运行时错误 / 截断 / 外链）按预期拦截或自愈；无 P1 缺陷。
 - **交付**：线上 Demo（手机流量 + 无痕实测）；`/admin` 可见真实 runs；README v1.0 / 发布说明 / 演示录屏齐全；无密钥泄露；提前完成发布。
 
@@ -460,8 +460,8 @@ P1 未完成项（`NUC-131~137`）自动成为 v1.x 首批需求。
 | 发布窗口紧 | 按降级预案收缩；每个里程碑结束时保持可演示；提前完成发布 |
 | 范围膨胀 | 锁定 P0 主链路；P1 一律实验开关、不进默认路径；新需求进 v1.x |
 | 模型输出不稳定（截断 / 非 HTML / 外链 / 低质） | 契约 prompt + 校验清单 + 受控重试 + 自愈 + 评测监控 |
-| 审批门两段式后状态不一致 / 悬挂 | 状态机单测 + 超时回落 + 刷新恢复轮询 + 运行台可见 |
+| 审批门两段式后状态不一致 / 悬挂 | 状态机单测 + 超时回落 + 刷新恢复轮询 + 线上运维台可见 |
 | 运行时探测误报 / 漏报 / 拖慢 | 只认 `runtime-error`、忽略 ResizeObserver；2.5s 窗口；超时视为通过 |
 | Serverless 300s 超时 | 审批门拆分请求；最坏路径 = 构建 + 1 次重试/自愈；线上实测 P95，超限切 Docker Compose |
-| 配额 / 运行台被绕过或泄露 | `/admin` 强制 `ADMIN_TOKEN`；配额按 owner + DB 计数；不记录 prompt 全文与密钥 |
+| 配额 / 线上运维台被绕过或泄露 | `/admin` 强制 `ADMIN_TOKEN`；配额按 owner + DB 计数；不记录 prompt 全文与密钥 |
 | 双驱动新表不一致 | 共享契约测试全覆盖；`pg:test-server` 全量回归 |

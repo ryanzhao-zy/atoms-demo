@@ -253,7 +253,7 @@ interface AgentPolicy {
 | `VALIDATION_FAILED` / `RETRY_EXHAUSTED` | SSE `error` | 否 | 模型修复 ≤1 次后仍失败 → `error`；配额返还 |
 | `HEAL_BUDGET_EXHAUSTED` | SSE `verify` / 状态 | 否 | 保留原版本并标注「自检未通过」 |
 | `PROBE_TIMEOUT` | SSE `verify` warning | — | `pass-with-warning`，不阻塞 |
-| `INTERRUPTED` | 状态接口 / 运行台 | 否 | reaper CAS 回收非终态为 `error`；配额按 runId 返还 |
+| `INTERRUPTED` | 状态接口 / 线上运维台 | 否 | reaper CAS 回收非终态为 `error`；配额按 runId 返还 |
 | `CANCELLED` | SSE `error` / 状态 | 否 | 取消级联；配额返还 |
 | `INTERNAL` | 500 | 视情况 | 记录 runs；不泄露内部信息 |
 

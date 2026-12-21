@@ -12,7 +12,7 @@ function percentile(sorted: number[], p: number): number {
   return sorted[idx];
 }
 
-/** 运行台数据：runs 汇总 + 最近明细（x-admin-token 或 ?token=，对照 ADMIN_TOKEN） */
+/** 线上运维台数据：runs 汇总 + 最近明细（x-admin-token 或 ?token=，对照 ADMIN_TOKEN） */
 export async function GET(request: NextRequest) {
   const traceId = crypto.randomUUID();
   const expected = (process.env.ADMIN_TOKEN || '').trim();

@@ -239,7 +239,6 @@ td .cell-sub,.st-cell .cell-sub{display:block;font-family:var(--font-mono);font-
     <a href="#approach"><b>01</b>实现思路与关键取舍</a>
     <a href="#status"><b>02</b>当前完成程度</a>
     <a href="#next"><b>03</b>扩展方向与优先级</a>
-    <a href="#docs"><b>04</b>关联文档</a>
   </div>
 </nav>
 
@@ -257,7 +256,7 @@ td .cell-sub,.st-cell .cell-sub{display:block;font-family:var(--font-mono);font-
     <div class="kpi-band" role="list" aria-label="关键验证数字">
       <div class="kpi" role="listitem">
         <div class="k-label">单元测试</div>
-        <div class="k-val">33 / 33<small>通过</small></div>
+        <div class="k-val">38 / 38<small>通过</small></div>
         <div class="k-src">本次重跑 · typecheck 通过</div>
       </div>
       <div class="kpi" role="listitem">
@@ -439,7 +438,7 @@ td .cell-sub,.st-cell .cell-sub{display:block;font-family:var(--font-mono);font-
               <td><code>src/lib/verify.ts</code>、<code>reaper.ts</code>、<code>idempotency.ts</code>、<code>errors.ts</code>、<code>health.ts</code></td>
             </tr>
             <tr>
-              <th scope="row">G4 可观测闭环（runs 埋点 → <code>/admin</code> 运行台 → eval harness → 基线报告）</th>
+              <th scope="row">G4 可观测闭环（runs 埋点 → <code>/admin</code> 线上运维台 → eval harness → 基线报告）</th>
               <td class="st-cell"><span class="st st-part">已实现</span><span class="cell-sub">调优轮次待做</span></td>
               <td><code>runs</code> 表；<code>/admin</code>；<code>scripts/eval.mjs</code> + <code>docs/eval/prompts.json</code>（10 条）+ <a href="eval/report-2026-12-21-live-baseline.md">首轮基线报告</a></td>
             </tr>
@@ -471,7 +470,7 @@ td .cell-sub,.st-cell .cell-sub{display:block;font-family:var(--font-mono);font-
             <tr><th scope="col">检查</th><th scope="col">结果</th></tr>
           </thead>
           <tbody>
-            <tr><th scope="row"><code>pnpm typecheck</code> / <code>pnpm test</code></th><td><span class="st st-ok">通过</span> / 33 项全过（本次重跑）</td></tr>
+            <tr><th scope="row"><code>pnpm typecheck</code> / <code>pnpm test</code></th><td><span class="st st-ok">通过</span> / 38 项全过（本次重跑）</td></tr>
             <tr><th scope="row"><code>pnpm smoke</code>（mock）</th><td><span class="st st-ok">17 项</span> README 记录：SQLite 与 Postgres 后端各 17 项</td></tr>
             <tr><th scope="row"><code>pnpm e2e</code></th><td><span class="st st-ok">11 项</span> 计划编辑批准 → 构建 → 探测 → 沙箱 / 交互 → 刷新持久化 → 注入 bug → 自愈 → 回滚 → 发布 pinned → 源码 → <code>/admin</code> → 移动端</td></tr>
             <tr><th scope="row"><code>pnpm check:live --edit</code><span class="cell-sub">qwen3.8-flash</span></th><td><span class="st st-ok">通过</span> 规划 3.2s；构建 45.0s / 6,417 tokens / 436 行；迭代 44.0s</td></tr>
@@ -588,30 +587,6 @@ td .cell-sub,.st-cell .cell-sub{display:block;font-family:var(--font-mono);font-
           </tbody>
         </table>
       </div>
-    </div>
-  </section>
-
-  <!-- ============ 04 关联文档 ============ -->
-  <section class="sec" id="docs" aria-labelledby="docs-title">
-    <header class="sec-head">
-      <div class="sec-no">04</div>
-      <div>
-        <div class="sec-kicker">References</div>
-        <h2 class="sec-title" id="docs-title">关联文档</h2>
-        <p class="sec-lede">本文只做摘要；细节、验收标准与风险见以下文档。</p>
-      </div>
-    </header>
-    <div class="table-wrap t-verify">
-      <table>
-        <thead><tr><th scope="col">文档</th><th scope="col">内容</th></tr></thead>
-        <tbody>
-          <tr><th scope="row"><a href="nucleus-v1.0-立项文档.md">nucleus-v1.0-立项文档.md</a></th><td>完整方案：技术选型、G1–G4 目标、SLO、范围、关键设计、里程碑与验收</td></tr>
-          <tr><th scope="row"><a href="agent-architecture.md">agent-architecture.md</a></th><td>Agent 架构：组件、时序、探测握手、部署拓扑、可靠性基线</td></tr>
-          <tr><th scope="row"><a href="adr/ADR-001-agent-design-pattern.md">ADR-001</a> · <a href="adr/ADR-002-agent-progressive-delivery-contracts.md">ADR-002</a></th><td>设计模式决策；渐进交付与 v1 契约冻结</td></tr>
-          <tr><th scope="row"><a href="eval/report-2026-12-21-live-baseline.md">eval/report-2026-12-21-live-baseline.md</a></th><td>首轮 live 评测基线（10 条 prompts 的逐条结果与汇总指标）</td></tr>
-          <tr><th scope="row"><a href="nucleus-v1.0-简要说明.md">nucleus-v1.0-简要说明.md</a></th><td>本页的 Markdown 版本</td></tr>
-        </tbody>
-      </table>
     </div>
   </section>
 

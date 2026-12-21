@@ -196,7 +196,7 @@ export default function HomeClient({ llmMode }: { llmMode: LlmInfo }) {
         </Link>
         <div className="flex items-center gap-3">
           <Link href="/admin" className="text-xs text-dim transition hover:text-muted">
-            运行台
+            线上运维台
           </Link>
           <ModeBadge llm={llmMode} />
         </div>

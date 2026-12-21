@@ -66,7 +66,7 @@
 | Store | 唯一写库入口（SQLite / Postgres 同一接口与契约测试） | `src/lib/store/*` |
 | API | 参数校验、限流/配额、调用 Orchestrator、返回 SSE | `src/app/api/**` |
 | Workspace / Probe Executor | 计划卡、时间线、预览；隐藏 iframe 探测并回报 `runtime-error` | `src/components/*`、`src/lib/client/probe.ts` |
-| Admin / Eval | 运行台（只读 runs）；评测脚本（Playwright 探测） | `src/app/admin`、`scripts/eval.mjs` |
+| Admin / Debug / Eval | 线上运维台（只读 runs）；调试工具台（按角色预览 / 覆盖 system·user 上下文 → 真实试跑 → 解析与契约校验，不写 runs）；评测脚本（Playwright 探测） | `src/app/admin`、`src/app/debug`、`src/lib/debug/*`、`scripts/eval.mjs` |
 
 ## 4. 一次创建（review 模式）的时序
 
@@ -143,7 +143,7 @@
 | 迁移纪律 | `scripts/migrate.ts`（`pnpm db:migrate`）+ `schema_migrations`；expand / contract、只增不删；**生产不自动建表 / 改 schema**（启动只校验版本）；先 SQL 后代码 | 迁移脚本多版本化与回滚（v1.4） |
 | 安全边界 | 密钥 / 真实端点 / 单价只在执行层，模型只见 `modelRole` 别名；生成代码不可信（第二 origin + sandbox + 工具闭集 + 输出校验）；对象级授权：写接口校验 owner，跨 owner 404；`/admin` 需 token；不打印 prompt 全文与密钥 | OIDC / 多租户 / 审计（v1.x） |
 | 健康探针 | `/api/health/live`（进程活，不查依赖）、`/api/health/ready`（DB ping；失败 503）、`/api/health` 兼容别名 → ready | startup probe（v1.4） |
-| 容量 / 背压 | 准入：IP 限流 + 全站日上限（进程内计数，超限 429 `RATE_LIMITED` + `Retry-After`）+ owner 每日配额（落库 `quotas`，耗尽 422 `QUOTA_EXCEEDED` + 剩余额度提示）；LLM 超时 + 重试 / 自愈上限；P50/P95/P99 进运行台 | 压测 + 容量模型 + Redis 限流 + 队列背压（v1.2 / v1.4） |
+| 容量 / 背压 | 准入：IP 限流 + 全站日上限（进程内计数，超限 429 `RATE_LIMITED` + `Retry-After`）+ owner 每日配额（落库 `quotas`，耗尽 422 `QUOTA_EXCEEDED` + 剩余额度提示）；LLM 超时 + 重试 / 自愈上限；P50/P95/P99 进线上运维台 | 压测 + 容量模型 + Redis 限流 + 队列背压（v1.2 / v1.4） |
 | 缓存 / 读副本 | 不使用（v1.0）；权威状态不进缓存 | 只缓存可重建读视图（v1.4） |
 
 > 原则：状态与错误码一律以**事实源 + CAS + 唯一约束**兜底，不靠前端 disabled、不靠提示词；失败必须有 `code + retryable + traceId` 以及确定的状态与补偿。

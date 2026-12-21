@@ -79,13 +79,27 @@ export default function AdminClient() {
   return (
     <div className="min-h-screen bg-bg">
       <header className="flex h-12 items-center gap-2.5 border-b border-line bg-panel/70 px-4">
-        <Link href="/" className="inline-flex items-center gap-1 rounded-lg px-1.5 py-1 text-xs text-muted transition hover:bg-panel-2 hover:text-ink">
+        <Link
+          href="/"
+          className="inline-flex shrink-0 items-center gap-1 rounded-lg px-1.5 py-1 text-xs text-muted transition hover:bg-panel-2 hover:text-ink"
+        >
           <ChevronLeft className="size-4" />
-          首页
+          <span className="hidden sm:inline">首页</span>
         </Link>
-        <LogoMark className="size-6 rounded-lg" />
-        <h1 className="text-sm font-semibold">运行台 · runs</h1>
-        <span className="ml-auto text-[11px] text-dim">traceId = runId · prompt_version · error_code</span>
+        <LogoMark className="size-6 shrink-0 rounded-lg" />
+        <h1 className="shrink-0 whitespace-nowrap text-sm font-semibold">线上运维台</h1>
+        <span className="hidden shrink-0 rounded-md border border-line-2 bg-panel-2 px-1.5 py-0.5 font-mono text-[10px] text-dim md:inline">
+          OPS · runs
+        </span>
+        <div className="ml-auto flex shrink-0 items-center gap-3">
+          <span className="hidden text-[11px] text-dim xl:inline">traceId = runId · prompt_version · error_code</span>
+          <Link
+            href="/debug"
+            className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 py-1 text-xs text-muted transition hover:bg-panel-2 hover:text-ink"
+          >
+            调试工具台 →
+          </Link>
+        </div>
       </header>
 
       <main className="mx-auto max-w-6xl px-4 py-5">

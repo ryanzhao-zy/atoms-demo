@@ -18,7 +18,7 @@ v1.0（可信主链路）：Mike 分诊 → Emma/Bob 计划 → 计划审批门 
 pnpm dev           # 开发（3000）
 pnpm build && pnpm start
 pnpm typecheck
-pnpm test          # 单测 33 项（契约 / 校验 / SQLite+Postgres 仓储 / orchestrator）
+pnpm test          # 单测 38 项（契约 / 校验 / SQLite+Postgres 仓储 / orchestrator / 调试工具台）
 pnpm smoke         # HTTP 冒烟 17 项（v1.0 主链路：审批门 / 幂等 / probe / 自愈 / 发布 / 权限）
 pnpm e2e           # 浏览器 E2E 11 项（需 mock 模式服务在跑）
 pnpm check:live    # 真实模型自检（--edit 加测迭代）
@@ -33,6 +33,7 @@ pnpm db:migrate      # 显式迁移（读 .env.local/.env；有 DATABASE_URL/POS
 - `src/lib/agents/orchestrator.ts`：唯一编排层（runPlanning / runBuild / runReplan / runEdit / runProbeResult / runManualHeal / finalizeFailure）；`src/lib/agents/registry.ts` 角色规格与工具白名单（`canUseTool`）；`src/lib/agents/runs.ts` 模型调用与 runs 落库（`callLLM` / `recordToolRun`）；`src/lib/contracts/` 契约解析与策略；`src/lib/verify.ts` 静态校验；`src/lib/reaper.ts` 超时回收；`src/lib/idempotency.ts` 幂等准入
 - `src/lib/store/*`：唯一写 SQL 的地方（projects / plans / messages / versions / runs / quotas / idempotency_keys）。新增查询必须同时在 `sqlite.ts` 与 `pg.ts` 实现，并在 `store.test.ts` 的共享契约里覆盖；schema 变更走 `scripts/migrate.ts`（生产禁止自动建表）。运行时以 `autoSchema: false` 打开并校验 `schema_migrations` 版本，未迁移会直接报错
 - `src/lib/llm/*`：Provider 抽象（`streamChat` 异步生成器）。Mock 必须输出与真实模型**同构的原始文本**，让解析/校验逻辑在无 Key 时也被完整覆盖
+- `src/lib/debug/*`：调试工具台（`/debug`）的上下文装配 / 试跑解析 / 请求校验（纯函数，有单测）。上下文装配必须与 `src/lib/agents/orchestrator.ts` 各阶段一致——system prompt 与 user message 构造函数的单一事实源仍在 `src/lib/llm/prompts.ts`，改编排上下文时同步改这里并跑 `debug.test.ts`
 - `src/lib/html.ts` / `bridge.ts`：产物抽取、文档补齐、bridge 注入（纯函数，必须有单测）
 - `src/components/*`：客户端组件；页面级 server component 只负责读库（`await getStore().xxx`）与注入初始数据
 

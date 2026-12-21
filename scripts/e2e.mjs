@@ -213,16 +213,16 @@ try {
   await page.keyboard.press('Escape');
   ok('查看源码弹窗：展示完整 HTML');
 
-  // ── 9. /admin 运行台 ───────────────────────────────────────────────────────
+  // ── 9. /admin 线上运维台 ───────────────────────────────────────────────────────
   await page.goto(`${BASE}/admin`, { waitUntil: 'networkidle' });
   await page.locator('input[type=password]').fill(adminToken());
   await page.getByRole('button', { name: '加载' }).click();
   await page.waitForSelector('text=成功率', { timeout: 8000 });
   const adminText = await page.locator('body').innerText();
-  assert.ok(adminText.includes('P50 / P95 / P99') || adminText.includes('TTFT'), '运行台应显示延迟指标');
-  assert.ok(adminText.includes('probe'), '运行台应出现 probe runs');
+  assert.ok(adminText.includes('P50 / P95 / P99') || adminText.includes('TTFT'), '线上运维台应显示延迟指标');
+  assert.ok(adminText.includes('probe'), '线上运维台应出现 probe runs');
   await page.screenshot({ path: path.join(SHOTS, '06-admin.png') });
-  ok('运行台 /admin：ADMIN_TOKEN 鉴权 + summary + runs 明细');
+  ok('线上运维台 /admin：ADMIN_TOKEN 鉴权 + summary + runs 明细');
 
   // ── 10. 移动端视口无横向溢出 ───────────────────────────────────────────────
   await page.setViewportSize({ width: 390, height: 844 });
