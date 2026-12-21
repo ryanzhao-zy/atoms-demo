@@ -67,6 +67,7 @@
 | API | 参数校验、限流/配额、调用 Orchestrator、返回 SSE | `src/app/api/**` |
 | Workspace / Probe Executor | 计划卡、时间线、预览；隐藏 iframe 探测并回报 `runtime-error` | `src/components/*`、`src/lib/client/probe.ts` |
 | Admin / Debug / Eval | 线上运维台（只读 runs）；调试工具台（按角色预览 / 覆盖 system·user 上下文 → 真实试跑 → 解析与契约校验，不写 runs）；评测脚本（Playwright 探测） | `src/app/admin`、`src/app/debug`、`src/lib/debug/*`、`scripts/eval.mjs` |
+| Frontend Perf Console | 全局浮窗性能调试台：rAF 帧率 / 长任务 / Vitals / 资源 / 内存 + 事件总线事故包 + 可见预览 iframe 的 postMessage 探针采样（参考 ai3d-lab-demo） | `src/lib/perf/*`、`src/components/perf/*` |
 
 ## 4. 一次创建（review 模式）的时序
 

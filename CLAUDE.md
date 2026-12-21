@@ -18,7 +18,7 @@ v1.0（可信主链路）：Mike 分诊 → Emma/Bob 计划 → 计划审批门 
 pnpm dev           # 开发（3000）
 pnpm build && pnpm start
 pnpm typecheck
-pnpm test          # 单测 38 项（契约 / 校验 / SQLite+Postgres 仓储 / orchestrator / 调试工具台）
+pnpm test          # 单测 49 项（契约 / 校验 / SQLite+Postgres 仓储 / orchestrator / 调试工具台 / 前端性能调试台）
 pnpm smoke         # HTTP 冒烟 17 项（v1.0 主链路：审批门 / 幂等 / probe / 自愈 / 发布 / 权限）
 pnpm e2e           # 浏览器 E2E 11 项（需 mock 模式服务在跑）
 pnpm check:live    # 真实模型自检（--edit 加测迭代）
@@ -34,6 +34,7 @@ pnpm db:migrate      # 显式迁移（读 .env.local/.env；有 DATABASE_URL/POS
 - `src/lib/store/*`：唯一写 SQL 的地方（projects / plans / messages / versions / runs / quotas / idempotency_keys）。新增查询必须同时在 `sqlite.ts` 与 `pg.ts` 实现，并在 `store.test.ts` 的共享契约里覆盖；schema 变更走 `scripts/migrate.ts`（生产禁止自动建表）。运行时以 `autoSchema: false` 打开并校验 `schema_migrations` 版本，未迁移会直接报错
 - `src/lib/llm/*`：Provider 抽象（`streamChat` 异步生成器）。Mock 必须输出与真实模型**同构的原始文本**，让解析/校验逻辑在无 Key 时也被完整覆盖
 - `src/lib/debug/*`：调试工具台（`/debug`）的上下文装配 / 试跑解析 / 请求校验（纯函数，有单测）。上下文装配必须与 `src/lib/agents/orchestrator.ts` 各阶段一致——system prompt 与 user message 构造函数的单一事实源仍在 `src/lib/llm/prompts.ts`，改编排上下文时同步改这里并跑 `debug.test.ts`
+- `src/lib/perf/*`：前端性能调试控制台（参考 ai3d-lab-demo）——`metrics.ts` / `report.ts` 纯函数统计与事故包（有单测 `perf.test.ts`）；`bus.ts` 事件总线（默认关闭、环 600 条、可导出/导入）；`monitor.ts` 浏览器采集器（rAF 帧率 / 心跳 / PerformanceObserver / fetch & console 包装 / 预览消息，卸载须完整还原）；`preview-probe.ts` 注入预览 iframe 的 ES5 探针（raw 路由仅 `perf=1` 时注入，干净源码与隐藏探测 iframe 不注入）。`src/components/perf/` 挂载于根布局；生产默认关闭，`NEXT_PUBLIC_NUCLEUS_PERF=1` 开启，`available.ts` 是唯一门控
 - `src/lib/html.ts` / `bridge.ts`：产物抽取、文档补齐、bridge 注入（纯函数，必须有单测）
 - `src/components/*`：客户端组件；页面级 server component 只负责读库（`await getStore().xxx`）与注入初始数据
 

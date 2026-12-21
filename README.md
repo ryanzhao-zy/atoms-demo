@@ -13,6 +13,7 @@
 - **服务端可靠性基线**：统一错误信封 `{code, message, retryable, traceId}`；`Idempotency-Key` + 唯一约束 + 响应重放；对象级授权（写接口校验 owner，跨 owner 404）；配额准入 hold → 失败/取消/中断按 runId 返还；reaper 回收非终态超时（`INTERRUPTED`）与过期计划（`CONFIRM_EXPIRED`）；`/api/health/live` + `/api/health/ready`；显式迁移（生产不自动建表）。
 - **可观测闭环**：`runs` 记录每次 LLM / 工具调用（agent、tool、model、prompt_version、tokens、cost_est、duration、ttft、error_code）；`/admin` 线上运维台（`ADMIN_TOKEN`，成功率、P50/P95/P99、TTFT、成本、失败 Top）；`pnpm eval` 评测 harness（10 prompts + 真实浏览器探测，报告落 `docs/eval/`）。
 - **调试工具台（`/debug`）**：面向产研的上下文调试——按角色（Mike / Emma / Bob / Alex / Editor / Healer）预览将发给模型的 system / user 上下文（字符数、预估 tokens、上下文来源、请求体 JSON）；可临时覆盖 system / user 与 `max_tokens` 后真实试跑一次，查看原始输出、解析结果与 9 项契约校验，便于迭代提示词与上下文装配；不写 runs、不计配额，`ADMIN_TOKEN` 保护。
+- **前端性能调试控制台**（参考 ai3d-lab-demo 的 LabDebugConsole / debugBus）：全局右下角「性能」浮窗——快捷键 `Ctrl/⌘+Shift+D` 开关，`?perf=1`（或 `?perf=events`）直达；支持浮窗 / 停靠右侧 / 收起 / 拖拽 / 缩放，布局持久化。**性能** Tab：rAF 实时帧率与帧间隔分位、60fps 预算、主线程心跳（250ms 定时器延迟）、长任务、Core Web Vitals（LCP / CLS / INP≈ / FCP / TTFB）、资源慢表、JS heap / DOM 节点、原始采样复制，以及**可见预览 iframe（生成的应用本身）**经 postMessage 上报的帧率 / 长任务 / 运行错误 / load / DOM 等指标。**事件** Tab：黑匣子事件总线（nav / frame / longtask / slow-interaction / fetch / SSE stream / runtime & console error / preview），一键复制事故包 / 摘要 / 原始 JSON、下载与导入回放。**帮助** Tab：30 秒上手 + 按现象找 Tab + 口径说明。开发环境默认开启；生产构建默认关闭，`NEXT_PUBLIC_NUCLEUS_PERF=1` 时开启（仅此时为可见预览 iframe 追加 `perf=1` 注入性能探针，查看源码 / 下载 / 隐藏探测 iframe 不受影响）。
 
 ## 快速开始
 
@@ -38,7 +39,7 @@ pnpm dev                        # http://localhost:3000
 | `POST /api/projects/:id/heal` | 手动修复（每版本 ≤1 次熔断） |
 | `POST /api/projects/:id/rollback` `{versionId}` | 回滚当前版本（不删历史） |
 | `POST /api/projects/:id/publish` `{mode: latest\|pinned, versionId?}` | 切换发布模式 |
-| `GET /api/versions/:id/raw?bridge=1\|0` | 版本 HTML（预览 / 源码 / 下载） |
+| `GET /api/versions/:id/raw?bridge=1\|0&perf=1\|0` | 版本 HTML（预览 / 源码 / 下载）；`perf=1` 额外汇入前端性能探针（仅性能调试台可用时由可见预览 iframe 携带） |
 | `GET /api/admin/runs` | 线上运维台数据（`x-admin-token`） |
 | `GET /api/debug/meta` | 调试工具台元数据：角色目录 + 当前模型 / max_tokens、评测集、示例输入（`x-admin-token`） |
 | `POST /api/debug/context` `{agent, prompt, plan?, currentHtml?, instruction?, errorMessage?}` | 按角色装配上下文（system / user），不调用模型（`x-admin-token`） |
@@ -52,7 +53,7 @@ SSE 事件为封套 `{v:1, ts, type, …}`：`project` `stage` `triage` `plan_dr
 | 检查 | 结果 |
 |---|---|
 | `pnpm typecheck` / `pnpm build` | ✅ |
-| 单元测试 `pnpm test` | ✅ 38 项：契约解析兜底、静态校验规则、SQLite + Postgres（PGlite）仓储契约（plans / runs / quotas / idempotency / CAS / reaper）、orchestrator（审批门 / 校验重试 / 自愈 / 熔断 / 失败返还）、调试工具台（上下文装配与 prompt 单一事实源一致 / 计划校验 / 试跑解析） |
+| 单元测试 `pnpm test` | ✅ 49 项：契约解析兜底、静态校验规则、SQLite + Postgres（PGlite）仓储契约（plans / runs / quotas / idempotency / CAS / reaper）、orchestrator（审批门 / 校验重试 / 自愈 / 熔断 / 失败返还）、调试工具台（上下文装配与 prompt 单一事实源一致 / 计划校验 / 试跑解析）、前端性能调试台（帧率/长任务/资源/Vitals 统计、事件总线环与导入导出、事故包摘要、预览探针注入） |
 | HTTP 冒烟 `pnpm smoke` | ✅ 17 项（mock，SQLite；Postgres 后端同样 17 项通过） |
 | 浏览器 E2E `pnpm e2e` | ✅ 11 项：计划编辑批准 → 构建 → 客户端探测 → ready → 沙箱/交互 → 刷新持久化 → 注入 bug → 探测 → 自愈 → 回滚 → 发布 pinned → 源码 → `/admin` → 移动端 |
 | 真实模型 `pnpm check:live --edit` | ✅ `qwen3.8-flash`：规划 3.2s（分诊 + 计划）；构建 45.0s / 6,417 tokens / 436 行 HTML；迭代 44.0s |
@@ -111,11 +112,13 @@ src/lib/reaper.ts    非终态超时 / 待审批过期回收（返还配额）
 src/lib/idempotency.ts  Idempotency-Key 准入与重放
 src/lib/llm/         models（模型注册表 + 角色路由）、openai、mock、prompts
 src/lib/debug/       调试工具台：上下文装配（与 orchestrator 同源）、试跑解析、请求校验、ADMIN_TOKEN 门禁
+src/lib/perf/        前端性能调试台：纯函数统计（metrics/report）、事件总线（bus）、浏览器采集器（monitor）、预览 iframe 探针（preview-probe）
 src/lib/store/       Store 接口 + sqlite / pg 双驱动 + 契约测试
 src/app/api/         projects / plan / probe / messages / heal / rollback / publish / admin/runs / debug/* / health
 src/app/admin        /admin 线上运维台（runs 汇总 + 明细）
 src/app/debug        /debug 调试工具台（上下文预览 + 试跑 + 校验）
 src/components/      HomeClient、WorkspaceClient（计划审批卡 + 客户端探测）、AdminClient、DebugClient、PublishedView
+src/components/perf/ PerfConsole（浮窗 shell）+ PerformanceTab / EventsTab / HelpTab（挂载在根布局，开发 / NEXT_PUBLIC_NUCLEUS_PERF=1 时可用）
 scripts/             migrate.ts、smoke.mjs、e2e.mjs、eval.mjs、live-check.mjs、seed.mjs、fake-openai-server.mjs、pg-test-server.mjs
 ```
 

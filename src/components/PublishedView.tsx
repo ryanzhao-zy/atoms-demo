@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { getPreviewOrigin } from '@/lib/client/preview';
+import { PERF_CONSOLE_AVAILABLE } from '@/lib/perf/available';
 
 interface Props {
   projectId: string;
@@ -18,7 +19,7 @@ export default function PublishedView({ projectId, title, versionId }: Props) {
     setOrigin(getPreviewOrigin());
   }, []);
 
-  const src = `${origin}/api/versions/${versionId}/raw?bridge=0`;
+  const src = `${origin}/api/versions/${versionId}/raw?bridge=0${PERF_CONSOLE_AVAILABLE ? '&perf=1' : ''}`;
 
   return (
     <div className="relative h-[100dvh] w-full overflow-hidden bg-white">

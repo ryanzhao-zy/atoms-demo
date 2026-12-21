@@ -1,4 +1,5 @@
 import type { SSEEvent } from '../types.ts';
+import { emitPerfEvent } from '../perf/bus.ts';
 
 export interface StreamPostOptions {
   signal?: AbortSignal;
@@ -63,30 +64,77 @@ export async function readSSE(res: Response, onEvent: (event: SSEEvent) => void)
  * 非 2xx 抛出带错误信封 message 的 Error（附 code 属性）
  */
 export async function streamPost(url: string, body: unknown, opts: StreamPostOptions = {}): Promise<StreamPostResult> {
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...(opts.headers ?? {}) },
-    body: JSON.stringify(body),
-    signal: opts.signal,
-  });
-  const ct = res.headers.get('content-type') ?? '';
-  if (ct.includes('application/json')) {
-    const data = (await res.json().catch(() => null)) as unknown;
+  const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+  const startedAt = now();
+  const elapsed = () => Math.round(now() - startedAt);
+  let kind: 'sse' | 'json' = 'sse';
+  let eventCount = 0;
+  let firstEventMs: number | null = null;
+  const types: Record<string, number> = {};
+  // 性能调试台：记录流式请求总耗时 / 首事件延迟 / 事件类型分布（总线关闭时 emit 为零开销 no-op）
+  emitPerfEvent({ channel: 'stream', name: 'sse', status: 'start', data: { url } });
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(opts.headers ?? {}) },
+      body: JSON.stringify(body),
+      signal: opts.signal,
+    });
+    const ct = res.headers.get('content-type') ?? '';
+    if (ct.includes('application/json')) {
+      kind = 'json';
+      const data = (await res.json().catch(() => null)) as unknown;
+      if (!res.ok) {
+        const err = new Error(extractErrorMessage(data, `请求失败（${res.status}）`)) as Error & { code?: string; status?: number };
+        const code = data && typeof data === 'object' ? ((data as { error?: { code?: string } }).error?.code ?? undefined) : undefined;
+        err.code = code;
+        err.status = res.status;
+        throw err;
+      }
+      emitPerfEvent({
+        channel: 'stream',
+        name: 'sse',
+        status: 'ok',
+        durMs: elapsed(),
+        data: { url, kind, status: res.status, events: 0, firstEventMs: null, types: {} },
+      });
+      return { json: data };
+    }
     if (!res.ok) {
-      const err = new Error(extractErrorMessage(data, `请求失败（${res.status}）`)) as Error & { code?: string; status?: number };
-      const code = data && typeof data === 'object' ? ((data as { error?: { code?: string } }).error?.code ?? undefined) : undefined;
-      err.code = code;
+      const text = await res.text().catch(() => '');
+      const err = new Error(text.slice(0, 200) || `请求失败（${res.status}）`) as Error & { status?: number };
       err.status = res.status;
       throw err;
     }
-    return { json: data };
+    await readSSE(res, (ev) => {
+      eventCount += 1;
+      if (firstEventMs === null) firstEventMs = elapsed();
+      types[ev.type] = (types[ev.type] ?? 0) + 1;
+      opts.onEvent?.(ev);
+    });
+    emitPerfEvent({
+      channel: 'stream',
+      name: 'sse',
+      status: 'ok',
+      durMs: elapsed(),
+      data: { url, kind, status: res.status, events: eventCount, firstEventMs, types },
+    });
+    return {};
+  } catch (error) {
+    emitPerfEvent({
+      channel: 'stream',
+      name: 'sse',
+      status: 'error',
+      durMs: elapsed(),
+      data: {
+        url,
+        kind,
+        events: eventCount,
+        firstEventMs,
+        types,
+        message: error instanceof Error ? error.message : String(error),
+      },
+    });
+    throw error;
   }
-  if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    const err = new Error(text.slice(0, 200) || `请求失败（${res.status}）`) as Error & { status?: number };
-    err.status = res.status;
-    throw err;
-  }
-  await readSSE(res, (ev) => opts.onEvent?.(ev));
-  return {};
 }

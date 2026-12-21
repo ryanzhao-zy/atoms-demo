@@ -36,3 +36,5 @@ services:
         value: "16384"
       - key: NEXT_PUBLIC_PREVIEW_ORIGIN
         value: ""
+      - key: NEXT_PUBLIC_NUCLEUS_PERF
+        value: "1"

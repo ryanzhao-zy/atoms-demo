@@ -15,9 +15,13 @@ export function getPreviewOrigin(): string {
   return '';
 }
 
-export function versionRawUrl(versionId: string, opts?: { bridge?: boolean; cacheBust?: number }): string {
+export function versionRawUrl(
+  versionId: string,
+  opts?: { bridge?: boolean; cacheBust?: number; perf?: boolean },
+): string {
   const origin = getPreviewOrigin();
   const bridge = opts?.bridge === false ? '0' : '1';
   const bust = opts?.cacheBust ? `&r=${opts.cacheBust}` : '';
-  return `${origin}/api/versions/${versionId}/raw?bridge=${bridge}${bust}`;
+  const perf = opts?.perf ? '&perf=1' : '';
+  return `${origin}/api/versions/${versionId}/raw?bridge=${bridge}${bust}${perf}`;
 }

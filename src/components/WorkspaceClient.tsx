@@ -42,6 +42,7 @@ import type {
 import { AGENT_LABELS } from '@/lib/types';
 import { streamPost } from '@/lib/client/sse';
 import { getPreviewOrigin, versionRawUrl } from '@/lib/client/preview';
+import { PERF_CONSOLE_AVAILABLE } from '@/lib/perf/available';
 import { cn, copyToClipboard, formatDuration, formatTokens, timeAgo } from '@/lib/client-utils';
 import { LogoMark, ModeBadge } from '@/components/Brand';
 
@@ -192,7 +193,14 @@ export default function WorkspaceClient({
   const latestPlan = plans.length > 0 ? plans[plans.length - 1] : null;
   const isPreviewingCurrent = Boolean(previewVersionId && previewVersionId === project.currentVersionId);
   const shareUrl = pageOrigin ? `${pageOrigin}/p/${project.slug}` : '';
-  const iframeUrl = mounted && previewVersionId ? versionRawUrl(previewVersionId, { bridge: false, cacheBust: refreshKey }) : null;
+  const iframeUrl =
+    mounted && previewVersionId
+      ? versionRawUrl(previewVersionId, {
+          bridge: false,
+          cacheBust: refreshKey,
+          perf: PERF_CONSOLE_AVAILABLE,
+        })
+      : null;
   const statusMeta = STATUS_META[project.status] ?? STATUS_META.ready;
   const pinnedVersion = project.publishedVersionId ? versionsById[project.publishedVersionId] : undefined;
 
