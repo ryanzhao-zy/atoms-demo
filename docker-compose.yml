@@ -1,0 +1,44 @@
+# 一键自托管：应用 + Postgres
+#   LLM_API_KEY=sk-xxx NEXT_PUBLIC_PREVIEW_ORIGIN=https://preview.example.com docker compose up -d --build
+# 说明：
+#  - NEXT_PUBLIC_PREVIEW_ORIGIN 是构建期变量（build arg），修改后需要重新 build
+#  - 不接 Postgres 时也可以只跑 app（删掉 DATABASE_URL），数据落到 SQLite 卷里
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: nucleus
+      POSTGRES_PASSWORD: nucleus
+      POSTGRES_DB: nucleus
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nucleus -d nucleus"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  app:
+    build:
+      context: .
+      args:
+        NEXT_PUBLIC_PREVIEW_ORIGIN: ${NEXT_PUBLIC_PREVIEW_ORIGIN:-}
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://nucleus:nucleus@db:5432/nucleus
+      LLM_PROVIDER: ${LLM_PROVIDER:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://api.deepseek.com}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-deepseek-v4-flash}
+      LLM_THINKING: ${LLM_THINKING:-}
+      LLM_MAX_OUTPUT_TOKENS: ${LLM_MAX_OUTPUT_TOKENS:-8192}
+      ALLOW_SEED: ${ALLOW_SEED:-1}
+      RATE_LIMIT_PER_HOUR: ${RATE_LIMIT_PER_HOUR:-30}
+      RATE_LIMIT_GLOBAL_DAILY: ${RATE_LIMIT_GLOBAL_DAILY:-400}
+    ports:
+      - "3000:3000"
+
+volumes:
+  pgdata:
