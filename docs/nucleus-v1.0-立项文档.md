@@ -5,7 +5,7 @@
 | 版本 | **v1.0 /「Golden Path」** · 公开体验版（Open Preview）· 专业 Demo 原型 |
 | 日期 | 2026-12-21 |
 | 负责人 | 赵阳（产品 · 全栈 · 架构 · 交付）· AI 结对：Claude Code |
-| 代码仓库 | `github.com/ryanzhao1-snapmaker/atoms-demo` |
+| 代码仓库 | `github.com/ryanzhao-zy/atoms-demo` |
 | 依据 | [atoms-product-research.md](atoms-product-research.md)（Atoms 产品调研）· [agent-architecture.md](agent-architecture.md)（Agent 架构方案）· [ADR-001](adr/ADR-001-agent-design-pattern.md)（设计模式）· [ADR-002](adr/ADR-002-agent-progressive-delivery-contracts.md)（契约与渐进交付） |
 
 ---
@@ -39,7 +39,7 @@
 
 | 材料 | 位置 | 状态 |
 |---|---|---|
-| 代码仓库 | `https://github.com/ryanzhao1-snapmaker/atoms-demo` | 〔已交付〕持续提交 |
+| 代码仓库 | `https://github.com/ryanzhao-zy/atoms-demo` | 〔已交付〕持续提交 |
 | 在线 Demo | 待部署后补充（NUC-128） | 〔本期目标〕M4 |
 | 产品 / 竞品调研 | [atoms-product-research.md](atoms-product-research.md) · [atoms-competitive-research.md](atoms-competitive-research.md) | 〔已交付〕 |
 | 架构与 ADR | [agent-architecture.md](agent-architecture.md) · [ADR-001](adr/ADR-001-agent-design-pattern.md) · [ADR-002](adr/ADR-002-agent-progressive-delivery-contracts.md) | 〔已交付〕 |
