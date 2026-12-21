@@ -230,7 +230,7 @@ td .cell-sub,.st-cell .cell-sub{display:block;font-family:var(--font-mono);font-
 <header class="masthead">
   <div class="wrap">
     <div class="m-left"><b>NUCLEUS v1.0</b> · BRIEF · 可信主链路（GOLDEN PATH）</div>
-    <div class="m-right">给评审的 3 分钟版本 · 数据截至 2026-12-21 18:20</div>
+    <div class="m-right">给评审的 3 分钟版本 · 数据截至 2026-12-21 21:55</div>
   </div>
 </header>
 
@@ -282,10 +282,12 @@ td .cell-sub,.st-cell .cell-sub{display:block;font-family:var(--font-mono);font-
       <span class="st st-ok">G2 模型决策</span>
       <span class="st st-ok">G3 确定性执行</span>
       <span class="st st-ok">G4 可观测</span>
+      <span class="st st-ok">调试工具台</span>
+      <span class="st st-ok">Render + Neon 已上线</span>
       <span class="st st-cfg">工程保障</span>
       <span class="s-label" style="margin-left:8px">待收尾</span>
-      <span class="st st-todo">线上部署与交付（NUC-128）</span>
-      <span class="st st-todo">第 1 轮数据调优（NUC-124）</span>
+      <span class="st st-todo">预览第二域名（恢复隔离）</span>
+      <span class="st st-todo">录屏 · 实测 · 发布说明</span>
     </div>
   </section>
 
@@ -409,7 +411,7 @@ td .cell-sub,.st-cell .cell-sub{display:block;font-family:var(--font-mono);font-
       <div>
         <div class="sec-kicker">Current Status</div>
         <h2 class="sec-title" id="status-title">二、当前完成程度</h2>
-        <p class="sec-lede">截至 2026-12-21 18:20（仓库当前状态）。做完了什么、没做什么、拿什么证明，一张表看完。</p>
+        <p class="sec-lede">截至 2026-12-21 21:55（仓库当前状态）。做完了什么、没做什么、拿什么证明，一张表看完。</p>
       </div>
     </header>
 
@@ -425,7 +427,7 @@ td .cell-sub,.st-cell .cell-sub{display:block;font-family:var(--font-mono);font-
             <tr>
               <th scope="row">G1 主链路（创建 → 分诊 → 计划 → 审批 → 构建 → 校验 → 探测 → 自愈 → 预览 / 迭代 / 回滚 / 发布）</th>
               <td><span class="st st-ok">已实现</span></td>
-              <td>13 个 API 路由（projects / plan / probe / messages / heal / rollback / publish / admin/runs / health/live·ready / versions raw）；<code>/</code>、<code>/project/[id]</code>、<code>/p/[slug]</code>、<code>/admin</code> 四个页面</td>
+              <td>16 个 API 路由（projects / plan / probe / messages / heal / rollback / publish / admin/runs / debug/meta·context·run / health/live·ready / versions raw）；<code>/</code>、<code>/project/[id]</code>、<code>/p/[slug]</code>、<code>/admin</code>（线上运维台）、<code>/debug</code>（调试工具台）五个页面</td>
             </tr>
             <tr>
               <th scope="row">G2 模型决策（分诊、结构化计划 + 蓝图、审批门 <code>review / fast</code>、<code>replan</code>、模型注册表 + 阶段路由）</th>
@@ -438,9 +440,14 @@ td .cell-sub,.st-cell .cell-sub{display:block;font-family:var(--font-mono);font-
               <td><code>src/lib/verify.ts</code>、<code>reaper.ts</code>、<code>idempotency.ts</code>、<code>errors.ts</code>、<code>health.ts</code></td>
             </tr>
             <tr>
-              <th scope="row">G4 可观测闭环（runs 埋点 → <code>/admin</code> 线上运维台 → eval harness → 基线报告）</th>
-              <td class="st-cell"><span class="st st-part">已实现</span><span class="cell-sub">调优轮次待做</span></td>
-              <td><code>runs</code> 表；<code>/admin</code>；<code>scripts/eval.mjs</code> + <code>docs/eval/prompts.json</code>（10 条）+ <a href="eval/report-2026-12-21-live-baseline.md">首轮基线报告</a></td>
+              <th scope="row">G4 可观测闭环（runs 埋点 → <code>/admin</code> 线上运维台 → eval harness → 基线报告 → 一轮调优）</th>
+              <td><span class="st st-ok">已实现</span></td>
+              <td><code>runs</code> 表；<code>/admin</code>；<code>scripts/eval.mjs</code> + <code>docs/eval/prompts.json</code>（10 条）+ <a href="eval/report-2026-12-21-live-baseline.md">首轮基线报告</a> + <a href="eval/report-2026-12-21-live-tuned.md">调优复测</a></td>
+            </tr>
+            <tr>
+              <th scope="row">调试工具台（<code>/debug</code>：6 角色上下文预览 → 覆盖 system / user / max_tokens → 真实试跑 → 原始输出 / 解析 / 9 项契约校验）</th>
+              <td><span class="st st-ok">已实现</span></td>
+              <td><code>src/lib/debug/*</code>（上下文装配与 <code>prompts.ts</code> 单一事实源对齐，+5 项单测）；<code>/api/debug/{meta,context,run}</code>（<code>ADMIN_TOKEN</code> 保护）；不写 runs、不计配额；与线上运维台互相链接；截图见 README</td>
             </tr>
             <tr>
               <th scope="row">工程保障（CI、显式 migration、双驱动契约测试、smoke / e2e / live-check）</th>
@@ -448,14 +455,19 @@ td .cell-sub,.st-cell .cell-sub{display:block;font-family:var(--font-mono);font-
               <td><code>.github/workflows/ci.yml</code>（install → db:migrate → typecheck → test → build → smoke → e2e）；<code>scripts/migrate.ts</code></td>
             </tr>
             <tr>
-              <th scope="row">线上部署 + 种子 Gallery + 手机 / 无痕实测 + 2 分钟录屏 + 发布说明</th>
-              <td><span class="st st-todo">未完成 · NUC-128</span></td>
-              <td>尚无在线 Demo 地址</td>
+              <th scope="row">线上部署（Render + Neon）+ 种子 Gallery</th>
+              <td><span class="st st-ok">已上线</span></td>
+              <td><code>https://nucleus-atoms-demo.onrender.com</code>（Render Blueprint <code>render.yaml</code> · Singapore 免费版 · Neon Postgres；启动先 <code>scripts/migrate.ts</code> 再 <code>next start</code>；<code>/api/health/ready</code> 200 · <code>db=postgres</code>；3 个种子发布页 200；当前 <code>llm=mock</code> 待填自有 Key；15 分钟无访问休眠）</td>
+            </tr>
+            <tr>
+              <th scope="row">交付收尾：第二域名预览 origin（当前 <code>NEXT_PUBLIC_PREVIEW_ORIGIN</code> 为空 → 预览退化为同源）、手机 / 无痕实测、2 分钟录屏、发布说明</th>
+              <td><span class="st st-todo">未完成 · NUC-128 余项</span></td>
+              <td>线上预览隔离弱化（同源）；录屏与发布说明待补</td>
             </tr>
             <tr>
               <th scope="row">数据反哺调优（≥1 轮 before / after，NUC-124）</th>
-              <td><span class="st st-todo">未完成</span></td>
-              <td>报告已留「调优对比」占位；<code>LLM_PRICE_*</code> 为 0，基线成本列显示 0</td>
+              <td><span class="st st-ok">已完成 1 轮</span></td>
+              <td>BUILDER 自检（els 缓存表覆盖所有 id + 判空）+ HEAL 同类问题全局修 → dashboard 149.2s / 22,165 tokens（含自愈）→ 88.8s / 11,462 tokens（无自愈），3/3 一次通过（<a href="eval/report-2026-12-21-live-tuned.md">调优复测</a>）；<code>LLM_PRICE_*</code> 仍为 0（成本列显示 0）</td>
             </tr>
           </tbody>
         </table>
@@ -475,6 +487,7 @@ td .cell-sub,.st-cell .cell-sub{display:block;font-family:var(--font-mono);font-
             <tr><th scope="row"><code>pnpm e2e</code></th><td><span class="st st-ok">11 项</span> 计划编辑批准 → 构建 → 探测 → 沙箱 / 交互 → 刷新持久化 → 注入 bug → 自愈 → 回滚 → 发布 pinned → 源码 → <code>/admin</code> → 移动端</td></tr>
             <tr><th scope="row"><code>pnpm check:live --edit</code><span class="cell-sub">qwen3.8-flash</span></th><td><span class="st st-ok">通过</span> 规划 3.2s；构建 45.0s / 6,417 tokens / 436 行；迭代 44.0s</td></tr>
             <tr><th scope="row"><code>pnpm eval</code> 首轮基线<span class="cell-sub">live · 10 条 prompts</span></th><td><span class="st st-ok">可运行率 10/10</span> 自愈触发 1/10、成功 1/1；端到端 P50 61.7s / P95 149.2s；构建 TTFT P50 611ms；平均 9,430 tokens</td></tr>
+            <tr><th scope="row">调试工具台 <code>/debug</code><span class="cell-sub">mock 走查 + live 试跑</span></th><td><span class="st st-ok">通过</span> 6 角色上下文装配（Alex：system 1,233 / user 157 字符 ≈ 464 tokens）+ 真实试跑 Alex：<code>qwen3.8-flash</code> 50.4s / TTFT 825ms / 739+6,472 tokens / 契约校验通过；不写 runs；390px 无溢出</td></tr>
           </tbody>
         </table>
       </div>
@@ -526,15 +539,15 @@ td .cell-sub,.st-cell .cell-sub{display:block;font-family:var(--font-mono);font-
           <tbody>
             <tr>
               <td><span class="pri pri-p0">P0</span></td>
-              <td><strong>① 上线部署与交付</strong>：Vercel + Neon + 第二域名预览 origin；种子 Gallery；手机 / 无痕实测；2 分钟录屏</td>
-              <td>没上线一切不可验证，红线要求线上可访问</td>
-              <td>账号就绪；<code>pnpm db:migrate</code> → 部署 → <code>/api/health/ready</code> → smoke</td>
+              <td><strong>① 上线收尾</strong>：Render + Neon 已上线（3 个种子在线）；补第二域名预览 origin 恢复预览隔离、在 Render 控制台填自有 LLM Key 切 live 并重跑 seed、手机 / 无痕实测、2 分钟录屏与发布说明</td>
+              <td>线上已可访问；补齐预览隔离与真实模型后才是完整 v1.0 交付</td>
+              <td>第二域名 → <code>NEXT_PUBLIC_PREVIEW_ORIGIN</code> → 重新部署；Render 控制台填 <code>LLM_API_KEY</code></td>
             </tr>
             <tr>
-              <td><span class="pri pri-p0">P0</span></td>
-              <td><strong>② 第 1 轮数据调优</strong>（NUC-124）：定位基线里最慢 / 最费的条目（如 dashboard 149.2s / 22,165 tokens，且触发了自愈），调 max_tokens、提示词约束或计划粒度，记录 before / after；补设 <code>LLM_PRICE_*</code> 让成本列可读</td>
-              <td>已有基线报告与同口径 eval，一轮调优就能让「上线后迭代」有硬证据</td>
-              <td>需要 live 实例重跑 <code>pnpm eval</code></td>
+              <td><span class="pri pri-p2">P0 · 已完成</span></td>
+              <td><strong>② 第 1 轮数据调优</strong>（NUC-124）：dashboard 149.2s / 22,165 tokens（含自愈）→ 88.8s / 11,462 tokens（无自愈），3/3 一次通过</td>
+              <td>已产出 before / after 硬证据（<a href="eval/report-2026-12-21-live-tuned.md">调优复测</a>）</td>
+              <td>后续：扩到 10 条全量 + 线上 runs 对账；补设 <code>LLM_PRICE_*</code></td>
             </tr>
             <tr>
               <td><span class="pri pri-p1">P1</span></td>
@@ -591,7 +604,7 @@ td .cell-sub,.st-cell .cell-sub{display:block;font-family:var(--font-mono);font-
   </section>
 
   <footer class="foot">
-    <span>Nucleus v1.0 简要说明 · 2026-12-21 18:20 · 数据来自仓库当前状态与 README / eval 基线报告</span>
+    <span>Nucleus v1.0 简要说明 · 2026-12-21 21:55 · 数据来自仓库当前状态与 README / eval 基线报告</span>
     <span>相对链接均指仓库 docs/ 目录；单独分发时请改用 GitHub 绝对链接</span>
   </footer>
 </main>

@@ -1,7 +1,7 @@
 # Nucleus v1.0 · 简要说明
 
 > 给评审的 3 分钟版本。完整方案、契约与里程碑见 [nucleus-v1.0-立项文档.md](nucleus-v1.0-立项文档.md)、[agent-architecture.md](agent-architecture.md)、[ADR-001](adr/ADR-001-agent-design-pattern.md) / [ADR-002](adr/ADR-002-agent-progressive-delivery-contracts.md)。
-> 数据截至 2026-12-21 18:20。
+> 数据截至 2026-12-21 21:55。
 
 Nucleus 是 Atoms 风格的 AI 应用生成原型：一句话需求 → AI 团队分诊、出计划、经人确认后构建 → 确定性校验 + 运行时探测 → 失败自愈 → 预览、迭代、回滚、发布 → 全程写 runs 可观测。
 
@@ -43,17 +43,19 @@ v1.0 只做一条「可信主链路」：证明的不只是能生成，而是**�
 
 ## 二、当前完成程度
 
-截至 2026-12-21 18:20（仓库当前状态）：
+截至 2026-12-21 21:55（仓库当前状态）：
 
 | 模块 | 状态 | 证据 |
 |---|---|---|
-| G1 主链路（创建 → 分诊 → 计划 → 审批 → 构建 → 校验 → 探测 → 自愈 → 预览 / 迭代 / 回滚 / 发布） | ✅ 已实现 | 13 个 API 路由（projects / plan / probe / messages / heal / rollback / publish / admin/runs / health/live·ready / versions raw）；`/`、`/project/[id]`、`/p/[slug]`、`/admin` 四个页面 |
+| G1 主链路（创建 → 分诊 → 计划 → 审批 → 构建 → 校验 → 探测 → 自愈 → 预览 / 迭代 / 回滚 / 发布） | ✅ 已实现 | 16 个 API 路由（projects / plan / probe / messages / heal / rollback / publish / admin/runs / debug/meta·context·run / health/live·ready / versions raw）；`/`、`/project/[id]`、`/p/[slug]`、`/admin`（线上运维台）、`/debug`（调试工具台）五个页面 |
 | G2 模型决策（分诊、结构化计划 + 蓝图、审批门 `review / fast`、`replan`、模型注册表 + 阶段路由） | ✅ 已实现 | `src/lib/agents/orchestrator.ts`、`src/lib/contracts/`、`src/lib/llm/models.ts`（默认单模型；配置 `LLM_MODEL_FAST` 后快慢分流） |
 | G3 确定性执行（7 状态机 + CAS + reaper；9 项契约校验 + 截断；探测握手 + 自愈熔断；幂等 / 配额 / 授权 / 错误信封；health 探针；发布 `latest / pinned`） | ✅ 已实现 | `src/lib/verify.ts`、`reaper.ts`、`idempotency.ts`、`errors.ts`、`health.ts` |
-| G4 可观测闭环（runs 埋点 → `/admin` 线上运维台 → eval harness → 基线报告） | ✅ 已实现（调优轮次待做） | `runs` 表；`/admin`；`scripts/eval.mjs` + `docs/eval/prompts.json`（10 条）+ [首轮基线报告](eval/report-2026-12-21-live-baseline.md) |
+| G4 可观测闭环（runs 埋点 → `/admin` 线上运维台 → eval harness → 基线报告 → 一轮调优） | ✅ 已实现 | `runs` 表；`/admin`；`scripts/eval.mjs` + `docs/eval/prompts.json`（10 条）+ [首轮基线报告](eval/report-2026-12-21-live-baseline.md) + [调优复测](eval/report-2026-12-21-live-tuned.md) |
+| 调试工具台（`/debug`：6 角色上下文预览 → 覆盖 system / user / max_tokens → 真实试跑 → 原始输出 / 解析 / 9 项契约校验） | ✅ 已实现 | `src/lib/debug/*`（上下文装配与 `prompts.ts` 单一事实源对齐，+5 项单测）；`/api/debug/{meta,context,run}`（`ADMIN_TOKEN` 保护）；不写 runs、不计配额；与线上运维台互相链接；截图见 README |
 | 工程保障（CI、显式 migration、双驱动契约测试、smoke / e2e / live-check） | ✅ 已配置 | `.github/workflows/ci.yml`（install → db:migrate → typecheck → test → build → smoke → e2e）；`scripts/migrate.ts` |
-| 线上部署 + 种子 Gallery + 手机 / 无痕实测 + 2 分钟录屏 + 发布说明 | ⏳ 未完成（NUC-128） | 尚无在线 Demo 地址 |
-| 数据反哺调优（≥1 轮 before / after，NUC-124） | ⏳ 未完成 | 报告已留「调优对比」占位；`LLM_PRICE_*` 为 0，基线成本列显示 0 |
+| 线上部署（Render + Neon）+ 种子 Gallery | ✅ 已上线 | <https://nucleus-atoms-demo.onrender.com>（Render Blueprint `render.yaml` · Singapore 免费版 · Neon Postgres；启动先 `scripts/migrate.ts` 再 `next start`；`/api/health/ready` 200 · `db=postgres`；3 个种子发布页 200；当前 `llm=mock` 待填自有 Key；15 分钟无访问休眠） |
+| 交付收尾：第二域名预览 origin（当前 `NEXT_PUBLIC_PREVIEW_ORIGIN` 为空 → 预览退化为同源）、手机 / 无痕实测、2 分钟录屏、发布说明 | ⏳ 未完成（NUC-128 余项） | 线上预览隔离弱化（同源）；录屏与发布说明待补 |
+| 数据反哺调优（≥1 轮 before / after，NUC-124） | ✅ 已完成 1 轮 | BUILDER 自检（els 缓存表覆盖所有 id + 判空）+ HEAL 同类问题全局修 → dashboard 149.2s / 22,165 tokens（含自愈）→ 88.8s / 11,462 tokens（无自愈），3/3 一次通过（[调优复测](eval/report-2026-12-21-live-tuned.md)）；`LLM_PRICE_*` 仍为 0（成本列显示 0） |
 
 **验证结果**（本次重跑 + 仓库 README 记录）
 
@@ -64,6 +66,7 @@ v1.0 只做一条「可信主链路」：证明的不只是能生成，而是**�
 | `pnpm e2e` | ✅ 11 项：计划编辑批准 → 构建 → 探测 → 沙箱 / 交互 → 刷新持久化 → 注入 bug → 自愈 → 回滚 → 发布 pinned → 源码 → `/admin` → 移动端 |
 | `pnpm check:live --edit`（qwen3.8-flash） | ✅ 规划 3.2s；构建 45.0s / 6,417 tokens / 436 行；迭代 44.0s |
 | `pnpm eval` 首轮基线（live，10 条 prompts） | ✅ 可运行率 10/10；自愈触发 1/10、成功 1/1；端到端 P50 61.7s / P95 149.2s；构建 TTFT P50 611ms；平均 9,430 tokens |
+| 调试工具台 `/debug`（mock 走查 + live 试跑） | ✅ 6 角色上下文装配（Alex：system 1,233 / user 157 字符 ≈ 464 tokens）+ 真实试跑 Alex：`qwen3.8-flash` 50.4s / TTFT 825ms / 739+6,472 tokens / 契约校验通过；不写 runs；390px 无溢出 |
 
 **明确没做（v1.0 之外 / 已知限制）**
 
@@ -80,8 +83,8 @@ v1.0 只做一条「可信主链路」：证明的不只是能生成，而是**�
 
 | 优先级 | 扩展 | 为什么是现在 | 依赖 / 触发条件 |
 |---|---|---|---|
-| P0 | **① 上线部署与交付**：Vercel + Neon + 第二域名预览 origin；种子 Gallery；手机 / 无痕实测；2 分钟录屏 | 没上线一切不可验证，红线要求线上可访问 | 账号就绪；`pnpm db:migrate` → 部署 → `/api/health/ready` → smoke |
-| P0 | **② 第 1 轮数据调优**（NUC-124）：定位基线里最慢 / 最费的条目（如 dashboard 149.2s / 22,165 tokens，且触发了自愈），调 max_tokens、提示词约束或计划粒度，记录 before / after；补设 `LLM_PRICE_*` 让成本列可读 | 已有基线报告与同口径 eval，一轮调优就能让「上线后迭代」有硬证据 | 需要 live 实例重跑 `pnpm eval` |
+| P0 | **① 上线收尾**：Render + Neon 已上线（3 个种子在线）；补第二域名预览 origin 恢复预览隔离、在 Render 控制台填自有 LLM Key 切 live 并重跑 seed、手机 / 无痕实测、2 分钟录屏与发布说明 | 线上已可访问；补齐预览隔离与真实模型后才是完整 v1.0 交付 | 第二域名 → `NEXT_PUBLIC_PREVIEW_ORIGIN` → 重新部署；Render 控制台填 `LLM_API_KEY` |
+| P0 · 已完成 | **② 第 1 轮数据调优**（NUC-124）：dashboard 149.2s / 22,165 tokens（含自愈）→ 88.8s / 11,462 tokens（无自愈），3/3 一次通过 | 已产出 before / after 硬证据（[调优复测](eval/report-2026-12-21-live-tuned.md)） | 后续：扩到 10 条全量 + 线上 runs 对账；补设 `LLM_PRICE_*` |
 | P1 | **③ 长任务队列**：`jobs` 表 + worker + SSE 订阅续传 | 突破 Serverless 300s 上限与断线丢失；是 Race 与长任务的地基 | 先冻结 `jobs` 契约；可基于 ② 后的实例 |
 | P1 | **④ Race-lite（N=2）**：并行两个候选 + 确定性评分（结构 / 运行时 / 启发式，可选 Judge）+ 对比采纳 | 对齐 Atoms Race Mode；已有 10 条评测集与运行时探测，评分可复用 | 依赖 ③（并发与取消）；先只做 N=2，不做 4 路 |
 | P1 | **⑤ Visual Editor**：预览注入 inspector，点选元素 → selector → 定向修改 → 新版本 | 体验杠杆最大：比整页重写省 token、更精准，也回应 Atoms 的 Visual Editor | 依赖预览沙箱与版本快照（均已有） |

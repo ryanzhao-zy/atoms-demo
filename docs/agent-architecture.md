@@ -153,7 +153,8 @@
 
 | 项 | 方案 |
 |---|---|
-| 默认 | Vercel（Next.js Node runtime，生成路由 `maxDuration = 300`，全程 SSE）+ Neon Postgres（pooled 连接串，`PG_POOL_MAX=2`）+ 第二域名（`NEXT_PUBLIC_PREVIEW_ORIGIN`） |
+| 实际落地（2026-12-21） | Render Web Service（Blueprint `render.yaml`，Singapore，free）+ Neon Postgres；启动 `scripts/migrate.ts && next start`；`healthCheckPath=/api/health/ready`；`NEXT_PUBLIC_PREVIEW_ORIGIN` 暂空 → 预览同源（隔离弱化）；线上 `llm=mock` 待填自有 Key；免费版 15 分钟休眠。线上地址 `https://nucleus-atoms-demo.onrender.com` |
+| 默认（原方案） | Vercel（Next.js Node runtime，生成路由 `maxDuration = 300`，全程 SSE）+ Neon Postgres（pooled 连接串，`PG_POOL_MAX=2`）+ 第二域名（`NEXT_PUBLIC_PREVIEW_ORIGIN`） |
 | 备选 | Docker Compose（app + postgres）或单机 SQLite 卷；`NEXT_PUBLIC_PREVIEW_ORIGIN` 作为 build arg |
 | 探测 | 生产默认 Client Probe Executor（工作台在线即可）；`scripts/eval.mjs` 使用 Playwright 在真实浏览器探测 |
 | 超时预算 | 审批门把链路拆为「规划」与「构建」两次请求；单请求最坏 = 生成 + 1 次静态重试或 1 次自愈；线上实测 P95 |
