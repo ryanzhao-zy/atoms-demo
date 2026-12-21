@@ -1,0 +1,23 @@
+export interface ChatMessage {
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+}
+
+export type ChatPurpose = 'plan' | 'build' | 'edit' | 'heal';
+
+export type ChatChunk =
+  | { type: 'text'; text: string }
+  | { type: 'usage'; promptTokens: number; completionTokens: number };
+
+export interface ChatRequest {
+  purpose: ChatPurpose;
+  model: string;
+  messages: ChatMessage[];
+  maxOutputTokens: number;
+  signal?: AbortSignal;
+}
+
+export interface LLMProvider {
+  name: string;
+  streamChat(req: ChatRequest): AsyncGenerator<ChatChunk>;
+}
