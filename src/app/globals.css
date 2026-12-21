@@ -1,0 +1,132 @@
+@import "tailwindcss";
+
+@theme {
+  --color-bg: #07070a;
+  --color-panel: #0d0d12;
+  --color-panel-2: #12121a;
+  --color-panel-3: #181822;
+  --color-line: #1e1e29;
+  --color-line-2: #2c2c3a;
+  --color-ink: #f2f2f5;
+  --color-muted: #9b9bad;
+  --color-dim: #66667a;
+  --color-accent: #8b6cff;
+  --color-accent-2: #22d3ee;
+  --color-ok: #34d399;
+  --color-warn: #fbbf24;
+  --color-err: #f87171;
+
+  --font-sans: "Inter", "PingFang SC", "Noto Sans SC", "Microsoft YaHei", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+}
+
+:root {
+  color-scheme: dark;
+}
+
+html,
+body {
+  min-height: 100%;
+}
+
+body {
+  background: var(--color-bg);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+@layer base {
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+  ::selection {
+    background: rgba(139, 108, 255, 0.35);
+  }
+}
+
+/* ─── 滚动条 ─────────────────────────────────────────────── */
+.scroll-thin {
+  scrollbar-width: thin;
+  scrollbar-color: #2c2c3a transparent;
+}
+.scroll-thin::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.scroll-thin::-webkit-scrollbar-thumb {
+  background: #2c2c3a;
+  border-radius: 999px;
+}
+.scroll-thin::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* ─── 装饰 ───────────────────────────────────────────────── */
+.text-gradient {
+  background: linear-gradient(100deg, #f2f2f5 0%, #c3b5ff 45%, #7ee8fb 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.bg-hero-glow {
+  background:
+    radial-gradient(60% 50% at 50% 0%, rgba(139, 108, 255, 0.22) 0%, rgba(34, 211, 238, 0.08) 40%, transparent 72%);
+}
+
+.bg-dots {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.07) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+.btn-gradient {
+  background: linear-gradient(100deg, #7c5cff 0%, #8b6cff 45%, #22b8d6 100%);
+  box-shadow: 0 10px 30px -12px rgba(139, 108, 255, 0.6);
+}
+.btn-gradient:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.animate-fade-up {
+  animation: fade-up 0.28s ease both;
+}
+
+@keyframes pulse-soft {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+.animate-pulse-soft {
+  animation: pulse-soft 1.2s ease-in-out infinite;
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+.shimmer {
+  background: linear-gradient(90deg, #1a1a24 25%, #262635 37%, #1a1a24 63%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
