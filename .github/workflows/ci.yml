@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    env:
+      LLM_PROVIDER: mock
+      LLM_API_KEY: ''
+      ALLOW_SEED: '1'
+      ADMIN_TOKEN: ci-admin-token
+      DATABASE_PATH: ./data/app.db
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Migrate (explicit)
+        run: pnpm db:migrate
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Unit tests
+        run: pnpm test
+
+      - name: Build
+        run: pnpm build
+
+      - name: Start server + smoke + e2e (mock)
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+        run: |
+          pnpm start > /tmp/nucleus.log 2>&1 &
+          for i in $(seq 1 40); do
+            if curl -sf http://localhost:3000/api/health/ready > /dev/null; then break; fi
+            sleep 1
+          done
+          curl -sf http://localhost:3000/api/health/ready
+          echo
+          pnpm smoke
+          pnpm e2e
+
+      - name: Server log on failure
+        if: failure()
+        run: tail -n 120 /tmp/nucleus.log || true
