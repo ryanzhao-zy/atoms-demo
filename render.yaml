@@ -4,7 +4,7 @@ services:
     runtime: node
     plan: free
     region: singapore
-    buildCommand: npm i -g pnpm@9.15.4 && pnpm install --frozen-lockfile && pnpm build
+    buildCommand: npx --yes pnpm@9.15.4 install --frozen-lockfile && npx --yes pnpm@9.15.4 build
     startCommand: sh -c "node scripts/migrate.ts && ./node_modules/.bin/next start -H 0.0.0.0 -p ${PORT:-10000}"
     healthCheckPath: /api/health/ready
     envVars:
