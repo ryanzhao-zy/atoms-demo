@@ -1,0 +1,38 @@
+services:
+  - type: web
+    name: nucleus-atoms-demo
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm i -g pnpm@9.15.4 && pnpm install --frozen-lockfile && pnpm build
+    startCommand: sh -c "node scripts/migrate.ts && ./node_modules/.bin/next start -H 0.0.0.0 -p ${PORT:-10000}"
+    healthCheckPath: /api/health/ready
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_SSL
+        value: no-verify
+      - key: PG_POOL_MAX
+        value: "2"
+      - key: ADMIN_TOKEN
+        sync: false
+      - key: ALLOW_SEED
+        value: "1"
+      - key: DAILY_GENERATION_QUOTA
+        value: "20"
+      - key: LLM_PROVIDER
+        value: ""
+      - key: LLM_BASE_URL
+        value: https://dashscope.aliyuncs.com/compatible-mode/v1
+      - key: LLM_API_KEY
+        sync: false
+      - key: LLM_MODEL
+        value: qwen3.8-flash
+      - key: LLM_ENABLE_THINKING
+        value: "false"
+      - key: LLM_MAX_OUTPUT_TOKENS
+        value: "16384"
+      - key: NEXT_PUBLIC_PREVIEW_ORIGIN
+        value: ""
