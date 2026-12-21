@@ -4,6 +4,8 @@
 >
 > 版本目标与契约见 [docs/nucleus-v1.0-立项文档.md](docs/nucleus-v1.0-立项文档.md)、[docs/agent-architecture.md](docs/agent-architecture.md)、[docs/adr/](docs/adr/)。
 
+**在线 Demo**：<https://nucleus-atoms-demo.onrender.com>（Render 免费版 · Singapore · Neon Postgres；当前 `llm=mock`，15 分钟无访问会休眠，首次访问需等 30–60s 唤醒）
+
 ## 截图
 
 > 来自真实 `qwen3.8-flash`（live）运行：工作台为「极简分类待办」（初始生成 → 迭代改绿色主题 → 运行时错误自愈，共 3 个版本）；调试工具台的一次真实试跑 50.4s / 739+6,472 tokens / 契约校验通过。
@@ -83,7 +85,25 @@ node scripts/eval.mjs --limit 3            # 前 N 条
 
 ## 部署与 CI
 
-### 方案 A：Docker（单机 / 自托管，推荐用于无 Vercel 账号时）
+### 线上部署现状（Render + Neon）
+
+| 项 | 值 |
+|---|---|
+| 线上地址 | <https://nucleus-atoms-demo.onrender.com>（Render Web Service · Blueprint [`render.yaml`](render.yaml) · Singapore · free 计划 · `main` 推送自动部署） |
+| 数据库 | Neon Postgres（`DATABASE_URL`；`DATABASE_SSL=no-verify`；`PG_POOL_MAX=2`）；每次启动先跑 `scripts/migrate.ts` 显式迁移（幂等） |
+| 构建 / 启动 | 构建 `npx --yes pnpm@9.15.4 install --frozen-lockfile && npx --yes pnpm@9.15.4 build`（Render 全局 `node_modules` 只读）；启动 `node scripts/migrate.ts && ./node_modules/.bin/next start -H 0.0.0.0 -p $PORT` |
+| 健康检查 | `healthCheckPath: /api/health/ready`（另有 `/api/health/live`、`/api/health`） |
+| 环境变量 | `render.yaml` 已给默认值：`LLM_BASE_URL`（百炼兼容端点）、`LLM_MODEL=qwen3.8-flash`、`LLM_ENABLE_THINKING=false`、`LLM_MAX_OUTPUT_TOKENS=16384`、`ALLOW_SEED=1`、`DAILY_GENERATION_QUOTA=20`；`DATABASE_URL`、`ADMIN_TOKEN`、`LLM_API_KEY` 标 `sync: false`，在 Render 控制台填写 |
+| 核验（2026-12-21） | `/api/health` → `{ok:true, db:"postgres", llm:{mode:"mock"}}`；`/`、`/admin`、`/debug` 与 3 个种子发布页 `/p/*` 均 200；`/api/admin/runs`、`/api/debug/meta` 无 token 返回 401 |
+
+**线上现状的限制与待办**
+
+- **LLM 为 Mock**：Render 未填自有 `LLM_API_KEY`；在控制台补上后自动切 live（同一 OpenAI 兼容端点），并重跑种子：`BASE_URL=https://nucleus-atoms-demo.onrender.com pnpm seed --force`。
+- **预览为同源**：`NEXT_PUBLIC_PREVIEW_ORIGIN` 为空 → iframe 预览退化为同源（隔离弱化）；配好第二域名（自定义域或第二个 service）重新部署即恢复跨 origin 隔离。
+- **免费版休眠**：15 分钟无访问即休眠，首次请求冷启动 30–60s（可加 uptime 探活）；实例无持久磁盘，状态都在 Neon。
+- **交付收尾**：手机流量 + 无痕实测、2 分钟演示录屏、发布说明待补。
+
+### 备选方案 A：Docker（单机 / 自托管）
 
 ```bash
 # SQLite + 持久卷（零外部依赖）；启动时显式执行迁移 scripts/migrate.ts
@@ -100,18 +120,17 @@ LLM_API_KEY=... NEXT_PUBLIC_PREVIEW_ORIGIN=https://preview.example.com docker co
 - 自托管时「第二 origin」可用同服务器的另一个域名/端口（`NEXT_PUBLIC_PREVIEW_ORIGIN` 是构建期 build arg）。
 - 已用本地等价物验证：生产构建 → `node scripts/migrate.ts` → `next start`（health / home / API 200）。
 
-### 方案 B：Vercel + Neon
+### 备选方案 B：Vercel + Neon
 
 1. Neon 建库，复制 **pooled** 连接串；本地执行迁移：`DATABASE_URL=<pooled> pnpm db:migrate`。
 2. Vercel 导入 GitHub 仓库（Framework: Next.js），配置环境变量：`DATABASE_URL`、`LLM_BASE_URL / LLM_API_KEY / LLM_MODEL / LLM_ENABLE_THINKING / LLM_MAX_OUTPUT_TOKENS`、`NEXT_PUBLIC_PREVIEW_ORIGIN`（第二域名，构建期内联）、`ADMIN_TOKEN`、`PG_POOL_MAX=2`、`ALLOW_SEED=1`、`DAILY_GENERATION_QUOTA`。
 3. 部署后访问 `/api/health/ready` 确认 `db=postgres, llm.mode=live`；`BASE_URL=https://<domain> pnpm seed` 生成种子 Gallery；手机流量 + 无痕窗口走一遍主链路。
 
-> 当前状态：本机无任何部署账号/凭据，**线上尚未部署**；部署配置（Dockerfile / docker-compose / 迁移 / 健康检查 / 种子脚本）已就绪，登录任一平台即可上线。
+> Vercel 注册当时被风控拦截，实际改走 Render（见上「线上部署现状」）；本方案保留为备选。
 
 ### CI
 
-`.github/workflows/ci.yml`：push / PR → `pnpm install` → `pnpm db:migrate` → `typecheck` → `test` → `build` → 启动 mock 服务 → `smoke` + `e2e`（Ubuntu + Chrome）。
-> 推送 workflow 文件需要 GitHub token 具备 `workflow` scope（当前 `gh` 登录为 `repo, read:org, gist`）：执行 `gh auth refresh -h github.com -s workflow` 后提交并推送。
+`.github/workflows/ci.yml`：push / PR → `pnpm install` → `pnpm db:migrate` → `typecheck` → `test` → `build` → 启动 mock 服务 → `smoke` + `e2e`（Ubuntu + Chrome）。最近 4 次 `main` push（Render Blueprint、线上运维台/调试工具台、README 截图）均 **success**（`gh run list -R ryanzhao-zy/atoms-demo` 可查）。
 
 ## 目录
 

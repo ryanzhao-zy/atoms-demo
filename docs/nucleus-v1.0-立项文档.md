@@ -32,7 +32,7 @@
 | 前后端实现（前端架构） | 三栏工作台与版本时间线、SSE 消费状态机、第二 origin 预览沙箱、bridge 探测握手 | 本期补充（前端架构专节） | 待补：E2E 用例、组件与状态边界说明 |
 | 后端实现 | 7 状态机 + CAS fencing、幂等键 + 响应重放、统一错误信封、配额 hold / 返还、产物契约校验、探测 → 自愈闭环 | §2 G2–G3、§5（状态机 / 数据模型 / 兜底矩阵）、§7 | 单测与契约测试、smoke、E2E（SQLite + Postgres）、runs 记录 |
 | 系统架构 | 受约束多 Agent + 自研 Orchestrator；模型注册表与阶段路由；契约冻结（只加不改）；选型候选与换框架触发条件 | §1、§2、§5、ADR-001、ADR-002、[agent-architecture.md](agent-architecture.md) | ADR、契约测试、选型表 |
-| 云端部署 | Vercel + Neon；第二域名作预览 origin；`/api/health/live` 与 `/api/health/ready` 探针；显式 migration；Docker Compose 备选；外部依赖降级 | §5「云端部署与运维」、§6 | 线上 `/api/health/ready`、迁移记录、上线检查清单 |
+| 云端部署 | Vercel + Neon（**实际落地：Render + Neon**，见 §5）；第二域名作预览 origin；`/api/health/live` 与 `/api/health/ready` 探针；显式 migration；Docker Compose 备选；外部依赖降级 | §5「云端部署与运维」、§6 | 线上 `https://nucleus-atoms-demo.onrender.com/api/health/ready`（`db=postgres`）、迁移记录、上线检查清单 |
 | 上线后的性能迭代 | runs 埋点 → `/admin` 线上运维台 → eval（10 条固定 prompts）→ 至少 1 轮 before / after 调优 | §2 G4、§8「性能迭代记录」 | eval 报告、线上运维台截图、调优记录表 |
 
 ### 证据链接
@@ -40,7 +40,7 @@
 | 材料 | 位置 | 状态 |
 |---|---|---|
 | 代码仓库 | `https://github.com/ryanzhao-zy/atoms-demo` | 〔已交付〕持续提交 |
-| 在线 Demo | 待部署后补充（NUC-128） | 〔本期目标〕M4 |
+| 在线 Demo | `https://nucleus-atoms-demo.onrender.com`（Render 免费版 · Singapore · Neon Postgres；当前 `llm=mock`，15 分钟无访问休眠） | 〔已交付〕 |
 | 产品 / 竞品调研 | [atoms-product-research.md](atoms-product-research.md) · [atoms-competitive-research.md](atoms-competitive-research.md) | 〔已交付〕 |
 | 架构与 ADR | [agent-architecture.md](agent-architecture.md) · [ADR-001](adr/ADR-001-agent-design-pattern.md) · [ADR-002](adr/ADR-002-agent-progressive-delivery-contracts.md) | 〔已交付〕 |
 | 线上运维台 `/admin` | `/admin`（`ADMIN_TOKEN` 保护） | 〔本期目标〕M3 |
@@ -264,6 +264,8 @@ Race（默认路径）、Visual Editor、Cloud Lite、Credits 账本、Discover/
 新表/列在 SQLite 与 Postgres 双驱动同步实现，纳入 `store.test.ts` 共享契约；变更经 `scripts/migrate.ts`（`pnpm db:migrate`）显式执行（`schema_migrations` 版本表，expand/contract，只增不删）；**生产不自动建表 / 改 schema**，启动只校验版本。
 
 ### 云端部署与运维（〔本期目标〕）
+
+> **实际落地（2026-12-21，〔已交付〕）**：Vercel 注册被风控拦截，改用 **Render Web Service + Neon**（Blueprint [`render.yaml`](../render.yaml) · Singapore · free 计划 · `main` 推送自动部署）。构建 `npx --yes pnpm@9.15.4 install --frozen-lockfile && npx --yes pnpm@9.15.4 build`（Render 全局 `node_modules` 只读）；启动 `node scripts/migrate.ts && ./node_modules/.bin/next start -H 0.0.0.0 -p $PORT`；`healthCheckPath: /api/health/ready`；`DATABASE_URL` / `ADMIN_TOKEN` / `LLM_API_KEY` 在控制台填（`sync: false`）。线上核验：`/api/health` → `{ok:true, db:"postgres", llm:{mode:"mock"}}`；`/`、`/admin`、`/debug` 与 3 个种子发布页 `/p/*` 均 200。**待补**：`NEXT_PUBLIC_PREVIEW_ORIGIN` 暂空（预览退化为同源，隔离弱化）、Render 未填自有 `LLM_API_KEY`（自动 Mock）、免费版 15 分钟休眠（首访冷启动 30–60s）。下方「默认 Vercel + Neon」拓扑保留为原方案与备选。
 
 **拓扑（默认 Vercel + Neon）**
 
