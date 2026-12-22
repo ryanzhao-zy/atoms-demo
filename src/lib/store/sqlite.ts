@@ -6,6 +6,8 @@ import type {
   AddRunInput,
   AddVersionInput,
   AppendRunEventInput,
+  ApplyCreditEntryInput,
+  ApplyCreditEntryResult,
   CasExpectation,
   ClaimJobInput,
   CreatePlanInput,
@@ -20,6 +22,8 @@ import type {
 import { dayKey } from './types.ts';
 import type {
   AgentId,
+  CreditLedgerDTO,
+  CreditLedgerType,
   JobDTO,
   JobStatus,
   MessageDTO,
@@ -42,7 +46,7 @@ import type {
 } from '../types.ts';
 
 export type SqliteDb = DatabaseSync;
-export const MIGRATION_VERSION = '002_infra';
+export const MIGRATION_VERSION = '003_billing';
 
 const FRESH_SCHEMA = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -181,6 +185,23 @@ CREATE TABLE IF NOT EXISTS rate_limits (
   updated_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_rate_limits_reset ON rate_limits(reset_at);
+CREATE TABLE IF NOT EXISTS wallets (
+  owner TEXT PRIMARY KEY,
+  balance INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS credit_ledger (
+  id TEXT PRIMARY KEY,
+  owner TEXT NOT NULL,
+  type TEXT NOT NULL,
+  amount INTEGER NOT NULL,
+  balance_after INTEGER NOT NULL,
+  ref_id TEXT NOT NULL,
+  meta_json TEXT,
+  created_at INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_credit_ledger_ref ON credit_ledger(owner, type, ref_id);
+CREATE INDEX IF NOT EXISTS idx_credit_ledger_owner ON credit_ledger(owner, created_at);
 `;
 
 /** 显式迁移（幂等）：新库建全套；旧库按 expand 方式补列/补表；最后登记 schema_migrations */
@@ -335,6 +356,16 @@ interface RunEventRow {
   payload: string;
   created_at: number;
 }
+interface CreditLedgerRow {
+  id: string;
+  owner: string;
+  type: string;
+  amount: number;
+  balance_after: number;
+  ref_id: string;
+  meta_json: string | null;
+  created_at: number;
+}
 
 const PROJECT_SELECT = `
   SELECT p.*, (SELECT COUNT(*) FROM versions v WHERE v.project_id = p.id) AS version_count
@@ -481,6 +512,19 @@ function toRunEvent(row: RunEventRow): RunEventDTO {
   };
 }
 
+function toCreditLedger(row: CreditLedgerRow): CreditLedgerDTO {
+  return {
+    id: row.id,
+    owner: row.owner,
+    type: row.type as CreditLedgerType,
+    amount: Number(row.amount),
+    balanceAfter: Number(row.balance_after),
+    refId: row.ref_id,
+    metaJson: row.meta_json ?? null,
+    createdAt: Number(row.created_at),
+  };
+}
+
 export function createSqliteStore(db: SqliteDb): Store {
   const api: Store = {
     async createProject(input: CreateProjectInput): Promise<ProjectDTO> {
@@ -570,20 +614,28 @@ export function createSqliteStore(db: SqliteDb): Store {
       return rows.map(toProject);
     },
 
-    async reapStaleProjects(staleBefore: number, now = Date.now()): Promise<{ id: string; owner: string }[]> {
+    async reapStaleProjects(
+      staleBefore: number,
+      now = Date.now(),
+    ): Promise<{ id: string; owner: string; runId: string | null }[]> {
       const rows = db
         .prepare(
-          `SELECT id, owner, status FROM projects WHERE status IN ('planning','building','verifying','healing') AND updated_at < ?`,
+          `SELECT id, owner, status, active_run_id FROM projects WHERE status IN ('planning','building','verifying','healing') AND updated_at < ?`,
         )
-        .all(staleBefore) as unknown as { id: string; owner: string; status: string }[];
-      const reaped: { id: string; owner: string }[] = [];
+        .all(staleBefore) as unknown as {
+        id: string;
+        owner: string;
+        status: string;
+        active_run_id: string | null;
+      }[];
+      const reaped: { id: string; owner: string; runId: string | null }[] = [];
       for (const r of rows) {
         const res = db
           .prepare(
             `UPDATE projects SET status = 'error', active_run_id = NULL, updated_at = ? WHERE id = ? AND status = ? AND updated_at < ?`,
           )
           .run(now, r.id, r.status, staleBefore);
-        if (Number(res.changes) > 0) reaped.push({ id: r.id, owner: r.owner });
+        if (Number(res.changes) > 0) reaped.push({ id: r.id, owner: r.owner, runId: r.active_run_id ?? null });
       }
       return reaped;
     },
@@ -1072,6 +1124,117 @@ export function createSqliteStore(db: SqliteDb): Store {
     async pruneRateLimits(before: number): Promise<number> {
       const res = db.prepare('DELETE FROM rate_limits WHERE reset_at < ?').run(before);
       return Number(res.changes);
+    },
+
+    // ─── 商业化：积分钱包 / 账本（Phase 1）──────────────────────────────────────
+    async getCreditBalance(owner: string): Promise<number> {
+      const row = db.prepare('SELECT balance FROM wallets WHERE owner = ?').get(owner) as unknown as
+        { balance: number } | undefined;
+      return Number(row?.balance ?? 0);
+    },
+
+    async getCreditEntry(owner: string, type: CreditLedgerType, refId: string): Promise<CreditLedgerDTO | null> {
+      const row = db
+        .prepare('SELECT * FROM credit_ledger WHERE owner = ? AND type = ? AND ref_id = ?')
+        .get(owner, type, refId) as unknown as CreditLedgerRow | undefined;
+      return row ? toCreditLedger(row) : null;
+    },
+
+    async applyCreditEntry(input: ApplyCreditEntryInput): Promise<ApplyCreditEntryResult> {
+      const now = input.now ?? Date.now();
+      const id = input.id ?? crypto.randomUUID();
+      const amount = Math.trunc(input.amount);
+      const pre = db
+        .prepare('SELECT * FROM credit_ledger WHERE owner = ? AND type = ? AND ref_id = ?')
+        .get(input.owner, input.type, input.refId) as unknown as CreditLedgerRow | undefined;
+      if (pre) {
+        const bal = db.prepare('SELECT balance FROM wallets WHERE owner = ?').get(input.owner) as unknown as
+          { balance: number } | undefined;
+        return {
+          ok: true,
+          applied: false,
+          duplicate: true,
+          entry: toCreditLedger(pre),
+          balance: Number(bal?.balance ?? 0),
+        };
+      }
+      db.prepare('INSERT OR IGNORE INTO wallets (owner, balance, updated_at) VALUES (?, 0, ?)').run(input.owner, now);
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        const existing = db
+          .prepare('SELECT * FROM credit_ledger WHERE owner = ? AND type = ? AND ref_id = ?')
+          .get(input.owner, input.type, input.refId) as unknown as CreditLedgerRow | undefined;
+        if (existing) {
+          const balRow = db.prepare('SELECT balance FROM wallets WHERE owner = ?').get(input.owner) as unknown as {
+            balance: number;
+          };
+          db.exec('COMMIT');
+          return {
+            ok: true,
+            applied: false,
+            duplicate: true,
+            entry: toCreditLedger(existing),
+            balance: Number(balRow?.balance ?? 0),
+          };
+        }
+        const upd = db
+          .prepare('UPDATE wallets SET balance = balance + ?, updated_at = ? WHERE owner = ? AND balance + ? >= 0')
+          .run(amount, now, input.owner, amount);
+        if (Number(upd.changes) === 0) {
+          const balRow = db.prepare('SELECT balance FROM wallets WHERE owner = ?').get(input.owner) as unknown as
+            { balance: number } | undefined;
+          db.exec('ROLLBACK');
+          return { ok: false, applied: false, duplicate: false, entry: null, balance: Number(balRow?.balance ?? 0) };
+        }
+        const balRow = db.prepare('SELECT balance FROM wallets WHERE owner = ?').get(input.owner) as unknown as {
+          balance: number;
+        };
+        const balance = Number(balRow.balance);
+        db.prepare(
+          `INSERT INTO credit_ledger (id, owner, type, amount, balance_after, ref_id, meta_json, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).run(id, input.owner, input.type, amount, balance, input.refId, input.metaJson ?? null, now);
+        db.exec('COMMIT');
+        const entry: CreditLedgerDTO = {
+          id,
+          owner: input.owner,
+          type: input.type,
+          amount,
+          balanceAfter: balance,
+          refId: input.refId,
+          metaJson: input.metaJson ?? null,
+          createdAt: now,
+        };
+        return { ok: true, applied: true, duplicate: false, entry, balance };
+      } catch (err) {
+        try {
+          db.exec('ROLLBACK');
+        } catch {
+          /* already rolled back */
+        }
+        const dup = db
+          .prepare('SELECT * FROM credit_ledger WHERE owner = ? AND type = ? AND ref_id = ?')
+          .get(input.owner, input.type, input.refId) as unknown as CreditLedgerRow | undefined;
+        if (dup) {
+          const balRow = db.prepare('SELECT balance FROM wallets WHERE owner = ?').get(input.owner) as unknown as
+            { balance: number } | undefined;
+          return {
+            ok: true,
+            applied: false,
+            duplicate: true,
+            entry: toCreditLedger(dup),
+            balance: Number(balRow?.balance ?? 0),
+          };
+        }
+        throw err;
+      }
+    },
+
+    async listCreditLedger(owner: string, limit = 50): Promise<CreditLedgerDTO[]> {
+      const rows = db
+        .prepare('SELECT * FROM credit_ledger WHERE owner = ? ORDER BY created_at DESC, id DESC LIMIT ?')
+        .all(owner, Math.min(500, Math.max(1, limit))) as unknown as CreditLedgerRow[];
+      return rows.map(toCreditLedger);
     },
 
     async ping(): Promise<void> {

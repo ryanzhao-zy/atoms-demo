@@ -39,7 +39,7 @@ v1.0 只做一条「可信主链路」：证明的不只是能生成，而是**�
 | 服务端可靠性 | 统一错误信封、`Idempotency-Key` + 唯一约束 + 响应重放、owner 每日配额落库（准入 hold → 终态返还）、显式 migration（生产不自动建表）、对象级授权 | 只做「不改架构即可落地」的确定性机制；IP 限流仍是进程内计数，多实例下只作尽力而为，精确限流放 v1.4 |
 | 存储 | 本地默认 SQLite（`node:sqlite`，零依赖 / 可离线），线上 `DATABASE_URL` 切 PostgreSQL（`pg` Pool，Neon）；同一 `Store` 接口 + 共享契约测试（SQLite 与 PGlite 真实 PG 引擎跑同一份断言） | 为什么不全用 Postgres：本地免装服务 / 免网络、评审开箱即跑，单机卷与 CI 轻量；为什么线上不用 SQLite：Serverless / 多实例文件不持久、无法共享；代价：每条查询与迁移双实现 + 契约对齐，不依赖单库独有特性；新表 / 新列两边 + migration + 契约测试同步改 |
 | 可观测 | `runs` 是一等公民：每次 LLM / 工具调用记 agent、model、tokens、cost_est、duration、ttft、error_code；`/admin` 与 `eval` 同源 | 口径一致，能回答「慢在哪、贵在哪、错在哪」；代价是少量写入放大，可忽略 |
-| 范围 | v1.0 只做可信主链路；Race / Visual Editor / Cloud / Credits / 社区不在默认路径 | 对照 Atoms：Atoms 用 Race Mode 在生成前并行择优提高一次成功率；本版用「确定性校验 + 探测 + 有界自愈」在生成后兜底——同一命题（可靠性 / 成本）的另一种解法。Race 留作 v1.1 |
+| 范围 | 可信主链路 + 商业化 Phase 1（积分钱包 / 账本 / Mock 充值）；Race / Visual Editor / Cloud / 完整 Credits 周期 / 社区不在默认路径 | 对照 Atoms：Atoms 用 Race Mode 在生成前并行择优提高一次成功率；本版用「确定性校验 + 探测 + 有界自愈」在生成后兜底——同一命题（可靠性 / 成本）的另一种解法。商业化 Phase 1（ADR-004）：余额 0 不允许使用 Agent、hold→settle/refund、充值码 = ADMIN_TOKEN（Mock）；真实支付/订阅/发票留 Phase 2；Race 留作 v1.1 |
 
 **焦点取舍：为什么一期是单文件 HTML（与 Atoms 的边界）**
 
@@ -47,9 +47,9 @@ v1.0 只做一条「可信主链路」：证明的不只是能生成，而是**�
 - **约束**：同步 SSE 需落在 Serverless 300s 内；无服务端 Chromium / 容器沙箱；周期约 27h；核心要证明可信交付，而非生成广度。
 - **选择单文件的收益**：产物即契约——HTML 可静态校验 9 项、可塞进隐藏 iframe 做 2.5s 运行时探测、整文件快照/回滚/发布语义清晰；Mock 与真实模型同构，离线也能跑全流程并可稳定复现。
 - **明确代价**：无真实后端与共享数据（localStorage）；复杂多页面工程做不了；迭代为整页重写，token 随 HTML 增长；`/p/[slug]` 是应用内展示，不是独立生产环境。
-- **与 Atoms 的取舍映射**：Race（生成前择优）→ 9 项校验 + 运行时探测 + ≤1 次自愈（生成后兜底）；Atoms Cloud → 本地持久化 + `/p/[slug]`，Cloud Lite 列 v1.2；Visual Editor → 对话整页重写 + 版本时间线 / 回滚；21+ 模型 → 注册表 + 可选 fast/coder 路由；Credits → 配额 + `runs.cost_est`。
+- **与 Atoms 的取舍映射**：Race（生成前择优）→ 9 项校验 + 运行时探测 + ≤1 次自愈（生成后兜底）；Atoms Cloud → 本地持久化 + `/p/[slug]`，Cloud Lite 列 v1.2；Visual Editor → 对话整页重写 + 版本时间线 / 回滚；21+ 模型 → 注册表 + 可选 fast/coder 路由；Credits → 每日配额 + `runs.cost_est` 之上补齐 Phase 1 积分账本（钱包 / 流水 / hold→settle/refund / Mock 充值码 = ADMIN_TOKEN），真实 Stripe 收款与订阅周期留 Phase 2。
 - **升级触发**：真实数据库 / 登录 / 支付 / 多人协作 / 复杂多文件工程成为主需求，或整页重写 token 成本成瓶颈 → v2.0 多文件 + 真实沙箱 + 后端生成；v1.0 的 `AppArtifact` / 工具白名单 / SSE 信封 / `Store` 契约不写死在单文件上。
-- **数据层（库表设计）**：8 张表 `projects / plans / messages / versions / runs / quotas / idempotency_keys / schema_migrations`；本地默认 SQLite、线上 `DATABASE_URL` 切 Postgres，同一 `Store` 接口 + 共享契约测试保证两端行为一致；字段 / 索引 / 迁移纪律见 [立项文档 §5「数据模型与库表设计」](nucleus-v1.0-立项文档.md)。
+- **数据层（库表设计）**：13 张表 = 业务 8 表（`projects / plans / messages / versions / runs / quotas / idempotency_keys / schema_migrations`）+ 基础设施 3 表（`jobs / run_events / rate_limits`）+ 商业化 2 表（`wallets / credit_ledger`）；本地默认 SQLite、线上 `DATABASE_URL` 切 Postgres，同一 `Store` 接口 + 共享契约测试保证两端行为一致；字段 / 索引 / 迁移纪律（`003_billing`）见 [立项文档 §5「数据模型与库表设计」](nucleus-v1.0-立项文档.md)。
 
 ---
 
@@ -73,18 +73,18 @@ v1.0 只做一条「可信主链路」：证明的不只是能生成，而是**�
 
 | 检查 | 结果 |
 |---|---|
-| `pnpm typecheck` / `pnpm test` | ✅ 通过 / 123 项全过（含黄金集 36 项 + 基础设施单测 10 项） |
-| `pnpm smoke`（mock） | ✅ 22 项（SQLite 与 Postgres 后端各 22 项；含手动修复闭环与 SSE 事件回放） |
-| `pnpm e2e` | ✅ 22 项：计划编辑批准 → 构建 → 探测 → 沙箱 / 交互 → 刷新持久化 → 注入 bug → 自愈 → 回滚 → 发布 pinned → 源码 → `/admin` → 移动端 + 体验链路 / 取消链路 / diff / 移动端双视图 / reduced-motion |
+| `pnpm typecheck` / `pnpm test` | ✅ 通过 / 129 项全过（含黄金集 36 项 + 基础设施单测 10 项 + 商业化计费 6 项） |
+| `pnpm smoke`（mock） | ✅ 24 项（SQLite 与 Postgres 后端各 24 项；含计费准入 402 / 充值码校验 / 手动修复闭环 / SSE 事件回放） |
+| `pnpm e2e` | ✅ 23 项：/billing 充值（余额 0 → 错误充值码 → 到账与流水）→ 计划编辑批准 → 构建 → 探测 → 沙箱 / 交互 → 刷新持久化 → 注入 bug → 自愈 → 回滚 → 发布 pinned → 源码 → `/admin` → 移动端 + 体验链路 / 取消链路 / diff / 移动端双视图 / reduced-motion |
 | `pnpm check:live --edit`（qwen3.8-flash） | ✅ 规划 3.2s；构建 45.0s / 6,417 tokens / 436 行；迭代 44.0s |
 | `pnpm eval` 首轮基线（live，10 条 prompts） | ✅ 可运行率 10/10；自愈触发 1/10、成功 1/1；端到端 P50 61.7s / P95 149.2s；构建 TTFT P50 611ms；平均 9,430 tokens |
 | 调试工具台 `/debug`（mock 走查 + live 试跑） | ✅ 6 角色上下文装配（Alex：system 1,233 / user 157 字符 ≈ 464 tokens）+ 真实试跑 Alex：`qwen3.8-flash` 50.4s / TTFT 825ms / 739+6,472 tokens / 契约校验通过；不写 runs；390px 无溢出 |
 
 **明确没做（v1.0 之外 / 已知限制）**
 
-- 平台能力（P1）：Race Mode、Visual Editor、Cloud Lite、Credits 账本、Discover / Remix、版本 diff、长任务恢复（步骤账本 / `job_resumed` 续跑；`jobs` + worker + SSE 续传已提前落地）；
+- 平台能力（P1）：Race Mode、Visual Editor、Cloud Lite、Credits 完整计费周期（真实 Stripe / 订阅 / 发票 / 退款 / 每日赠送；Phase 1 积分账本 + Mock 充值已落地）、Discover / Remix、版本 diff、长任务恢复（步骤账本 / `job_resumed` 续跑；`jobs` + worker + SSE 续传已提前落地）；
 - 基础设施：任务队列 + worker + SSE 断线续传、DB 限流、OTLP APM、不可变版本缓存、可选只读副本已提前落地（[ADR-003](adr/ADR-003-infrastructure-hardening.md)）；仍待补：Redis 限流（替换边界 `Store.hitRateLimit`）、worker 池 / 步骤账本 / exactly-once、分布式缓存、多版本迁移回滚；
-- 账号与商业化：OIDC / 多租户 / 协作、自定义域名、GitHub 同步导出、对象存储、Stripe、增长 Agent（SEO / Ads / 数据）、多模态（视频 / 图像 / PPT / 3D）、多文件工程 + 真实沙箱 + 后端生成；
+- 账号与商业化：OIDC / 多租户 / 协作、自定义域名、GitHub 同步导出、对象存储、Stripe 真实收款（Phase 2；Phase 1 为 ADMIN_TOKEN 充值码 Mock）、增长 Agent（SEO / Ads / 数据）、多模态（视频 / 图像 / PPT / 3D）、多文件工程 + 真实沙箱 + 后端生成；
 - 已知边界：执行侧已切持久化任务队列 / worker + SSE 断线续传 + DB 限流 + OTLP APM + 不可变版本缓存 + 可选读副本（ADR-003）；仍是 at-least-once 租约重领、进程内缓存、读副本仅报表 / Gallery 弱一致读；匿名 cookie 归属（题设无需注册）。
 
 ---
@@ -101,7 +101,7 @@ v1.0 只做一条「可信主链路」：证明的不只是能生成，而是**�
 | P1 | **④ Race-lite（N=2）**：并行两个候选 + 确定性评分（结构 / 运行时 / 启发式，可选 Judge）+ 对比采纳 | 对齐 Atoms Race Mode；已有 10 条评测集与运行时探测，评分可复用 | 依赖 ③（并发与取消）；先只做 N=2，不做 4 路 |
 | P1 | **⑤ Visual Editor**：预览注入 inspector，点选元素 → selector → 定向修改 → 新版本 | 体验杠杆最大：比整页重写省 token、更精准，也回应 Atoms 的 Visual Editor | 依赖预览沙箱与版本快照（均已有） |
 | P1 | **⑥ Cloud Lite**：`app_data` + Data API + app token + `window.nucleusData` SDK + 数据面板 | 让生成物从「本地 localStorage」升级为「可共享数据」，是 Atoms Cloud 的最小切片 | 需先确定数据归属与 token 模型；可独立于 ③ |
-| P2 | **⑦ Credits 账本与计费**：每日发放、按 tokens 扣费（hold / settle / refund）、失败返还、流水 | 与已有 `quotas`、`runs.cost_est` 天然衔接，为商业化铺路 | 在 ② 的成本口径跑通之后 |
+| P2 · Phase 1 已完成 | **⑦ Credits 账本与计费**：积分钱包 + 流水（`wallets` / `credit_ledger`）、hold → 按 tokens 结算 / 失败取消中断退回、余额 0 禁止 Agent、Mock 充值码（`ADMIN_TOKEN`）；真实 Stripe Checkout / 订阅周期 / 发票 / 退款 / 每日赠送 credits 留 Phase 2 | 与已有 `quotas`、`runs.cost_est` 天然衔接，为商业化铺路（ADR-004） | 配置 `STRIPE_*` 凭据后接 Phase 2；运营可调 `CREDIT_TOKEN_UNIT` / `CREDIT_HOLD_*` |
 | P2 | ⑧ 版本 diff（行级 LCS）；Discover / Remix 与模板 | 发布前对比与社区分发，提升留存与传播 | 依赖 ⑤ 的定向修改体验 |
 | P2 | ⑨ 限流 / 配额迁 Redis、外部 APM、缓存与读视图 | 多实例与可观测的规模化补课 | 流量触发；当前单实例足够 |
 | 暂不做 | 多模态（视频 / 图像 / PPT / 3D）、增长 Agent（SEO / Ads）、多文件工程 + 后端生成 + 真实沙箱（WebContainers / E2B）、OIDC / 协作 / Stripe、微服务 / K8s | 超出「单文件应用生成」的边界，会稀释主线；每条都应等地基（③ 队列、权限、计费）就绪后再开 | 触发条件：用户 / 数据证明需要 |

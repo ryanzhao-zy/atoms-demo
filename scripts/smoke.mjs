@@ -86,16 +86,53 @@ async function main() {
   assert.ok((await home.text()).includes('Nucleus'));
   ok('GET / 首页 200');
 
-  // 3. 创建（review）+ 幂等键
-  const idemKey = `smoke-${Date.now()}`;
+  // 2b. 商业化 Phase 1：余额 0 不允许使用 agent；ADMIN_TOKEN 作为充值码充值后放行
+  const summaryRes0 = await fetch(`${BASE}/api/billing/summary`);
+  const cookie = (summaryRes0.headers.get('set-cookie') || '').split(';')[0];
+  assert.ok(cookie.startsWith('nucleus_owner='), '应下发 owner cookie');
+  const summary0 = await summaryRes0.json();
+  assert.equal(summary0.balance, 0, '新 owner 初始余额应为 0');
+  assert.ok(Array.isArray(summary0.packages) && summary0.packages.length >= 1);
   const prompt = '做一个极简待办清单，支持分类和筛选';
-  const createRes = await fetch(`${BASE}/api/projects`, {
+  const noCreditRes = await fetch(`${BASE}/api/projects`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idemKey },
+    headers: { 'Content-Type': 'application/json', cookie },
     body: JSON.stringify({ prompt, mode: 'review' }),
   });
-  const cookie = (createRes.headers.get('set-cookie') || '').split(';')[0];
-  assert.ok(cookie.startsWith('nucleus_owner='), '应下发 owner cookie');
+  assert.equal(noCreditRes.status, 402);
+  assert.equal((await noCreditRes.json()).error.code, 'INSUFFICIENT_CREDITS');
+  ok('计费准入：余额为 0 时 POST /projects → 402 INSUFFICIENT_CREDITS');
+
+  const badRecharge = await fetch(`${BASE}/api/billing/recharge`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', cookie },
+    body: JSON.stringify({ code: 'wrong-recharge-code', packageId: 'starter' }),
+  });
+  assert.equal(badRecharge.status, 401);
+  assert.equal((await badRecharge.json()).error.code, 'UNAUTHENTICATED');
+  const goodRecharge = await fetch(`${BASE}/api/billing/recharge`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', cookie },
+    body: JSON.stringify({ code: adminToken(), packageId: 'starter' }),
+  });
+  assert.equal(goodRecharge.status, 200);
+  const rechargeBody = await goodRecharge.json();
+  assert.equal(rechargeBody.ok, true);
+  assert.equal(rechargeBody.balance, rechargeBody.credited, '初始充值后余额 = 套餐积分');
+  assert.ok(rechargeBody.balance >= 100);
+  const summary1 = await (await fetch(`${BASE}/api/billing/summary`, { headers: { cookie } })).json();
+  assert.equal(summary1.balance, rechargeBody.balance);
+  assert.ok(summary1.ledger.some((e) => e.type === 'recharge' && e.refId.startsWith('recharge:')));
+  ok('充值：错误充值码 401；ADMIN_TOKEN 校验通过 → 按套餐入账并记 recharge 流水');
+
+  // 3. 创建（review）+ 幂等键
+  const idemKey = `smoke-${Date.now()}`;
+  const createRes = await fetch(`${BASE}/api/projects`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idemKey, cookie },
+    body: JSON.stringify({ prompt, mode: 'review' }),
+  });
+  assert.equal(createRes.status, 200);
   const createEvents = await readSSE(createRes);
   console.log(`    planning events: ${summarize(createEvents)}`);
   const projectEv = createEvents.find((e) => e.type === 'project');

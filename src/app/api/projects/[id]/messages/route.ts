@@ -5,6 +5,7 @@ import { checkRateLimit } from '@/lib/rate-limit';
 import { sseResponse } from '@/lib/sse';
 import { jsonError } from '@/lib/errors';
 import { enqueueAndStream } from '@/lib/jobs';
+import { holdCredits, refundRunCredits } from '@/lib/billing';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -42,12 +43,23 @@ export async function POST(request: NextRequest, ctx: Ctx) {
   }
 
   const runId = crypto.randomUUID();
+  const credit = await holdCredits(store, owner, runId, 'edit');
+  if (!credit.ok) {
+    return jsonError(
+      'INSUFFICIENT_CREDITS',
+      `积分不足：本次需要冻结 ${credit.needed ?? credit.hold} 积分，当前余额 ${credit.balance}。请先到「充值」页输入充值码充值后再试。`,
+      { traceId },
+    );
+  }
   const moved = await store.casUpdateProject(
     id,
     { status: 'ready', activeRunId: null },
     { status: 'building', activeRunId: runId },
   );
-  if (!moved) return jsonError('STATE_CONFLICT', '状态冲突：项目正在处理中', { traceId });
+  if (!moved) {
+    await refundRunCredits(store, owner, runId, 'state_conflict').catch(() => {});
+    return jsonError('STATE_CONFLICT', '状态冲突：项目正在处理中', { traceId });
+  }
   traceId = runId;
 
   await store.addMessage({ projectId: id, role: 'user', kind: 'edit', content }).catch(() => {});

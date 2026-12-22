@@ -251,6 +251,9 @@ export default function HomeClient({ llmMode }: { llmMode: LlmInfo }) {
           <Logo />
         </Link>
         <div className="flex items-center gap-3">
+          <Link href="/billing" className="text-xs text-dim transition hover:text-muted">
+            积分 / 充值
+          </Link>
           <Link href="/admin" className="text-xs text-dim transition hover:text-muted">
             线上运维台
           </Link>

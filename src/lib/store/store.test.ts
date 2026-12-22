@@ -385,6 +385,94 @@ async function runContract(label: string, store: Store) {
   assert.ok((await store.pruneRateLimits(5500)) >= 1);
   assert.deepEqual(await store.hitRateLimit('rate:test:ip:1', 7000, 2000), { count: 1, resetAt: 7000 });
 
+  // 13) 商业化：积分钱包 / 账本（原子余额、幂等、余额不足不生效）
+  assert.equal(await store.getCreditBalance('owner-credit'), 0);
+  const c1 = await store.applyCreditEntry({
+    owner: 'owner-credit',
+    type: 'recharge',
+    amount: 100,
+    refId: 'order-1',
+    metaJson: '{"packageId":"starter"}',
+    now: 1000,
+  });
+  assert.equal(c1.ok, true);
+  assert.equal(c1.applied, true);
+  assert.equal(c1.duplicate, false);
+  assert.equal(c1.balance, 100);
+  assert.equal(c1.entry?.balanceAfter, 100);
+  assert.equal(c1.entry?.type, 'recharge');
+  const c1dup = await store.applyCreditEntry({
+    owner: 'owner-credit',
+    type: 'recharge',
+    amount: 100,
+    refId: 'order-1',
+    now: 1100,
+  });
+  assert.equal(c1dup.ok, true);
+  assert.equal(c1dup.applied, false);
+  assert.equal(c1dup.duplicate, true);
+  assert.equal(c1dup.balance, 100, '同 (owner,type,refId) 不重复入账');
+
+  const h1 = await store.applyCreditEntry({
+    owner: 'owner-credit',
+    type: 'hold',
+    amount: -8,
+    refId: 'run-a',
+    metaJson: '{"kind":"planning"}',
+    now: 1200,
+  });
+  assert.equal(h1.ok, true);
+  assert.equal(h1.balance, 92);
+  const h2 = await store.applyCreditEntry({
+    owner: 'owner-credit',
+    type: 'hold',
+    amount: -1000,
+    refId: 'run-b',
+    now: 1300,
+  });
+  assert.equal(h2.ok, false, '余额不足不生效');
+  assert.equal(h2.applied, false);
+  assert.equal(h2.entry, null);
+  assert.equal(h2.balance, 92);
+  assert.equal(await store.getCreditBalance('owner-credit'), 92);
+
+  const s1 = await store.applyCreditEntry({
+    owner: 'owner-credit',
+    type: 'settle',
+    amount: 5,
+    refId: 'run-a',
+    metaJson: '{"actual":3,"refunded":5}',
+    now: 1400,
+  });
+  assert.equal(s1.ok, true);
+  assert.equal(s1.balance, 97);
+  const h4 = await store.applyCreditEntry({
+    owner: 'owner-credit',
+    type: 'hold',
+    amount: -10,
+    refId: 'run-d',
+    now: 1500,
+  });
+  assert.equal(h4.balance, 87);
+  const r1 = await store.applyCreditEntry({
+    owner: 'owner-credit',
+    type: 'refund',
+    amount: 10,
+    refId: 'run-d',
+    now: 1600,
+  });
+  assert.equal(r1.ok, true);
+  assert.equal(r1.balance, 97, '失败/取消全额退回 hold');
+
+  assert.equal((await store.getCreditEntry('owner-credit', 'recharge', 'order-1'))?.amount, 100);
+  assert.equal(await store.getCreditEntry('owner-credit', 'hold', 'missing'), null);
+  const ledger = await store.listCreditLedger('owner-credit');
+  assert.equal(ledger.length, 5, '余额不足的 hold 不写流水');
+  assert.equal(ledger[0]?.refId, 'run-d');
+  assert.equal(ledger[0]?.type, 'refund');
+  assert.equal(ledger[ledger.length - 1]?.refId, 'order-1');
+  assert.equal(await store.listCreditLedger('owner-credit', 2).then((rows) => rows.length), 2);
+
   await store.ping();
 }
 

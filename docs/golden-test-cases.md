@@ -18,14 +18,15 @@
 |---|---|---|---|---|
 | L1 契约黄金集 | `src/lib/contracts/golden-fixtures.ts` + `src/lib/contracts/golden.test.ts` | 25 | `pnpm golden`（或 `pnpm test`） | Node，无网络 |
 | L2 编排黄金场景 | `src/lib/agents/golden.test.ts` | 7 | `pnpm golden`（或 `pnpm test`） | 内存 SQLite + Mock |
-| L3 幂等 / 存储契约 | `src/lib/idempotency.test.ts` + `src/lib/store/store.test.ts` | 4 + 2 | `pnpm golden` / `pnpm test` | SQLite + PGlite（WASM 真实 PG 引擎；契约含 jobs / run_events / rate_limits） |
+| L3 幂等 / 存储契约 | `src/lib/idempotency.test.ts` + `src/lib/store/store.test.ts` | 4 + 2 | `pnpm golden` / `pnpm test` | SQLite + PGlite（WASM 真实 PG 引擎；契约含 jobs / run_events / rate_limits / wallets / credit_ledger） |
 | L3.5 基础设施单测 | `src/lib/rate-limit.test.ts` / `cache.test.ts` / `apm.test.ts` / `jobs/worker.test.ts` | 10 | `pnpm test` | 内存 SQLite + Mock；无网络（ADR-003） |
-| L4 HTTP 黄金链路 | `scripts/smoke.mjs` | 22 | `pnpm smoke` | mock 模式服务（SQLite / Postgres 两端均跑） |
-| L5 浏览器 E2E | `scripts/e2e.mjs` | 22 | `pnpm e2e` | mock 模式服务 + 本机 Chrome / Edge |
+| L3.6 商业化计费单测 | `src/lib/billing/billing.test.ts` | 6 | `pnpm test` | 内存 SQLite + Mock Provider（ADR-004） |
+| L4 HTTP 黄金链路 | `scripts/smoke.mjs` | 24 | `pnpm smoke` | mock 模式服务（SQLite / Postgres 两端均跑） |
+| L5 浏览器 E2E | `scripts/e2e.mjs` | 23 | `pnpm e2e` | mock 模式服务 + 本机 Chrome / Edge |
 | L6 生成质量活体评测 | `scripts/eval.mjs` + `docs/eval/prompts.json` | 10 | `pnpm eval` | live 模型 + 浏览器 + 服务 |
 | L7 真实模型自检 | `scripts/live-check.mjs` | 1 条链路（`--edit` 含迭代） | `pnpm check:live --edit` | live 模型 + 服务 |
 
-> `pnpm golden` 是 L1–L3 的快速确定性门禁（36 项，约 0.3s），无需起服务；`pnpm test` = 全部单测（123 项，含 `pnpm golden` 的 36 项 + L3.5 基础设施 10 项 + 原有 77 项）。
+> `pnpm golden` 是 L1–L3 的快速确定性门禁（36 项，约 0.3s），无需起服务；`pnpm test` = 全部单测（129 项，含 `pnpm golden` 的 36 项 + L3.5 基础设施 10 项 + L3.6 商业化计费 6 项 + 原有 77 项）。
 
 ## 2. 用例明细
 
@@ -124,12 +125,25 @@
 | `QUEUE-02` | 入队后取消 | `cancel_requested` 作业被领取后走取消收口：`error(CANCELLED)` / `done(error)`、配额返还、job=cancelled |
 | `QUEUE-03` | 运行中取消 | 慢 Provider 运行中被 `cancelRunInProcess` abort：job=cancelled、`error(CANCELLED)` / `done`、配额返还 |
 
-### 2.4 L4 · HTTP 黄金链路（`scripts/smoke.mjs`，22 项，mock 模式）
+### 2.3.2 L3.6 · 商业化计费单测（6 项，ADR-004）
+
+| 用例 ID | 场景 | 期望结果 |
+|---|---|---|
+| `PRICING-01` | token→积分换算 / hold 预估 / 套餐 | `ceil(tokens/unit)` 边界（0/1/1000/1001）；planning 8、fast 32、build 24、edit 16、probe 8、heal 16；env 覆盖生效；套餐 id 唯一且正价 |
+| `RECHARGE-01` | 充值码校验（Mock Provider） | 错误码 → `invalid_code` 且余额 0；不存在套餐 → `invalid_package`；正确 `ADMIN_TOKEN` → 按套餐入账、流水 `recharge`、meta 不含充值码 |
+| `LEDGER-01` | 余额 0 禁止冻结 / 幂等 / 不足 | 余额 0 `holdCredits` 拒绝且无流水；充值后可冻结；同 runId 重复冻结不二次扣；余额低于预估时不生效 |
+| `SETTLE-01` | worker 收口结算与取消退回 | planning job 成功后按 `runs` 实际 tokens 扣除并退差额（settle 流水/`meta.actual`/`tokens` 正确）；取消的 job 全额退回 hold |
+| `REAPER-01` | 非终态超时回收 | reaper 回收 `building` 项目时按 `active_run_id` 全额退回 hold |
+| `IDEMPOTENT-01` | settle / refund 幂等 | 同 runId 已 settle 后再 settle / refund 均返回 null，余额不变 |
+
+### 2.4 L4 · HTTP 黄金链路（`scripts/smoke.mjs`，24 项，mock 模式）
 
 | 用例 | 断言要点 |
 |---|---|
 | SMK-01 | `/api/health/live` + `/ready`（db / llm 信息）+ `/api/health` 别名均为 ok |
 | SMK-02 | 首页 `GET /` 200 |
+| SMK-02b | 计费准入：新 owner 余额 0 → `POST /projects` 402 `INSUFFICIENT_CREDITS` |
+| SMK-02c | 充值：错误充值码 401 `UNAUTHENTICATED`；`ADMIN_TOKEN` 校验通过 → 按套餐入账（余额 +100）并记 `recharge` 流水 |
 | SMK-03 | `POST /projects`（review）：SSE `project → stage → triage → plan_draft → done(awaiting_approval)`；events 带 `v/ts` 封套 |
 | SMK-04 | `Idempotency-Key` 同键同 body 重放首次响应（`Idempotent-Replayed: 1`）；不同 body → 409 `IDEMPOTENCY_CONFLICT` |
 | SMK-05 | 详情：`awaiting_approval`、`plans(draft)`、runs 含 `triage` / `plan` 且 `prompt_version` 正确 |
@@ -151,13 +165,14 @@
 | SMK-20 | 种子项目：`fast` 模式 → probe ok → ready，并出现在 Gallery |
 | SMK-21 | `DELETE /projects/:id`：种子项目非 owner 不可删除（404，项目保留） |
 
-> Postgres 端验证：`pnpm pg:test-server` + `DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5433/postgres` + `PG_POOL_MAX=1`，同一份 smoke 21 项通过。
+> Postgres 端验证：`pnpm pg:test-server` + `DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5433/postgres` + `PG_POOL_MAX=1`，同一份 smoke 24 项通过。
 
-### 2.5 L5 · 浏览器 E2E（`scripts/e2e.mjs`，22 项，mock 模式 + 本机 Chrome/Edge）
+### 2.5 L5 · 浏览器 E2E（`scripts/e2e.mjs`，23 项，mock 模式 + 本机 Chrome/Edge）
 
 | # | 用例 | 级别 |
 |---|---|---|
 | E2E-01 | 首页渲染（模式选择：计划确认 / 一步直达） | P0 |
+| E2E-01b | 商业化 Phase 1：`/billing` 余额 0 → 错误充值码报错 → `ADMIN_TOKEN` 充值到账并记流水 | P0 |
 | E2E-02 | 生成（review）：Mike 分诊 → Emma 计划 → 停留在计划审批卡 | P0 |
 | E2E-03 | 编辑计划并批准 → 构建 → 运行时自检 → ready；跨 origin 隔离 / localStorage / 交互正常 | P0 |
 | E2E-04 | 体验链路：LaunchSequence → PlanCard → StageRail → BuildSketch → ProbeHud → 预览揭晓 | P0 |
@@ -200,8 +215,8 @@
 ## 3. 发版 / 提交门禁（DoD）
 
 1. **静态与黄金集（无需服务）**：`pnpm typecheck && pnpm lint && pnpm format:check && pnpm golden && pnpm test && pnpm build` 全绿；
-2. **HTTP 黄金链路**：起 mock 服务 → `pnpm smoke`（22 项）全过；存储层改动另用 `pg:test-server` + `DATABASE_URL` 在 Postgres 端复跑；
-3. **浏览器 E2E**：`pnpm e2e`（22 项）全过；
+2. **HTTP 黄金链路**：起 mock 服务 → `pnpm smoke`（24 项）全过；存储层改动另用 `pg:test-server` + `DATABASE_URL` 在 Postgres 端复跑；
+3. **浏览器 E2E**：`pnpm e2e`（23 项）全过；
 4. **真实模型**：提示词 / 模型 / 校验策略改动 → `pnpm eval`（可运行率 ≥ 95%，产出报告）；端点 / 环境变量改动 → `pnpm check:live --edit`；
 5. 任一 **P0** 黄金用例失败 = 阻断提交 / 发布；P1 用例失败需记录原因与修复计划。
 
@@ -210,11 +225,11 @@
 | 命令 | 结果 |
 |---|---|
 | `pnpm golden` | ✅ 36 / 36（契约 25 + 编排 7 + 幂等 4） |
-| `pnpm test` | ✅ 123 / 123（含 golden 36 + 基础设施单测 10） |
+| `pnpm test` | ✅ 129 / 129（含 golden 36 + 基础设施单测 10 + 商业化计费 6） |
 | `pnpm typecheck` / `pnpm build` / `pnpm lint` / `pnpm format:check` | ✅ |
-| `pnpm smoke`（mock，SQLite，队列 worker + 事件回放） | ✅ 22 / 22 |
-| `pnpm smoke`（mock，Postgres / PGlite，`PG_POOL_MAX=1`） | ✅ 22 / 22 |
-| `pnpm e2e` | ✅ 22 / 22（取消链路走 `/cancel`） |
+| `pnpm smoke`（mock，SQLite，计费准入 402 / 充值码 + 队列 worker + 事件回放） | ✅ 24 / 24 |
+| `pnpm smoke`（mock，Postgres / PGlite，`PG_POOL_MAX=1`） | ✅ 24 / 24 |
+| `pnpm e2e` | ✅ 23 / 23（含 /billing 充值校验；取消链路走 `/cancel`） |
 | `pnpm eval`（live） | 历史记录：基线 10/10（[报告](eval/report-2026-12-21-live-baseline.md)）；调优复测 3/3（[报告](eval/report-2026-12-21-live-tuned.md)）；本次未重跑（避免消耗真实模型额度） |
 | `pnpm check:live --edit` | 历史记录见 README「验证」（本次未重跑） |
 

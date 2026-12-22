@@ -3,6 +3,8 @@ import type {
   AddRunInput,
   AddVersionInput,
   AppendRunEventInput,
+  ApplyCreditEntryInput,
+  ApplyCreditEntryResult,
   CasExpectation,
   ClaimJobInput,
   CreatePlanInput,
@@ -17,6 +19,8 @@ import type {
 import { dayKey } from './types.ts';
 import type {
   AgentId,
+  CreditLedgerDTO,
+  CreditLedgerType,
   JobDTO,
   JobStatus,
   MessageDTO,
@@ -43,7 +47,7 @@ export interface PgQueryable {
   query(text: string, params?: unknown[]): Promise<{ rows: Record<string, unknown>[]; rowCount?: number | null }>;
 }
 
-export const MIGRATION_VERSION = '002_infra';
+export const MIGRATION_VERSION = '003_billing';
 
 const CREATE_STATEMENTS: string[] = [
   `CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, applied_at BIGINT NOT NULL)`,
@@ -182,6 +186,23 @@ const CREATE_STATEMENTS: string[] = [
     updated_at BIGINT NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS idx_rate_limits_reset ON rate_limits(reset_at)`,
+  `CREATE TABLE IF NOT EXISTS wallets (
+    owner TEXT PRIMARY KEY,
+    balance INTEGER NOT NULL DEFAULT 0,
+    updated_at BIGINT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS credit_ledger (
+    id TEXT PRIMARY KEY,
+    owner TEXT NOT NULL,
+    type TEXT NOT NULL,
+    amount INTEGER NOT NULL,
+    balance_after INTEGER NOT NULL,
+    ref_id TEXT NOT NULL,
+    meta_json TEXT,
+    created_at BIGINT NOT NULL
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_credit_ledger_ref ON credit_ledger(owner, type, ref_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_credit_ledger_owner ON credit_ledger(owner, created_at)`,
 ];
 
 /** 显式迁移（幂等）：建表 / 补列 + 登记 schema_migrations */
@@ -346,6 +367,19 @@ function toRunEvent(row: Record<string, unknown>): RunEventDTO {
   };
 }
 
+function toCreditLedger(row: Record<string, unknown>): CreditLedgerDTO {
+  return {
+    id: str(row.id),
+    owner: str(row.owner),
+    type: str(row.type) as CreditLedgerType,
+    amount: num(row.amount),
+    balanceAfter: num(row.balance_after),
+    refId: str(row.ref_id),
+    metaJson: strOrNull(row.meta_json),
+    createdAt: num(row.created_at),
+  };
+}
+
 function buildSet(patch: UpdateProjectPatch, now: number): { sets: string[]; values: unknown[] } {
   const sets: string[] = [];
   const values: unknown[] = [];
@@ -491,19 +525,24 @@ export function createPgStore(client: PgQueryable, options: { autoSchema?: boole
       return res.rows.map(toProject);
     },
 
-    async reapStaleProjects(staleBefore: number, now = Date.now()): Promise<{ id: string; owner: string }[]> {
+    async reapStaleProjects(
+      staleBefore: number,
+      now = Date.now(),
+    ): Promise<{ id: string; owner: string; runId: string | null }[]> {
       await ready();
       const res = await client.query(
-        `SELECT id, owner, status FROM projects WHERE status IN ('planning','building','verifying','healing') AND updated_at < $1`,
+        `SELECT id, owner, status, active_run_id FROM projects WHERE status IN ('planning','building','verifying','healing') AND updated_at < $1`,
         [staleBefore],
       );
-      const reaped: { id: string; owner: string }[] = [];
+      const reaped: { id: string; owner: string; runId: string | null }[] = [];
       for (const r of res.rows) {
         const upd = await client.query(
           `UPDATE projects SET status = 'error', active_run_id = NULL, updated_at = $1 WHERE id = $2 AND status = $3 AND updated_at < $4`,
           [now, str(r.id), str(r.status), staleBefore],
         );
-        if (Number(upd.rowCount ?? 0) > 0) reaped.push({ id: str(r.id), owner: str(r.owner) });
+        if (Number(upd.rowCount ?? 0) > 0) {
+          reaped.push({ id: str(r.id), owner: str(r.owner), runId: strOrNull(r.active_run_id) });
+        }
       }
       return reaped;
     },
@@ -1003,6 +1042,96 @@ export function createPgStore(client: PgQueryable, options: { autoSchema?: boole
       await ready();
       const res = await client.query('DELETE FROM rate_limits WHERE reset_at < $1', [before]);
       return Number(res.rowCount ?? 0);
+    },
+
+    // ─── 商业化：积分钱包 / 账本（Phase 1）──────────────────────────────────────
+    async getCreditBalance(owner: string): Promise<number> {
+      await ready();
+      const res = await client.query('SELECT balance FROM wallets WHERE owner = $1', [owner]);
+      return num(res.rows[0]?.balance ?? 0);
+    },
+
+    async getCreditEntry(owner: string, type: CreditLedgerType, refId: string): Promise<CreditLedgerDTO | null> {
+      await ready();
+      const res = await client.query('SELECT * FROM credit_ledger WHERE owner = $1 AND type = $2 AND ref_id = $3', [
+        owner,
+        type,
+        refId,
+      ]);
+      return res.rows[0] ? toCreditLedger(res.rows[0]) : null;
+    },
+
+    async applyCreditEntry(input: ApplyCreditEntryInput): Promise<ApplyCreditEntryResult> {
+      await ready();
+      const now = input.now ?? Date.now();
+      const id = input.id ?? crypto.randomUUID();
+      const amount = Math.trunc(input.amount);
+      const preRes = await client.query('SELECT * FROM credit_ledger WHERE owner = $1 AND type = $2 AND ref_id = $3', [
+        input.owner,
+        input.type,
+        input.refId,
+      ]);
+      if (preRes.rows[0]) {
+        return {
+          ok: true,
+          applied: false,
+          duplicate: true,
+          entry: toCreditLedger(preRes.rows[0]),
+          balance: await api.getCreditBalance(input.owner),
+        };
+      }
+      await client.query(
+        'INSERT INTO wallets (owner, balance, updated_at) VALUES ($1, 0, $2) ON CONFLICT (owner) DO NOTHING',
+        [input.owner, now],
+      );
+      try {
+        const res = await client.query(
+          `WITH upd AS (
+             UPDATE wallets SET balance = balance + $1, updated_at = $2
+             WHERE owner = $3 AND balance + $1 >= 0
+             RETURNING balance
+           )
+           INSERT INTO credit_ledger (id, owner, type, amount, balance_after, ref_id, meta_json, created_at)
+           SELECT $4, $3, $5, $1, upd.balance, $6, $7, $2 FROM upd
+           RETURNING *`,
+          [amount, now, input.owner, id, input.type, input.refId, input.metaJson ?? null],
+        );
+        if (res.rows[0]) {
+          const entry = toCreditLedger(res.rows[0]);
+          return { ok: true, applied: true, duplicate: false, entry, balance: entry.balanceAfter };
+        }
+        return {
+          ok: false,
+          applied: false,
+          duplicate: false,
+          entry: null,
+          balance: await api.getCreditBalance(input.owner),
+        };
+      } catch (err) {
+        const code = (err as { code?: string } | null)?.code;
+        if (code === '23505') {
+          const dup = await api.getCreditEntry(input.owner, input.type, input.refId);
+          if (dup) {
+            return {
+              ok: true,
+              applied: false,
+              duplicate: true,
+              entry: dup,
+              balance: await api.getCreditBalance(input.owner),
+            };
+          }
+        }
+        throw err;
+      }
+    },
+
+    async listCreditLedger(owner: string, limit = 50): Promise<CreditLedgerDTO[]> {
+      await ready();
+      const res = await client.query(
+        'SELECT * FROM credit_ledger WHERE owner = $1 ORDER BY created_at DESC, id DESC LIMIT $2',
+        [owner, Math.min(500, Math.max(1, limit))],
+      );
+      return res.rows.map(toCreditLedger);
     },
 
     async ping(): Promise<void> {

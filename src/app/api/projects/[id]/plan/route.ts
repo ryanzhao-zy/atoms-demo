@@ -13,6 +13,7 @@ import {
   reserveIdempotent,
 } from '@/lib/idempotency';
 import { enqueueAndStream } from '@/lib/jobs';
+import { holdCredits, refundRunCredits } from '@/lib/billing';
 import { validatePlanInput } from '@/lib/contracts/validate';
 import type { Plan } from '@/lib/types';
 
@@ -84,8 +85,25 @@ export async function POST(request: NextRequest, ctx: Ctx) {
   }
 
   const runId = crypto.randomUUID();
+  const holdKind = action === 'replan' ? 'replan' : 'build';
 
-  // 3) 原子占位幂等键（CAS 之前：并发同键只有一个请求能继续）；CAS 失败则回滚占位
+  // 3) 积分冻结（余额不足 402，不允许使用 agent；CAS/占位失败则退回）
+  const credit = await holdCredits(store, owner, runId, holdKind);
+  if (!credit.ok) {
+    return jsonError(
+      'INSUFFICIENT_CREDITS',
+      `积分不足：本次需要冻结 ${credit.needed ?? credit.hold} 积分，当前余额 ${credit.balance}。请先到「充值」页输入充值码充值后再试。`,
+      { traceId },
+    );
+  }
+  let creditHeld = true;
+  const refundCredit = async () => {
+    if (!creditHeld) return;
+    creditHeld = false;
+    await refundRunCredits(store, owner, runId, 'admission_failed').catch(() => {});
+  };
+
+  // 4) 原子占位幂等键（CAS 之前：并发同键只有一个请求能继续）；CAS 失败则回滚占位与积分
   let idemReserved = false;
   if (idemKey) {
     const reserved = await reserveIdempotent(store, {
@@ -96,9 +114,14 @@ export async function POST(request: NextRequest, ctx: Ctx) {
       resourceId: project.id,
       responseBody: JSON.stringify({ projectId: project.id, slug: project.slug, replayed: true }),
     });
-    if (reserved.kind === 'replay') return reserved.response;
-    if (reserved.kind === 'conflict')
+    if (reserved.kind === 'replay') {
+      await refundCredit();
+      return reserved.response;
+    }
+    if (reserved.kind === 'conflict') {
+      await refundCredit();
       return jsonError('IDEMPOTENCY_CONFLICT', '相同的 Idempotency-Key 被用于不同的请求体', { traceId });
+    }
     idemReserved = true;
   }
   const releaseReservation = async () => {
@@ -113,6 +136,7 @@ export async function POST(request: NextRequest, ctx: Ctx) {
     );
     if (!moved) {
       await releaseReservation();
+      await refundCredit();
       return jsonError('STATE_CONFLICT', '状态冲突：项目状态已变化', { traceId });
     }
     traceId = runId;
@@ -137,6 +161,7 @@ export async function POST(request: NextRequest, ctx: Ctx) {
   );
   if (!moved) {
     await releaseReservation();
+    await refundCredit();
     return jsonError('STATE_CONFLICT', '状态冲突：项目状态已变化', { traceId });
   }
   traceId = runId;
@@ -149,6 +174,7 @@ export async function POST(request: NextRequest, ctx: Ctx) {
     }
   } catch (err) {
     await releaseReservation();
+    await refundCredit();
     return errorResponseFrom(err, traceId);
   }
 

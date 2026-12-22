@@ -540,6 +540,12 @@ export default function WorkspaceClient({
           )}
           {statusMeta.label}
         </span>
+        <Link
+          href="/billing"
+          className="hidden items-center gap-1 text-[11px] text-dim transition hover:text-muted sm:inline-flex"
+        >
+          积分 / 充值
+        </Link>
         <span className="hidden md:inline-flex">
           <ModeBadge llm={llmMode} />
         </span>

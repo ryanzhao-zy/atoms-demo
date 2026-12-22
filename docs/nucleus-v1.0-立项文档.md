@@ -6,7 +6,7 @@
 | 日期 | 2026-12-21 |
 | 负责人 | 赵阳（产品 · 全栈 · 架构 · 交付）· AI 结对：Claude Code |
 | 代码仓库 | `github.com/ryanzhao-zy/atoms-demo` |
-| 依据 | [atoms-product-research.md](atoms-product-research.md)（Atoms 产品调研）· [agent-architecture.md](agent-architecture.md)（Agent 架构方案）· [ADR-001](adr/ADR-001-agent-design-pattern.md)（设计模式）· [ADR-002](adr/ADR-002-agent-progressive-delivery-contracts.md)（契约与渐进交付）· [ADR-003](adr/ADR-003-infrastructure-hardening.md)（基础设施硬化） |
+| 依据 | [atoms-product-research.md](atoms-product-research.md)（Atoms 产品调研）· [agent-architecture.md](agent-architecture.md)（Agent 架构方案）· [ADR-001](adr/ADR-001-agent-design-pattern.md)（设计模式）· [ADR-002](adr/ADR-002-agent-progressive-delivery-contracts.md)（契约与渐进交付）· [ADR-003](adr/ADR-003-infrastructure-hardening.md)（基础设施硬化）· [ADR-004](adr/ADR-004-credits-billing.md)（商业化 Phase 1） |
 
 ---
 
@@ -415,15 +415,16 @@ erDiagram
   versions ||--o{ versions : "parent_id (edit / heal)"
   projects ||--o{ jobs : project_id
   projects ||--o{ run_events : project_id
+  wallets ||--o{ credit_ledger : owner
 ```
 
-> 基础设施表 `jobs` / `run_events` / `rate_limits` 由 [ADR-003](adr/ADR-003-infrastructure-hardening.md) 引入（迁移 `002_infra`），属于 v1.2/v1.4 能力的提前落地；原 8 表为业务主数据，新增表不改变冻结契约。
+> 基础设施表 `jobs` / `run_events` / `rate_limits` 由 [ADR-003](adr/ADR-003-infrastructure-hardening.md) 引入（迁移 `002_infra`）；商业化表 `wallets` / `credit_ledger` 由 [ADR-004](adr/ADR-004-credits-billing.md) 引入（迁移 `003_billing`），属于 v1.2/v1.4 能力的提前落地；原 8 表为业务主数据，新增表不改变冻结契约。
 
-#### 11 张表总览
+#### 13 张表总览
 
 | 表 | 作用 | 主键 | 关键约束 / 索引 |
 |---|---|---|---|
-| `schema_migrations` | 迁移版本登记 | `version` | 当前 `002_infra` |
+| `schema_migrations` | 迁移版本登记 | `version` | 当前 `003_billing` |
 | `projects` | 项目主表：状态机、发布指针、fencing token | `id` | `slug` UNIQUE；状态迁移按 `status + active_run_id` 做 CAS |
 | `plans` | 计划版本化（审批门） | `id` | `UNIQUE(project_id, version)` |
 | `messages` | 对话 / 事件流水 | `id` | `INDEX(project_id, created_at)` |
@@ -434,6 +435,8 @@ erDiagram
 | `jobs` | 持久化任务队列（planning / build / replan / edit / probe / heal） | `id` | `INDEX(status, available_at, created_at)`、`INDEX(project_id, created_at)`、`INDEX(run_id)` |
 | `run_events` | SSE 事件持久化（断线续传 / 回放） | `id`（全局递增） | `INDEX(project_id, id)`、`INDEX(run_id, id)`、`INDEX(created_at)` |
 | `rate_limits` | 固定窗口限流桶（每 IP 每小时 + 全站日上限） | `bucket` | `INDEX(reset_at)` |
+| `wallets` | 每 owner 积分钱包余额（初始 0） | `owner` | `balance >= 0`（由 `applyCreditEntry` 原子保证） |
+| `credit_ledger` | 积分流水（`recharge` / `hold` / `settle` / `refund`） | `id` | `UNIQUE(owner, type, ref_id)`（幂等键）、`INDEX(owner, created_at)` |
 
 #### 表字段设计
 
@@ -448,6 +451,8 @@ erDiagram
 - **`jobs`（基础设施，ADR-003）**：`id`、`project_id`、`run_id`、`kind`（`planning / build / replan / edit / probe / heal`）、`payload_json`、`status`（`queued / running / succeeded / failed / cancelled`）、`attempts`、`max_attempts`（默认 2）、`available_at`、`lease_expires_at`、`worker_id`、`cancel_requested`（0/1）、`last_error`、`created_at`、`updated_at`；`claimJob` 原子领取（SQLite `UPDATE ... RETURNING` / PG `FOR UPDATE SKIP LOCKED`）+ 租约心跳 + 过期重领/超限置 `failed`；路由入队、worker 调 orchestrator，状态迁移仍由 `projects.active_run_id` CAS fencing 保证唯一写者。
 - **`run_events`（基础设施，ADR-003）**：`id`（SQLite AUTOINCREMENT / PG SERIAL，全局递增，作为 SSE `id:` 与 `Last-Event-ID` 游标）、`project_id`、`run_id`、`type`、`payload`（完整 SSE 事件 JSON）、`created_at`；reaper 惰性清理超过 `SSE_EVENT_RETENTION_MS`（默认 7 天）的事件；`GET /api/projects/:id/events` 按 `afterId` / `runId` 回放并跟随。
 - **`rate_limits`（基础设施，ADR-003）**：`bucket`（PK，如 `rate:ip:<ip>:<hourWindow>` / `rate:global:<day>`）、`count`、`reset_at`、`updated_at`；`hitRateLimit` 原子 upsert 累加，替代进程内计数（多实例一致）；过期限流桶由 reaper 清理；Redis 替换边界为 `Store.hitRateLimit`。
+- **`wallets`（商业化 Phase 1，ADR-004）**：`owner`（PK）、`balance`（整数积分，新 owner 初始 0）、`updated_at`；余额不足（含 0）时 Agent 入口返回 `402 INSUFFICIENT_CREDITS`；种子项目（`owner='seed'`）跳过计费。
+- **`credit_ledger`（商业化 Phase 1，ADR-004）**：`id`（PK）、`owner`、`type`（`recharge` / `hold` / `settle` / `refund`）、`amount`（带符号余额变动）、`balance_after`、`ref_id`（`runId` 或充值订单号）、`meta_json`、`created_at`；唯一索引 `(owner, type, ref_id)` 作为幂等键；`applyCreditEntry` 原子改余额 + 写流水（负数要求余额充足，否则不生效不写流水）；计费生命周期：准入冻结 `hold`（review 规划 8 / fast 32 / 构建 24 / 迭代 16 / 修复 16，env 可调）→ run 收口按 `runs` 实际 tokens 结算（`ceil(tokens / CREDIT_TOKEN_UNIT)`，上限 hold，差额退回）或失败 / 取消 / 中断 / 熔断 / reaper 回收全额退回；Phase 1 充值码 = `ADMIN_TOKEN`（Mock 支付，不落库）；真实 Stripe 支付留 Phase 2。
 
 **runId 约定**：`runId` 是每次用户动作（创建 / 批准 / 迭代 / 重试 / 手动修复）由 orchestrator 分配的唯一令牌，同时写入 `projects.active_run_id` 作为 fencing token；`runs` 表每行是一个步骤（一次 LLM 调用、一次校验、一次探测等），`runs.run_id` 指向所属 run——一个 run 对应 N 行 runs，`runs.id` 只是步骤主键。**已建索引**：`plans(project_id, version)`（唯一）、`messages(project_id, created_at)`、`versions(project_id, number)`（唯一 + 普通）、`runs(project_id, created_at)`、`runs(run_id)`；**后续可加**：`runs(kind, created_at)`、`projects(owner, updated_at)`、`projects(is_seed, updated_at)`。
 
@@ -461,8 +466,9 @@ erDiagram
 | 成本估算 | `REAL` | `DOUBLE PRECISION` | `runs.cost_est` |
 
 - **双驱动平权**：新增查询必须同时在 `sqlite.ts` 与 `pg.ts` 实现，并在 [store/store.test.ts](../src/lib/store/store.test.ts) 的共享契约里覆盖（CRUD、CAS、版本号 / 计划号唯一递增、messages / runs、配额 hold / refund、幂等占位 / 删除回滚、reaper 回收、级联删除）；smoke 与 E2E 在两端验证（本地 `pnpm pg:test-server` + `DATABASE_URL` 可跑 PG 链路；PGlite socket 并发下 `PG_POOL_MAX=1` 更稳）。
-- **迁移纪律**：变更经 `scripts/migrate.ts`（`pnpm db:migrate`）显式执行——幂等建表 / 补列（expand，只增不删）+ 登记 `schema_migrations`（当前 `MIGRATION_VERSION = '002_infra'`）；**生产不自动建表 / 改 schema**，运行时 `autoSchema: false` 启动校验版本（SQLite 启动即校验，Postgres 首次使用时校验），未迁移直接报错。
+- **迁移纪律**：变更经 `scripts/migrate.ts`（`pnpm db:migrate`）显式执行——幂等建表 / 补列（expand，只增不删）+ 登记 `schema_migrations`（当前 `MIGRATION_VERSION = '003_billing'`）；**生产不自动建表 / 改 schema**，运行时 `autoSchema: false` 启动校验版本（SQLite 启动即校验，Postgres 首次使用时校验），未迁移直接报错。
 - **基础设施硬化（2026-12-22 提前落地，详见 [ADR-003](adr/ADR-003-infrastructure-hardening.md)）**：持久化任务队列 `jobs` + worker（内联 / `pnpm worker`，租约 + 心跳 + 取消）、SSE 事件持久化与 `Last-Event-ID` 断线续传（`run_events`）、DB 限流（`rate_limits`）、OTLP/HTTP APM（`APM_OTLP_ENDPOINT`，`traceId = runId`）、不可变版本 HTML 缓存 + ETag、可选只读副本（`DATABASE_READ_URL`，仅报表 / Gallery 弱一致读）。权威状态 / 授权 / 幂等 / 队列 / 事件一律走主库；Redis 限流与 worker 池仍留后续（替换边界已收敛）。
+- **商业化 Phase 1（2026-12-22 提前落地，详见 [ADR-004](adr/ADR-004-credits-billing.md)）**：积分钱包 `wallets` + 流水账本 `credit_ledger`；准入冻结 → run 收口按实际 tokens 结算 / 失败取消中断全额退回（按 `runId` 幂等）；余额 0 / 不足返回 `402 INSUFFICIENT_CREDITS`，不允许使用 Agent；Mock 支付 Provider 以 `ADMIN_TOKEN` 作为充值码（`/api/billing/recharge` + `/billing` 页面，错误 401 / 尝试限流）；真实 Stripe 收款、订阅周期、发票 / 退款与订单表留 Phase 2。
 
 ### 云端部署与运维（〔本期目标〕）
 
@@ -571,7 +577,7 @@ erDiagram
 | 10 | 存储与迁移 | A 全 PostgreSQL；B 全 SQLite；C 双驱动（本地默认 SQLite / 线上 Postgres）+ 显式迁移 | **C** | 每条查询与迁移双实现 + 契约对齐；不能依赖单库独有特性（JSONB / GIN / SQLite 扩展等） | 本地零配置零依赖（`node:sqlite`，可离线）；线上 `DATABASE_URL` 切 Postgres（pg Pool，Neon）；同一 `Store` 接口 + 同一份契约测试跑 SQLite 与 PGlite 保证行为一致；`schema_migrations` 启动校验、生产不自动建表；smoke 两端均通过 | 本地需要 PG 特性 / 压测 → docker-compose 或 `pg:test-server` 直接走 PG；多实例 / Serverless 线上只用 Postgres（已落地 Render + Neon）；读写分离 / 分库分表 / 多版本迁移回滚 → v1.4 |
 | 11 | 服务端可靠性深度 | A 基础版（错误信封 / 幂等 / CAS / reaper / 授权 / 探针）；B 完整版（队列、租约心跳、Redis 限流、账本对账、灰度、APM） | **A → 部分 B（2026-12-22，ADR-003）**：队列 / 租约心跳 / 超时回收、DB 限流、OTLP APM 已提前落地；账本对账 / 灰度 / Redis 限流仍留 v1.2–v1.4 | 自建 jobs / run_events / rate_limits 维护；Redis 未强制引入（替换边界 `Store.hitRateLimit`）；APM 仅 OTLP/HTTP 导出、无告警/批量 | 错误信封 100%、幂等重放与冲突、CAS 单测、reaper 回收、health live/ready、infra 单测 10 项（限流/缓存/APM/队列） | 公开流量 / 多实例上来 → v1.2–v1.4 逐步替换（Redis 限流、worker 池、账本对账、告警） |
 | 12 | 质量评分 | A 只用确定性信号；B LLM Judge / 嵌入相似度 | **A** | 无法评价「好看 / 贴合需求」等主观质量，只拦「不可运行」 | 校验清单确定可执行、可单测、可复现；错误码可解释 | 需要候选排序或 Race 评分 → v1.1 引入可选 Judge（非默认路径） |
-| 13 | 范围 | A 可信主链路（G1–G4）；B 追 Atoms 广度（Race / Visual Editor / Cloud / Credits / 社区 / 增长） | **A** | 无账号体系（匿名 cookie）；无后端托管与计费；发布是应用内展示而非独立生产环境 | 本期 DoD 全部围绕主链路；P1 与 Out of Scope 明确列出 | 主链路 DoD 通过后按 v1.1–v2.0 逐项补，每项都依赖前置地基（队列 / 权限 / 计费） |
+| 13 | 范围 | A 可信主链路（G1–G4）+ 商业化 Phase 1；B 追 Atoms 广度（Race / Visual Editor / Cloud / Credits 完整计费 / 社区 / 增长） | **A**（2026-12-22 补商业化 Phase 1，ADR-004） | 无账号体系（匿名 cookie）；无 Atoms Cloud 后端托管；计费仅 Phase 1（积分钱包/账本 + Mock 充值码 = ADMIN_TOKEN；无真实支付 / 订阅 / 发票 / 退款 / 每日赠送 credits）；发布是应用内展示而非独立生产环境 | 本期 DoD 围绕主链路；黄金集 36 / 单测 129 / smoke 24 / e2e 23；余额 0 不可用 Agent | 主链路 DoD 通过后按 v1.1–v2.0 逐项补；商业化 Phase 2 接 Stripe Checkout / Subscription / Webhook |
 | 14 | 实现栈与演进 | A 单一 TS/Node（Next.js 全栈）；B 一开始拆微服务 Go/Python worker | **A** | 单体受 Serverless 生命周期限制；重计算任务无 worker 池 | 同语言共享类型、CI 单管道；`Store` / `LLMProvider` 已接口化，便于后续拆 worker | 出现异构计算或长任务 → v1.4 worker 池 |
 
 #### 焦点决策：为什么一期是「单文件 HTML」而不是全栈 / 多文件

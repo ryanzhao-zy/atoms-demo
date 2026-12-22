@@ -56,6 +56,10 @@ const ERROR_COPY: Record<string, ErrorCopy> = {
     title: '今日生成额度用完了',
     hint: '明天再来，或先逛逛示例项目。',
   },
+  INSUFFICIENT_CREDITS: {
+    title: '积分不足',
+    hint: '当前余额不足以启动本次生成。请到「充值」页输入充值码充值后再试。',
+  },
   RATE_LIMITED: {
     title: '操作太频繁了',
     hint: '稍等一会儿再试，你的项目不会被影响。',

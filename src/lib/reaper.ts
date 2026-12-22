@@ -1,5 +1,6 @@
 import type { Store } from './store/types.ts';
 import { AGENT_POLICY } from './contracts/policy.ts';
+import { refundRunCredits } from './billing/index.ts';
 
 export interface ReapResult {
   interrupted: number;
@@ -16,6 +17,7 @@ export async function reapStale(store: Store, now = Date.now()): Promise<ReapRes
   const interrupted = await store.reapStaleProjects(now - AGENT_POLICY.staleRunTimeoutMs, now);
   for (const p of interrupted) {
     await store.refundQuota(p.owner, now).catch(() => {});
+    if (p.runId) await refundRunCredits(store, p.owner, p.runId, 'interrupted', now).catch(() => {});
   }
   const expired = await store.expirePendingPlans(now);
   for (const p of expired) {

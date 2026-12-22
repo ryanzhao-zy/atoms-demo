@@ -104,6 +104,28 @@ try {
   await page.screenshot({ path: path.join(SHOTS, '01-home.png') });
   ok('首页渲染（模式选择：计划确认 / 一步直达）');
 
+  // ── 1b. 商业化 Phase 1：/billing 余额 0 → 错误充值码 → ADMIN_TOKEN 充值到账 ──
+  await page.goto(`${BASE}/billing`, { waitUntil: 'networkidle' });
+  await page.locator('[data-testid="billing-balance"]').waitFor({ timeout: 10000 });
+  assert.equal((await page.locator('[data-testid="billing-balance"]').innerText()).trim(), '0', '新 owner 余额应为 0');
+  await page.locator('[data-testid="billing-code-input"]').fill('wrong-recharge-code');
+  await page.locator('[data-testid="billing-recharge-submit"]').click();
+  await page.waitForSelector('[data-testid="billing-error"]', { timeout: 8000 });
+  await page.locator('[data-testid="billing-code-input"]').fill(adminToken());
+  await page.locator('[data-testid="billing-package-starter"]').click();
+  await page.locator('[data-testid="billing-recharge-submit"]').click();
+  await page.waitForSelector('[data-testid="billing-notice"]', { timeout: 8000 });
+  await waitUntil(
+    async () => Number((await page.locator('[data-testid="billing-balance"]').innerText()).trim()) >= 100,
+    { timeout: 8000, label: 'billing balance credited' },
+  );
+  const ledgerText = await page.locator('main').innerText();
+  assert.ok(ledgerText.includes('充值') && ledgerText.includes('recharge:'), '流水应记录 recharge');
+  await page.screenshot({ path: path.join(SHOTS, '07-billing.png') });
+  ok('商业化 Phase 1：/billing 余额 0 → 错误充值码报错 → ADMIN_TOKEN 充值到账并记流水');
+  await page.goto(`${BASE}/`, { waitUntil: 'networkidle' });
+  await page.waitForSelector('h1');
+
   // ── 2. 生成（review）→ 计划审批卡 ───────────────────────────────────────────
   await page.getByRole('button', { name: '待办清单' }).click();
   assert.ok((await page.locator('textarea').first().inputValue()).includes('待办清单'));

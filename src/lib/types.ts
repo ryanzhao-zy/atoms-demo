@@ -33,6 +33,7 @@ export type ErrorCode =
   | 'STATE_CONFLICT'
   | 'CONFIRM_EXPIRED'
   | 'QUOTA_EXCEEDED'
+  | 'INSUFFICIENT_CREDITS'
   | 'RATE_LIMITED'
   | 'LLM_AUTH'
   | 'LLM_RATE_LIMIT'
@@ -254,6 +255,22 @@ export interface RunEventDTO {
   type: string;
   /** 完整 SSE 事件 JSON（封套 v/ts/type/…） */
   payload: string;
+  createdAt: number;
+}
+
+// ─── 商业化：积分账本（Phase 1）──────────────────────────────────────────────────
+
+export type CreditLedgerType = 'recharge' | 'hold' | 'settle' | 'refund';
+
+export interface CreditLedgerDTO {
+  id: string;
+  owner: string;
+  type: CreditLedgerType;
+  /** 带符号的余额变动：充值 +、冻结 -、结算退回差额 +、失败/取消退回 + */
+  amount: number;
+  balanceAfter: number;
+  refId: string;
+  metaJson: string | null;
   createdAt: number;
 }
 

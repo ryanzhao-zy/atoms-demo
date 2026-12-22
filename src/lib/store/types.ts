@@ -1,5 +1,7 @@
 import type {
   AgentId,
+  CreditLedgerDTO,
+  CreditLedgerType,
   JobDTO,
   JobKind,
   JobStatus,
@@ -150,6 +152,28 @@ export interface AppendRunEventInput {
   now?: number;
 }
 
+export interface ApplyCreditEntryInput {
+  id?: string;
+  owner: string;
+  type: CreditLedgerType;
+  /** 带符号的余额变动；负数（hold）要求余额充足，否则不生效 */
+  amount: number;
+  refId: string;
+  metaJson?: string | null;
+  now?: number;
+}
+
+export interface ApplyCreditEntryResult {
+  /** 余额变动是否成功（或幂等命中已有记录） */
+  ok: boolean;
+  /** 本次是否实际写入（false = 幂等重复或余额不足） */
+  applied: boolean;
+  /** 是否命中同一 (owner, type, refId) 的幂等记录 */
+  duplicate: boolean;
+  entry: CreditLedgerDTO | null;
+  balance: number;
+}
+
 /**
  * 持久化仓储的统一接口（全部异步）。
  * SQLite（本地/单机）与 PostgreSQL（云端/容器）两套实现，同一份契约测试。
@@ -165,8 +189,8 @@ export interface Store {
   deleteProject(id: string): Promise<void>;
   listProjectsByOwner(owner: string, limit?: number): Promise<ProjectDTO[]>;
   listSeedProjects(limit?: number): Promise<ProjectDTO[]>;
-  /** 回收非终态超时项目：CAS → error(INTERRUPTED)。返回被回收的 (id, owner) 列表 */
-  reapStaleProjects(staleBefore: number, now?: number): Promise<{ id: string; owner: string }[]>;
+  /** 回收非终态超时项目：CAS → error(INTERRUPTED)。返回被回收的 (id, owner, runId) 列表 */
+  reapStaleProjects(staleBefore: number, now?: number): Promise<{ id: string; owner: string; runId: string | null }[]>;
   /** 回收过期的待审批项目：plans.expires_at < now → 计划 expired，项目 CAS → error。返回被回收的 (id, owner) 列表 */
   expirePendingPlans(now?: number): Promise<{ id: string; owner: string }[]>;
 
@@ -236,6 +260,19 @@ export interface Store {
   /** 原子累加一个固定窗口限流桶（首次写入 count=1，之后 count+1）；返回最新计数与窗口重置时间 */
   hitRateLimit(bucket: string, resetAt: number, now?: number): Promise<{ count: number; resetAt: number }>;
   pruneRateLimits(before: number): Promise<number>;
+
+  // ─── 商业化：积分钱包 / 账本（Phase 1）──────────────────────────────────────────
+  /** 当前积分余额（无钱包记录时为 0） */
+  getCreditBalance(owner: string): Promise<number>;
+  /** 按 (owner, type, refId) 查账本记录（幂等键） */
+  getCreditEntry(owner: string, type: CreditLedgerType, refId: string): Promise<CreditLedgerDTO | null>;
+  /**
+   * 原子记账：wallets.balance += amount（负数要求余额充足）+ 写 credit_ledger。
+   * 同一 (owner, type, refId) 唯一：重复调用幂等返回已有记录（applied=false, duplicate=true），不会重复扣/加。
+   */
+  applyCreditEntry(input: ApplyCreditEntryInput): Promise<ApplyCreditEntryResult>;
+  /** 积分流水（按时间倒序，默认最近 50 条） */
+  listCreditLedger(owner: string, limit?: number): Promise<CreditLedgerDTO[]>;
 
   ping(): Promise<void>;
 }

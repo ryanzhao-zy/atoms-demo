@@ -1,6 +1,7 @@
 import os from 'node:os';
 import { AppError } from '../errors.ts';
 import { startSpan } from '../apm.ts';
+import { refundRunCredits, settleRunCredits } from '../billing/index.ts';
 import { getProvider } from '../llm/models.ts';
 import { getStore } from '../store/index.ts';
 import type { JobDTO, Plan, SSEEvent, VerifyIssue } from '../types.ts';
@@ -151,11 +152,15 @@ export async function executeJob(deps: Deps, job: JobDTO, opts: ExecuteJobOption
 
   let chain: Promise<void> = Promise.resolve();
   let doneEmitted = false;
+  let doneStatus: string | null = null;
   let lastError: string | null = null;
   let cancelled = job.cancelRequested;
 
   const emit: Emit = (event: SSEEvent) => {
-    if (event.type === 'done') doneEmitted = true;
+    if (event.type === 'done') {
+      doneEmitted = true;
+      doneStatus = event.status;
+    }
     if (event.type === 'error') lastError = `${event.code}: ${event.message}`;
     const payload = JSON.stringify(event);
     chain = chain
@@ -208,6 +213,28 @@ export async function executeJob(deps: Deps, job: JobDTO, opts: ExecuteJobOption
 
   if (ctrl.signal.aborted) cancelled = true;
   const status: 'succeeded' | 'failed' | 'cancelled' = cancelled ? 'cancelled' : lastError ? 'failed' : 'succeeded';
+
+  // 积分结算（按 runId 幂等；done(verifying) 时保留 hold，等待后续 probe 收口）
+  try {
+    const project = await store.getProject(projectId);
+    const owner = project?.owner;
+    if (owner && owner !== 'seed') {
+      const aborted = cancelled || ctrl.signal.aborted;
+      if (aborted || lastError || !doneEmitted || doneStatus === 'error') {
+        await refundRunCredits(
+          store,
+          owner,
+          runId,
+          aborted ? 'cancelled' : doneStatus === 'error' ? 'run_error' : 'job_failed',
+        );
+      } else if (doneStatus === 'ready' || doneStatus === 'awaiting_approval') {
+        await settleRunCredits(store, owner, projectId, runId);
+      }
+    }
+  } catch (err) {
+    console.error('[worker] billing settle failed:', err instanceof Error ? err.message : err);
+  }
+
   span.end({ job_status: status, last_error: lastError ?? undefined });
   await store.completeJob(job.id, opts.workerId, status, lastError).catch(() => false);
   return store.getJob(job.id);

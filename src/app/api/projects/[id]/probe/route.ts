@@ -4,6 +4,7 @@ import { getOwner } from '@/lib/owner';
 import { sseResponse } from '@/lib/sse';
 import { jsonError } from '@/lib/errors';
 import { enqueueAndStream } from '@/lib/jobs';
+import { holdCredits } from '@/lib/billing';
 import type { VerifyIssue } from '@/lib/types';
 
 export const runtime = 'nodejs';
@@ -68,6 +69,20 @@ export async function POST(request: NextRequest, ctx: Ctx) {
   }
 
   const runId = project.activeRunId;
+  // 探测沿用该 run 的积分冻结（build/edit/heal 开始时已按整轮冻结）；历史无 hold 的 run 兜底补冻结
+  if (project.owner !== 'seed') {
+    const existingHold = await store.getCreditEntry(project.owner, 'hold', runId);
+    if (!existingHold) {
+      const credit = await holdCredits(store, project.owner, runId, 'probe');
+      if (!credit.ok) {
+        return jsonError(
+          'INSUFFICIENT_CREDITS',
+          `积分不足：本次需要冻结 ${credit.needed ?? credit.hold} 积分，当前余额 ${credit.balance}。请先到「充值」页输入充值码充值后再试。`,
+          { traceId },
+        );
+      }
+    }
+  }
   const ok = body.ok === true && !issues.some((i) => i.severity !== 'warning');
   const { stream } = await enqueueAndStream({
     store,

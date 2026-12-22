@@ -14,6 +14,7 @@ import {
 } from '@/lib/idempotency';
 import { errorResponseFrom, jsonError } from '@/lib/errors';
 import { enqueueAndStream } from '@/lib/jobs';
+import { holdCredits, refundRunCredits } from '@/lib/billing';
 import { reapStale } from '@/lib/reaper';
 import type { ProjectDTO } from '@/lib/types';
 
@@ -58,6 +59,7 @@ export async function POST(request: NextRequest) {
   let owner = 'seed';
   let setCookie: string | undefined;
   let quotaHeld = false;
+  let creditHeld = false;
   let idemKey: string | null = null;
   let idemReserved = false;
   let createdProject: ProjectDTO | null = null;
@@ -81,7 +83,7 @@ export async function POST(request: NextRequest) {
           return jsonError('IDEMPOTENCY_CONFLICT', '相同的 Idempotency-Key 被用于不同的请求体', { traceId });
       }
 
-      // 2) 准入（限流 / 配额）：失败不占用幂等键
+      // 2) 准入（限流 / 积分冻结 / 每日次数配额）：失败不占用幂等键
       const rl = await checkRateLimit(store, getClientIp(request));
       if (!rl.ok) {
         return jsonError('RATE_LIMITED', rl.message, {
@@ -90,8 +92,21 @@ export async function POST(request: NextRequest) {
         });
       }
 
+      // 商业化：余额不足以冻结本次 run 预估积分时拒绝（余额为 0 不允许使用 agent）
+      const credit = await holdCredits(store, owner, runId, 'planning', { fast: mode === 'fast' });
+      if (!credit.ok) {
+        return jsonError(
+          'INSUFFICIENT_CREDITS',
+          `积分不足：本次需要冻结 ${credit.needed ?? credit.hold} 积分，当前余额 ${credit.balance}。请先到「充值」页输入充值码充值后再试。`,
+          { traceId },
+        );
+      }
+      creditHeld = true;
+
       const quota = await store.consumeQuota(owner, dailyQuotaLimit());
       if (!quota.ok) {
+        creditHeld = false;
+        await refundRunCredits(store, owner, runId, 'quota_exceeded').catch(() => {});
         return jsonError(
           'QUOTA_EXCEEDED',
           `今日生成配额已用完（${quota.used}/${quota.limit}），请明天再试或体验示例应用`,
@@ -113,6 +128,8 @@ export async function POST(request: NextRequest) {
         if (reserved.kind !== 'proceed') {
           quotaHeld = false;
           await store.refundQuota(owner).catch(() => {});
+          creditHeld = false;
+          await refundRunCredits(store, owner, runId, 'idempotency_conflict').catch(() => {});
           if (reserved.kind === 'replay') return reserved.response;
           return jsonError('IDEMPOTENCY_CONFLICT', '相同的 Idempotency-Key 被用于不同的请求体', { traceId });
         }
@@ -148,8 +165,12 @@ export async function POST(request: NextRequest) {
     if (setCookie) headers['Set-Cookie'] = setCookie;
     return sseResponse(stream, headers);
   } catch (err) {
-    // 资源未创建：回滚幂等占位与配额，避免失败请求留下可重放的 200 记录
+    // 资源未创建：回滚幂等占位、配额与积分冻结，避免失败请求留下可重放的 200 记录
     if (idemReserved && idemKey && !createdProject) await releaseIdempotent(store, owner, idemKey);
+    if (creditHeld && !createdProject) {
+      creditHeld = false;
+      await refundRunCredits(store, owner, runId, 'admission_failed').catch(() => {});
+    }
     if (quotaHeld && !createdProject) {
       quotaHeld = false;
       await store.refundQuota(owner).catch(() => {});

@@ -16,10 +16,10 @@ Nucleus v1.0 不是 Atoms 的功能平替，而是「AI 应用生成可信交付
 | 可靠性 | 生成后 9 项确定性校验 + 2.5s 运行时探测 + 自愈 ≤1 次/版本 | 无多候选择优（Race）；首轮质量依赖单模型 | 通过率不达标 / 并发取消基建就绪 → v1.1 Race-lite |
 | 执行模型 | 同步 SSE + 审批门两段请求 + CAS fencing + reaper | 无任务队列 / 断线续传；单请求需在 300s 内 | 长任务或断线恢复成为刚需 → v1.2 jobs + worker + SSE 订阅 |
 | 探测 | 客户端隐藏 iframe（第二 origin + bridge） | 依赖工作台在线；2.5s 窗口只认 runtime-error | 需要离线 / 无头保证 → 服务端 Playwright 补充 |
-| 平台能力 | 只做可信主链路（无账号 / 无 Cloud / 无计费） | 无 Atoms Cloud 的后端托管；发布为应用内 `/p/[slug]` 展示 | 主链路 DoD 通过后按 v1.1–v2.0 逐项补前置地基 |
+| 平台能力 | 可信主链路 + 商业化 Phase 1（积分钱包 / 账本 / Mock 充值） | 无账号体系与 Atoms Cloud 后端托管；支付为 Mock（充值码 = `ADMIN_TOKEN`），真实 Stripe 收款留 Phase 2；发布为应用内 `/p/[slug]` 展示 | 接入真实支付 / 订阅 / 发票（Phase 2）；主链路 DoD 通过后按 v1.1–v2.0 逐项补前置地基 |
 | 存储 | 本地默认 SQLite（`node:sqlite`，零依赖 / 可离线）；线上 `DATABASE_URL` 切 Postgres（`pg` Pool，Neon）；同一 `Store` 接口 + 共享契约测试（PGlite 真实 PG 引擎跑同一套断言） | 每条查询 / 迁移双实现 + 契约对齐；不能依赖单库独有特性（JSONB / GIN 等） | 本地需 PG 特性 / 压测 → `docker compose` 或 `pnpm pg:test-server` 走 PG；多实例 / Serverless 线上只用 Postgres |
 
-完整决策记录（备选方案 / 代价 / 验证证据 / 升级触发 / 与 Atoms 逐项对照 / 评审追问速答）见 [立项文档 §5 关键取舍](docs/nucleus-v1.0-立项文档.md)；库表设计（8 表 ER / 字段 / 索引 / 跨驱动类型映射 / 迁移纪律）见 [立项文档 §5 数据模型与库表设计](docs/nucleus-v1.0-立项文档.md)；竞品与 Atoms 拆解见 [docs/atoms-competitive-research.md](docs/atoms-competitive-research.md)。
+完整决策记录（备选方案 / 代价 / 验证证据 / 升级触发 / 与 Atoms 逐项对照 / 评审追问速答）见 [立项文档 §5 关键取舍](docs/nucleus-v1.0-立项文档.md)；库表设计（13 表 ER / 字段 / 索引 / 跨驱动类型映射 / 迁移纪律）见 [立项文档 §5 数据模型与库表设计](docs/nucleus-v1.0-立项文档.md)；竞品与 Atoms 拆解见 [docs/atoms-competitive-research.md](docs/atoms-competitive-research.md)。
 
 ## 截图
 
@@ -59,6 +59,7 @@ pnpm dev                        # http://localhost:3000
 - 不填 `LLM_API_KEY` → 自动 Mock 模式；在 `.env.local` 填入 `LLM_PROVIDER=openai / LLM_BASE_URL / LLM_API_KEY / LLM_MODEL` 后重启即切真实模型（DeepSeek / 百炼 Qwen / 任意 OpenAI 兼容端点；`LLM_MODEL_FAST` 可选，用于 triage/plan）。
 - `/admin`（线上运维台）与 `/debug`（调试工具台）需 `ADMIN_TOKEN`（`.env.local`），两页共用同一会话内的 token；每日生成配额 `DAILY_GENERATION_QUOTA`（默认 20）。
 - 长动作（planning / build / edit / probe / heal）走持久化任务队列：默认 Web 进程内联 worker 自动消费；分离部署可设 `INLINE_WORKER_DISABLED=1` 后另起 `pnpm worker`（多副本安全，见 [ADR-003](docs/adr/ADR-003-infrastructure-hardening.md)）。
+- **商业化 Phase 1（积分计费）**：新 owner 初始余额为 **0**，余额不足（含 0）时调用 Agent 返回 `402 INSUFFICIENT_CREDITS`；访问 `/billing` 选择套餐并输入充值码（= 服务端 `ADMIN_TOKEN`）完成 Mock 充值后即可使用；每次运行先冻结预估积分，结束按实际 token 用量结算并退回多余积分（失败/取消/中断全额退回）。详见 [ADR-004](docs/adr/ADR-004-credits-billing.md)。
 
 ## 关键接口
 
@@ -72,7 +73,9 @@ pnpm dev                        # http://localhost:3000
 | `POST /api/projects/:id/rollback` `{versionId}` | 回滚当前版本（不删历史） |
 | `POST /api/projects/:id/publish` `{mode: latest\|pinned, versionId?}` | 切换发布模式 |
 | `GET /api/projects/:id/events` | SSE 断线续传 / 回放：`Last-Event-ID` 或 `?after=<eventId>` 续传、`?run=<runId>` 从该 run 首条事件回放；帧带 `id:` + `data:`；事件持久化在 `run_events`（保留 7 天） |
-| `POST /api/projects/:id/cancel` `{runId?}` | 显式取消当前运行（与断流解耦）：worker abort → `error(CANCELLED)` / `done` + 配额返还 / 保留旧版本 |
+| `POST /api/projects/:id/cancel` `{runId?}` | 显式取消当前运行（与断流解耦）：worker abort → `error(CANCELLED)` / `done` + 配额/积分冻结返还 / 保留旧版本 |
+| `GET /api/billing/summary` | 当前 owner 积分余额、充值套餐、积分流水（最近 50 条） |
+| `POST /api/billing/recharge` `{code, packageId}` | Phase 1 Mock 充值：校验 `code === ADMIN_TOKEN`（充值码不落库）；成功写 `recharge` 流水并入账；错误码 401 / 限流 429 |
 | `GET /api/versions/:id/raw?bridge=1\|0&perf=1\|0` | 版本 HTML（预览 / 源码 / 下载）；`perf=1` 额外汇入性能探针（仅 Web 性能调试可用时由可见预览 iframe 携带）；不可变版本走进程内缓存 + `ETag`/304 |
 | `GET /api/admin/runs` | 线上运维台数据（`x-admin-token`） |
 | `GET /api/debug/meta` | 调试工具台元数据：角色目录 + 当前模型 / max_tokens、评测集、示例输入（`x-admin-token`） |
@@ -95,6 +98,17 @@ SSE 事件为封套 `{v:1, ts, type, …}`：`project` `stage` `triage` `plan_dr
 
 详见 [docs/adr/ADR-003-infrastructure-hardening.md](docs/adr/ADR-003-infrastructure-hardening.md)。
 
+## 商业化 Phase 1（ADR-004，2026-12-22 落地）
+
+| 能力 | 实现 | 边界 / 配置 |
+|---|---|---|
+| 钱包与账本 | `wallets`（余额）+ `credit_ledger`（`recharge / hold / settle / refund` 流水，`UNIQUE(owner,type,ref_id)` 幂等）；`MIGRATION_VERSION='003_billing'` | 新 owner 余额 0；权威余额走 DB，双驱动同一契约测试 |
+| 计费准入 | 余额不足（含 0）→ **402 `INSUFFICIENT_CREDITS`**（`POST /projects`、`/plan`、`/messages`、`/heal`、`/probe` 兜底）；种子项目跳过 | 与每日次数配额并存；幂等重放/准入失败不重复扣费 |
+| 冻结 → 结算 / 退回 | 进入 run 前按动作冻结 hold（规划 8 / fast 32 / 构建 24 / 迭代 16 / 修复 16，env 可调）；成功收口按 `runs` 实际 tokens 结算（`ceil(tokens/CREDIT_TOKEN_UNIT)`，上限 hold）退回差额；失败 / 取消 / 中断 / 熔断全额退回；`done(verifying)` 保留 hold 等 probe 收口；reaper 回收超时同步退款 | `CREDIT_TOKEN_UNIT`、`CREDIT_HOLD_*`；按 `runId` 幂等，hold 封顶不产生负余额 |
+| 充值（Mock） | `/billing` 页面 + `GET /api/billing/summary` / `POST /api/billing/recharge`；充值码 = `ADMIN_TOKEN`（`timingSafeEqual`）；套餐 100 / 500 / 1200 积分；每 IP 每小时充值尝试限流 | Mock 支付不产生真实扣款；充值码不落库/不回显；Phase 2 用 Stripe Checkout + Webhook 适配同一 `PaymentProvider` 接口 |
+
+详见 [docs/adr/ADR-004-credits-billing.md](docs/adr/ADR-004-credits-billing.md)。
+
 ## 验证
 
 | 检查 | 结果 |
@@ -102,9 +116,9 @@ SSE 事件为封套 `{v:1, ts, type, …}`：`project` `stage` `triage` `plan_dr
 | `pnpm typecheck` / `pnpm build` | ✅ |
 | Lint / 格式 `pnpm lint` / `pnpm format:check` | ✅ ESLint（Next `core-web-vitals` + TypeScript + React Hooks；`react-hooks/set-state-in-effect` 暂留 warning）+ Prettier（单引号 / 120 列 / LF） |
 | 黄金集 `pnpm golden` | ✅ 36 项（确定性、无需服务）：契约 fixtures 25（Triage / Plan / Blueprint / PlanEdit 解析归一 + 9 项静态校验 blocker / warning 黄金样例）+ 编排场景 7（fast / replan / 静态重试 / 自愈熔断 / 取消返还 / 手动修复 / 重试耗尽）+ 幂等 4；完整用例表见 [docs/golden-test-cases.md](docs/golden-test-cases.md) |
-| 单元测试 `pnpm test` | ✅ 123 项（含黄金集 36 项 + 基础设施单测 10 项：限流 / 缓存 / APM / 队列 worker）：契约解析兜底、静态校验规则、SQLite + Postgres（PGlite）仓储契约（plans / runs / quotas / idempotency / CAS / reaper）、orchestrator（审批门 / 校验重试 / 自愈 / 熔断 / 失败返还）、调试工具台（上下文装配与 prompt 单一事实源一致 / 计划校验 / 试跑解析 / trace 聚合·span 产物关联·重建上下文与版本不一致标记）、Web 性能调试（帧率/长任务/资源/Vitals 统计、事件总线环与导入导出、事故包摘要、预览探针注入）、Agent 体验层（workspace reducer 事件归约与取消 / StageRail 步骤推导 / BuildSketch 里程碑与遥测 / PlanCard 草稿与功能行 / 错误文案与 Agent 元数据 / 行级 diff 与版本对比基线 / 建议条） |
-| HTTP 冒烟 `pnpm smoke` | ✅ 22 项（mock，SQLite；Postgres 后端（PGlite，`PG_POOL_MAX=1`）同样 22 项通过；含手动修复闭环与 SSE 事件回放） |
-| 浏览器 E2E `pnpm e2e` | ✅ 22 项：计划编辑批准 → 构建 → 客户端探测 → ready → 体验链路（LaunchSequence / PlanCard / StageRail / BuildSketch / ProbeHud / 预览揭晓）→ 沙箱/交互 → 刷新持久化 → 注入 bug → 探测 → 自愈 → 自愈叙事（HealCard）→ 回滚 → 发布 pinned / 发布 toast → 源码 → `/admin` → 移动端（协作 / 预览切换 + 版本抽屉）→ reduced-motion；P1 覆盖消息再编辑 / Heal 修复明细 / 版本对比 / 版本胶片 hover 预览 / 取消链路（AbortSignal + toast）/ 分享卡与复制反馈 |
+| 单元测试 `pnpm test` | ✅ 129 项（含黄金集 36 项 + 基础设施单测 10 项 + 商业化计费 6 项）：契约解析兜底、静态校验规则、SQLite + Postgres（PGlite）仓储契约（plans / runs / quotas / idempotency / CAS / reaper）、orchestrator（审批门 / 校验重试 / 自愈 / 熔断 / 失败返还）、调试工具台（上下文装配与 prompt 单一事实源一致 / 计划校验 / 试跑解析 / trace 聚合·span 产物关联·重建上下文与版本不一致标记）、Web 性能调试（帧率/长任务/资源/Vitals 统计、事件总线环与导入导出、事故包摘要、预览探针注入）、Agent 体验层（workspace reducer 事件归约与取消 / StageRail 步骤推导 / BuildSketch 里程碑与遥测 / PlanCard 草稿与功能行 / 错误文案与 Agent 元数据 / 行级 diff 与版本对比基线 / 建议条） |
+| HTTP 冒烟 `pnpm smoke` | ✅ 24 项（mock，SQLite；Postgres 后端（PGlite，`PG_POOL_MAX=1`）同样 24 项通过；含手动修复闭环、SSE 事件回放、计费准入 402 与充值码校验） |
+| 浏览器 E2E `pnpm e2e` | ✅ 23 项（新增 /billing 余额 0 → 错误充值码 → 充值到账与流水）：计划编辑批准 → 构建 → 客户端探测 → ready → 体验链路（LaunchSequence / PlanCard / StageRail / BuildSketch / ProbeHud / 预览揭晓）→ 沙箱/交互 → 刷新持久化 → 注入 bug → 探测 → 自愈 → 自愈叙事（HealCard）→ 回滚 → 发布 pinned / 发布 toast → 源码 → `/admin` → 移动端（协作 / 预览切换 + 版本抽屉）→ reduced-motion；P1 覆盖消息再编辑 / Heal 修复明细 / 版本对比 / 版本胶片 hover 预览 / 取消链路（AbortSignal + toast）/ 分享卡与复制反馈 |
 | 真实模型 `pnpm check:live --edit` | ✅ `qwen3.8-flash`：规划 3.2s（分诊 + 计划）；构建 45.0s / 6,417 tokens / 436 行 HTML；迭代 44.0s |
 | 评测 `pnpm eval`（live，10 prompts） | ✅ 可运行率 **10/10**；自愈触发 1 次且成功；TTFT P50 611ms；构建 P50 55.2s；吞吐 94,301 tokens（[基线报告](docs/eval/report-2026-12-21-live-baseline.md)）。调优（自检清单 + Healer 全局修复规则）后复测 dashboard/todo/ledger 3/3 一次通过，dashboard 不再触发自愈（[对比](docs/eval/report-2026-12-21-live-baseline.md#调优对比nuc-1242026-12-21)） |
 
@@ -186,7 +200,9 @@ src/lib/store/       Store 接口 + sqlite / pg 双驱动 + 契约测试（含 j
 src/lib/jobs/        持久化任务队列 + worker（租约/心跳/取消）+ 事件流（SSE id/after 续传）+ 进程内唤醒
 src/lib/apm.ts       可选外部 APM（OTLP/HTTP JSON，no-op 默认）
 src/lib/cache.ts     进程内 TTL/LRU 缓存（仅不可变版本 HTML；getOrSet 合并并发）
-src/app/api/         projects / plan / probe / messages / heal / rollback / publish / events / cancel / admin/runs / debug/* / health
+src/lib/billing/     商业化 Phase 1：定价/套餐（pricing）· 钱包账本服务（hold/settle/refund/recharge）· Mock 支付 Provider
+src/app/api/         projects / plan / probe / messages / heal / rollback / publish / events / cancel / billing/* / admin/runs / debug/* / health
+src/app/billing      /billing 积分与充值页（余额 / 套餐 / 充值码 / 流水）
 src/app/admin        /admin 线上运维台（runs 汇总 + 明细）
 src/app/debug        /debug 调试工具台（模板调试 + Trace 调试 / 试跑 / 校验）
 src/components/      HomeClient、WorkspaceClient（计划审批卡 + 客户端探测）、AdminClient、DebugClient、PublishedView
@@ -201,6 +217,7 @@ scripts/             migrate.ts、worker.ts（独立 worker）、smoke.mjs、e2e
 
 - 任务队列 / worker / SSE 断线续传、DB 限流、OTLP APM、不可变版本缓存、可选只读副本已提前落地（[ADR-003](docs/adr/ADR-003-infrastructure-hardening.md)）；仍待补：Redis 限流（替换边界 `Store.hitRateLimit`）、worker 池/步骤账本与 exactly-once 语义、分布式缓存、多版本迁移与回滚。
 - 单请求仍受 Serverless 300s 约束（审批门拆两段请求；长任务可改用独立 worker 常驻进程 / Docker Compose）。
-- 无 Credits 账本（v1.0 只做每日生成配额 + runs.cost_est）；读副本仅用于报表 / Gallery 弱一致读（可选配置）。
+- 商业化 Phase 1 已落地（[ADR-004](docs/adr/ADR-004-credits-billing.md)：积分钱包/账本、hold→settle/refund、余额 0 禁止 Agent、Mock 充值码 = `ADMIN_TOKEN`、`/billing` 页面）；未做：真实 Stripe 收款/订阅周期/发票/退款、订单表、免费每日赠送 credits、多币种/分层单价（Phase 2）。
+- 读副本仅用于报表 / Gallery 弱一致读（可选配置）；每日次数配额 `DAILY_GENERATION_QUOTA` 与积分余额并存。
 - 匿名 cookie 鉴权（按题设无需注册）；OIDC / 多租户 / 审计在 v1.x+。
 - Race Mode、Visual Editor、Cloud Lite、Discover / Remix 等平台能力见立项文档 §9 后续路线。
