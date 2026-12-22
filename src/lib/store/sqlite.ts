@@ -5,9 +5,12 @@ import type {
   AddMessageInput,
   AddRunInput,
   AddVersionInput,
+  AppendRunEventInput,
   CasExpectation,
+  ClaimJobInput,
   CreatePlanInput,
   CreateProjectInput,
+  EnqueueJobInput,
   IdempotencyRecord,
   QuotaResult,
   Store,
@@ -17,6 +20,8 @@ import type {
 import { dayKey } from './types.ts';
 import type {
   AgentId,
+  JobDTO,
+  JobStatus,
   MessageDTO,
   MessageKind,
   MessageRole,
@@ -27,6 +32,7 @@ import type {
   ProjectStatus,
   PublishMode,
   RunDTO,
+  RunEventDTO,
   RunKind,
   RunStatus,
   ToolName,
@@ -36,7 +42,7 @@ import type {
 } from '../types.ts';
 
 export type SqliteDb = DatabaseSync;
-export const MIGRATION_VERSION = '001_v1_0';
+export const MIGRATION_VERSION = '002_infra';
 
 const FRESH_SCHEMA = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -137,6 +143,44 @@ CREATE TABLE IF NOT EXISTS idempotency_keys (
   created_at INTEGER NOT NULL,
   PRIMARY KEY (owner, key)
 );
+CREATE TABLE IF NOT EXISTS jobs (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL,
+  run_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  payload_json TEXT NOT NULL DEFAULT '{}',
+  status TEXT NOT NULL DEFAULT 'queued',
+  attempts INTEGER NOT NULL DEFAULT 0,
+  max_attempts INTEGER NOT NULL DEFAULT 2,
+  available_at INTEGER NOT NULL,
+  lease_expires_at INTEGER,
+  worker_id TEXT,
+  cancel_requested INTEGER NOT NULL DEFAULT 0,
+  last_error TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_jobs_claim ON jobs(status, available_at, created_at);
+CREATE INDEX IF NOT EXISTS idx_jobs_project ON jobs(project_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_jobs_run ON jobs(run_id);
+CREATE TABLE IF NOT EXISTS run_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id TEXT NOT NULL,
+  run_id TEXT,
+  type TEXT NOT NULL,
+  payload TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_run_events_project ON run_events(project_id, id);
+CREATE INDEX IF NOT EXISTS idx_run_events_run ON run_events(run_id, id);
+CREATE INDEX IF NOT EXISTS idx_run_events_created ON run_events(created_at);
+CREATE TABLE IF NOT EXISTS rate_limits (
+  bucket TEXT PRIMARY KEY,
+  count INTEGER NOT NULL DEFAULT 0,
+  reset_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_rate_limits_reset ON rate_limits(reset_at);
 `;
 
 /** 显式迁移（幂等）：新库建全套；旧库按 expand 方式补列/补表；最后登记 schema_migrations */
@@ -266,6 +310,31 @@ interface IdemRow {
   response_body: string;
   created_at: number;
 }
+interface JobRow {
+  id: string;
+  project_id: string;
+  run_id: string;
+  kind: string;
+  payload_json: string;
+  status: string;
+  attempts: number;
+  max_attempts: number;
+  available_at: number;
+  lease_expires_at: number | null;
+  worker_id: string | null;
+  cancel_requested: number;
+  last_error: string | null;
+  created_at: number;
+  updated_at: number;
+}
+interface RunEventRow {
+  id: number;
+  project_id: string;
+  run_id: string | null;
+  type: string;
+  payload: string;
+  created_at: number;
+}
 
 const PROJECT_SELECT = `
   SELECT p.*, (SELECT COUNT(*) FROM versions v WHERE v.project_id = p.id) AS version_count
@@ -372,6 +441,46 @@ function toIdem(row: IdemRow): IdempotencyRecord {
   };
 }
 
+function parsePayload(raw: string): Record<string, unknown> {
+  try {
+    const obj = JSON.parse(raw) as unknown;
+    return obj && typeof obj === 'object' && !Array.isArray(obj) ? (obj as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function toJob(row: JobRow): JobDTO {
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    runId: row.run_id,
+    kind: row.kind as JobDTO['kind'],
+    payload: parsePayload(row.payload_json),
+    status: row.status as JobStatus,
+    attempts: Number(row.attempts),
+    maxAttempts: Number(row.max_attempts),
+    availableAt: Number(row.available_at),
+    leaseExpiresAt: row.lease_expires_at == null ? null : Number(row.lease_expires_at),
+    workerId: row.worker_id ?? null,
+    cancelRequested: row.cancel_requested === 1,
+    lastError: row.last_error ?? null,
+    createdAt: Number(row.created_at),
+    updatedAt: Number(row.updated_at),
+  };
+}
+
+function toRunEvent(row: RunEventRow): RunEventDTO {
+  return {
+    id: Number(row.id),
+    projectId: row.project_id,
+    runId: row.run_id ?? null,
+    type: row.type,
+    payload: row.payload,
+    createdAt: Number(row.created_at),
+  };
+}
+
 export function createSqliteStore(db: SqliteDb): Store {
   const api: Store = {
     async createProject(input: CreateProjectInput): Promise<ProjectDTO> {
@@ -442,6 +551,8 @@ export function createSqliteStore(db: SqliteDb): Store {
       db.prepare('DELETE FROM versions WHERE project_id = ?').run(id);
       db.prepare('DELETE FROM plans WHERE project_id = ?').run(id);
       db.prepare('DELETE FROM runs WHERE project_id = ?').run(id);
+      db.prepare('DELETE FROM jobs WHERE project_id = ?').run(id);
+      db.prepare('DELETE FROM run_events WHERE project_id = ?').run(id);
       db.prepare('DELETE FROM projects WHERE id = ?').run(id);
     },
 
@@ -761,6 +872,206 @@ export function createSqliteStore(db: SqliteDb): Store {
 
     async deleteIdempotency(owner: string, key: string): Promise<void> {
       db.prepare('DELETE FROM idempotency_keys WHERE owner = ? AND key = ?').run(owner, key);
+    },
+
+    // ─── 基础设施：任务队列 ─────────────────────────────────────────────────────
+    async enqueueJob(input: EnqueueJobInput): Promise<JobDTO> {
+      const id = input.id ?? crypto.randomUUID();
+      const now = input.now ?? Date.now();
+      db.prepare(
+        `INSERT INTO jobs (id, project_id, run_id, kind, payload_json, status, attempts, max_attempts, available_at, lease_expires_at, worker_id, cancel_requested, last_error, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, 'queued', 0, ?, ?, NULL, NULL, 0, NULL, ?, ?)`,
+      ).run(
+        id,
+        input.projectId,
+        input.runId,
+        input.kind,
+        JSON.stringify(input.payload ?? {}),
+        Math.max(1, input.maxAttempts ?? 2),
+        input.availableAt ?? now,
+        now,
+        now,
+      );
+      return (await api.getJob(id))!;
+    },
+
+    async claimJob(input: ClaimJobInput): Promise<JobDTO | null> {
+      const now = input.now ?? Date.now();
+      const leaseExpires = now + input.leaseMs;
+      // 清理租约过期且不可再重试（或已请求取消）的 running 任务
+      db.prepare(
+        `UPDATE jobs SET status = CASE WHEN cancel_requested = 1 THEN 'cancelled' ELSE 'failed' END,
+           lease_expires_at = NULL,
+           last_error = CASE WHEN cancel_requested = 1 THEN COALESCE(last_error, 'cancelled') ELSE COALESCE(last_error, 'lease expired') END,
+           updated_at = ?
+         WHERE status = 'running' AND lease_expires_at IS NOT NULL AND lease_expires_at < ?
+           AND (cancel_requested = 1 OR attempts >= max_attempts)`,
+      ).run(now, now);
+      const row = db
+        .prepare(
+          `UPDATE jobs SET status = 'running', attempts = attempts + 1, worker_id = ?, lease_expires_at = ?, updated_at = ?
+           WHERE id = (
+             SELECT id FROM jobs
+             WHERE (status = 'queued' AND available_at <= ?)
+                OR (status = 'running' AND lease_expires_at IS NOT NULL AND lease_expires_at < ? AND attempts < max_attempts)
+             ORDER BY created_at ASC, id ASC LIMIT 1
+           )
+           RETURNING *`,
+        )
+        .get(input.workerId, leaseExpires, now, now, now) as unknown as JobRow | undefined;
+      return row ? toJob(row) : null;
+    },
+
+    async heartbeatJob(
+      id: string,
+      workerId: string,
+      leaseMs: number,
+      now = Date.now(),
+    ): Promise<{ ok: boolean; cancelRequested: boolean }> {
+      const res = db
+        .prepare(
+          `UPDATE jobs SET lease_expires_at = ?, updated_at = ? WHERE id = ? AND worker_id = ? AND status = 'running'`,
+        )
+        .run(now + leaseMs, now, id, workerId);
+      if (Number(res.changes) === 0) return { ok: false, cancelRequested: true };
+      const row = db.prepare('SELECT cancel_requested FROM jobs WHERE id = ?').get(id) as unknown as
+        { cancel_requested: number } | undefined;
+      return { ok: true, cancelRequested: row?.cancel_requested === 1 };
+    },
+
+    async completeJob(
+      id: string,
+      workerId: string,
+      status: 'succeeded' | 'failed' | 'cancelled',
+      lastError: string | null = null,
+      now = Date.now(),
+    ): Promise<boolean> {
+      const res = db
+        .prepare(
+          `UPDATE jobs SET status = ?, last_error = ?, lease_expires_at = NULL, updated_at = ?
+           WHERE id = ? AND worker_id = ? AND status = 'running'`,
+        )
+        .run(status, lastError, now, id, workerId);
+      return Number(res.changes) > 0;
+    },
+
+    async getJob(id: string): Promise<JobDTO | null> {
+      const row = db.prepare('SELECT * FROM jobs WHERE id = ?').get(id) as unknown as JobRow | undefined;
+      return row ? toJob(row) : null;
+    },
+
+    async listJobs(
+      opts: { projectId?: string; runId?: string; status?: JobStatus; limit?: number } = {},
+    ): Promise<JobDTO[]> {
+      const where: string[] = [];
+      const values: (string | number)[] = [];
+      if (opts.projectId) {
+        where.push('project_id = ?');
+        values.push(opts.projectId);
+      }
+      if (opts.runId) {
+        where.push('run_id = ?');
+        values.push(opts.runId);
+      }
+      if (opts.status) {
+        where.push('status = ?');
+        values.push(opts.status);
+      }
+      const limit = Math.min(1000, Math.max(1, opts.limit ?? 100));
+      values.push(limit);
+      const rows = db
+        .prepare(
+          `SELECT * FROM jobs ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY created_at DESC, id DESC LIMIT ?`,
+        )
+        .all(...values) as unknown as JobRow[];
+      return rows.map(toJob);
+    },
+
+    async requestCancelJob(projectId: string, runId: string, now = Date.now()): Promise<number> {
+      const res = db
+        .prepare(
+          `UPDATE jobs SET cancel_requested = 1, updated_at = ?
+           WHERE project_id = ? AND run_id = ? AND status IN ('queued','running') AND cancel_requested = 0`,
+        )
+        .run(now, projectId, runId);
+      return Number(res.changes);
+    },
+
+    // ─── 基础设施：可回放 SSE 事件日志 ──────────────────────────────────────────
+    async appendRunEvent(input: AppendRunEventInput): Promise<RunEventDTO> {
+      const now = input.now ?? Date.now();
+      const runId = input.runId ?? null;
+      const res = db
+        .prepare(`INSERT INTO run_events (project_id, run_id, type, payload, created_at) VALUES (?, ?, ?, ?, ?)`)
+        .run(input.projectId, runId, input.type, input.payload, now);
+      return {
+        id: Number(res.lastInsertRowid),
+        projectId: input.projectId,
+        runId,
+        type: input.type,
+        payload: input.payload,
+        createdAt: now,
+      };
+    },
+
+    async listRunEvents(opts: {
+      projectId: string;
+      runId?: string;
+      afterId?: number;
+      limit?: number;
+    }): Promise<RunEventDTO[]> {
+      const where = ['project_id = ?'];
+      const values: (string | number)[] = [opts.projectId];
+      if (opts.runId) {
+        where.push('run_id = ?');
+        values.push(opts.runId);
+      }
+      if (opts.afterId !== undefined) {
+        where.push('id > ?');
+        values.push(opts.afterId);
+      }
+      const limit = Math.min(1000, Math.max(1, opts.limit ?? 200));
+      values.push(limit);
+      const rows = db
+        .prepare(`SELECT * FROM run_events WHERE ${where.join(' AND ')} ORDER BY id ASC LIMIT ?`)
+        .all(...values) as unknown as RunEventRow[];
+      return rows.map(toRunEvent);
+    },
+
+    async getLatestRunEventId(projectId: string): Promise<number> {
+      const row = db
+        .prepare('SELECT COALESCE(MAX(id), 0) AS id FROM run_events WHERE project_id = ?')
+        .get(projectId) as unknown as { id: number };
+      return Number(row?.id ?? 0);
+    },
+
+    async getFirstRunEventId(projectId: string, runId: string): Promise<number | null> {
+      const row = db
+        .prepare('SELECT MIN(id) AS id FROM run_events WHERE project_id = ? AND run_id = ?')
+        .get(projectId, runId) as unknown as { id: number | null } | undefined;
+      return row?.id == null ? null : Number(row.id);
+    },
+
+    async pruneRunEvents(before: number): Promise<number> {
+      const res = db.prepare('DELETE FROM run_events WHERE created_at < ?').run(before);
+      return Number(res.changes);
+    },
+
+    // ─── 基础设施：固定窗口限流桶（DB 计数，多实例一致）────────────────────────────
+    async hitRateLimit(bucket: string, resetAt: number, now = Date.now()): Promise<{ count: number; resetAt: number }> {
+      const row = db
+        .prepare(
+          `INSERT INTO rate_limits (bucket, count, reset_at, updated_at) VALUES (?, 1, ?, ?)
+           ON CONFLICT(bucket) DO UPDATE SET count = rate_limits.count + 1, updated_at = excluded.updated_at
+           RETURNING count, reset_at`,
+        )
+        .get(bucket, resetAt, now) as unknown as { count: number; reset_at: number };
+      return { count: Number(row.count), resetAt: Number(row.reset_at) };
+    },
+
+    async pruneRateLimits(before: number): Promise<number> {
+      const res = db.prepare('DELETE FROM rate_limits WHERE reset_at < ?').run(before);
+      return Number(res.changes);
     },
 
     async ping(): Promise<void> {

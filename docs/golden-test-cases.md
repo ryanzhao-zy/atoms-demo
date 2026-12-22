@@ -18,13 +18,14 @@
 |---|---|---|---|---|
 | L1 契约黄金集 | `src/lib/contracts/golden-fixtures.ts` + `src/lib/contracts/golden.test.ts` | 25 | `pnpm golden`（或 `pnpm test`） | Node，无网络 |
 | L2 编排黄金场景 | `src/lib/agents/golden.test.ts` | 7 | `pnpm golden`（或 `pnpm test`） | 内存 SQLite + Mock |
-| L3 幂等 / 存储契约 | `src/lib/idempotency.test.ts` + `src/lib/store/store.test.ts` | 4 + 2 | `pnpm golden` / `pnpm test` | SQLite + PGlite（WASM 真实 PG 引擎） |
-| L4 HTTP 黄金链路 | `scripts/smoke.mjs` | 21 | `pnpm smoke` | mock 模式服务（SQLite / Postgres 两端均跑） |
+| L3 幂等 / 存储契约 | `src/lib/idempotency.test.ts` + `src/lib/store/store.test.ts` | 4 + 2 | `pnpm golden` / `pnpm test` | SQLite + PGlite（WASM 真实 PG 引擎；契约含 jobs / run_events / rate_limits） |
+| L3.5 基础设施单测 | `src/lib/rate-limit.test.ts` / `cache.test.ts` / `apm.test.ts` / `jobs/worker.test.ts` | 10 | `pnpm test` | 内存 SQLite + Mock；无网络（ADR-003） |
+| L4 HTTP 黄金链路 | `scripts/smoke.mjs` | 22 | `pnpm smoke` | mock 模式服务（SQLite / Postgres 两端均跑） |
 | L5 浏览器 E2E | `scripts/e2e.mjs` | 22 | `pnpm e2e` | mock 模式服务 + 本机 Chrome / Edge |
 | L6 生成质量活体评测 | `scripts/eval.mjs` + `docs/eval/prompts.json` | 10 | `pnpm eval` | live 模型 + 浏览器 + 服务 |
 | L7 真实模型自检 | `scripts/live-check.mjs` | 1 条链路（`--edit` 含迭代） | `pnpm check:live --edit` | live 模型 + 服务 |
 
-> `pnpm golden` 是 L1–L3 的快速确定性门禁（36 项，约 0.3s），无需起服务；`pnpm test` = 全部单测（113 项，含 `pnpm golden` 的 36 项 + 原有 77 项）。
+> `pnpm golden` 是 L1–L3 的快速确定性门禁（36 项，约 0.3s），无需起服务；`pnpm test` = 全部单测（123 项，含 `pnpm golden` 的 36 项 + L3.5 基础设施 10 项 + 原有 77 项）。
 
 ## 2. 用例明细
 
@@ -106,9 +107,24 @@
 | `IDEM-03` | 失败回滚 | `release` 后同 key 可重新占位，记录 hash 更新为新请求 |
 | `IDEM-04` | 并发同 key | 3 个并发 reserve 仅 1 个 `proceed`，其余 2 个 `replay` |
 
-**存储共享契约（`src/lib/store/store.test.ts`，SQLite 内存库 + PGlite 真实 PG 引擎各跑一遍同一份断言）**：项目 CRUD / owner 与 seed 过滤 / CAS fencing（`status + active_run_id`）/ 消息 / 版本号与计划号唯一递增 / `runs` / 配额 hold-refund / 幂等 insert-delete / reaper 回收超时与过期计划 / `deleteProject` 级联删除 / `ping`。
+**存储共享契约（`src/lib/store/store.test.ts`，SQLite 内存库 + PGlite 真实 PG 引擎各跑一遍同一份断言）**：项目 CRUD / owner 与 seed 过滤 / CAS fencing（`status + active_run_id`）/ 消息 / 版本号与计划号唯一递增 / `runs` / 配额 hold-refund / 幂等 insert-delete / reaper 回收超时与过期计划 / `deleteProject` 级联删除 / `ping`；**ADR-003 基础设施**：jobs 入队-领取-心跳-取消-完成-终态、租约过期重领与超限置 failed、事件日志递增 id / afterId / runId 过滤 / prune、DB 限流桶累加与清理（SQLite + PGlite 双跑）。
 
-### 2.4 L4 · HTTP 黄金链路（`scripts/smoke.mjs`，21 项，mock 模式）
+### 2.3.1 L3.5 · 基础设施单测（10 项，ADR-003）
+
+| 用例 ID | 场景 | 期望结果 |
+|---|---|---|
+| `RATE-01` | 每 IP 每小时超限 | 第 3 次拒绝、`retryAfterSec` 正确、其他 IP 不受影响、下一小时窗口恢复 |
+| `RATE-02` | 全站每日上限 | 不同 IP 第 2 次触发「全站生成额度」拒绝，UTC 次日恢复 |
+| `CACHE-01` | TTL 过期 / LRU 淘汰 | 到期失效、`ttl<=0` 不写入、容量满淘汰最久未使用项 |
+| `CACHE-02` | `getOrSet` 并发 miss | 同 key 并发只触发 1 次 loader（防击穿），后续命中缓存 |
+| `CACHE-03` | ETag 生成 | 内容相同稳定、不同内容变化、格式为 40 位 sha1 |
+| `APM-01` | OTLP payload 结构 | traceId 复用 runId（32 hex）、属性类型（string/int/double/bool）、undefined 丢弃、error 状态码 2 |
+| `APM-02` | `normalizeTraceId` / no-op | 非法输入哈希为 32 hex；未配置 endpoint 时 startSpan/withSpan 零副作用且保持返回值 / 异常透传 |
+| `QUEUE-01` | worker 执行 + 事件流 | planning job 执行成功、事件落 `run_events` 且顺序正确、SSE 回放帧含 `id:`/`data:`、`afterId` 续传只返回后续事件 |
+| `QUEUE-02` | 入队后取消 | `cancel_requested` 作业被领取后走取消收口：`error(CANCELLED)` / `done(error)`、配额返还、job=cancelled |
+| `QUEUE-03` | 运行中取消 | 慢 Provider 运行中被 `cancelRunInProcess` abort：job=cancelled、`error(CANCELLED)` / `done`、配额返还 |
+
+### 2.4 L4 · HTTP 黄金链路（`scripts/smoke.mjs`，22 项，mock 模式）
 
 | 用例 | 断言要点 |
 |---|---|
@@ -117,6 +133,7 @@
 | SMK-03 | `POST /projects`（review）：SSE `project → stage → triage → plan_draft → done(awaiting_approval)`；events 带 `v/ts` 封套 |
 | SMK-04 | `Idempotency-Key` 同键同 body 重放首次响应（`Idempotent-Replayed: 1`）；不同 body → 409 `IDEMPOTENCY_CONFLICT` |
 | SMK-05 | 详情：`awaiting_approval`、`plans(draft)`、runs 含 `triage` / `plan` 且 `prompt_version` 正确 |
+| SMK-05b | SSE 断线续传：`GET /api/projects/:id/events?after=0`（带 `Last-Event-ID: 0`）回放本轮持久化事件 `project / triage / plan_draft / done(awaiting_approval)` |
 | SMK-06 | `/plan` 非法 action 400；跨 owner 404；`edit` 批准：`plan_approved(edited) → delta → verify(static ok) → probe_request → done(verifying)` |
 | SMK-07 | `POST /plan` Idempotency-Key 重放首次响应 |
 | SMK-08 | `/probe` 错误 versionId 409；`ok` → `verify(probe ok) → version → done(ready)` 并切 current |
@@ -183,7 +200,7 @@
 ## 3. 发版 / 提交门禁（DoD）
 
 1. **静态与黄金集（无需服务）**：`pnpm typecheck && pnpm lint && pnpm format:check && pnpm golden && pnpm test && pnpm build` 全绿；
-2. **HTTP 黄金链路**：起 mock 服务 → `pnpm smoke`（21 项）全过；存储层改动另用 `pg:test-server` + `DATABASE_URL` 在 Postgres 端复跑；
+2. **HTTP 黄金链路**：起 mock 服务 → `pnpm smoke`（22 项）全过；存储层改动另用 `pg:test-server` + `DATABASE_URL` 在 Postgres 端复跑；
 3. **浏览器 E2E**：`pnpm e2e`（22 项）全过；
 4. **真实模型**：提示词 / 模型 / 校验策略改动 → `pnpm eval`（可运行率 ≥ 95%，产出报告）；端点 / 环境变量改动 → `pnpm check:live --edit`；
 5. 任一 **P0** 黄金用例失败 = 阻断提交 / 发布；P1 用例失败需记录原因与修复计划。
@@ -193,11 +210,11 @@
 | 命令 | 结果 |
 |---|---|
 | `pnpm golden` | ✅ 36 / 36（契约 25 + 编排 7 + 幂等 4） |
-| `pnpm test` | ✅ 113 / 113（含 golden 36） |
-| `pnpm typecheck` / `pnpm build` | ✅ |
-| `pnpm smoke`（mock，SQLite） | ✅ 21 / 21 |
-| `pnpm smoke`（mock，Postgres / PGlite，`PG_POOL_MAX=1`） | ✅ 21 / 21 |
-| `pnpm e2e` | ✅ 22 / 22 |
+| `pnpm test` | ✅ 123 / 123（含 golden 36 + 基础设施单测 10） |
+| `pnpm typecheck` / `pnpm build` / `pnpm lint` / `pnpm format:check` | ✅ |
+| `pnpm smoke`（mock，SQLite，队列 worker + 事件回放） | ✅ 22 / 22 |
+| `pnpm smoke`（mock，Postgres / PGlite，`PG_POOL_MAX=1`） | ✅ 22 / 22 |
+| `pnpm e2e` | ✅ 22 / 22（取消链路走 `/cancel`） |
 | `pnpm eval`（live） | 历史记录：基线 10/10（[报告](eval/report-2026-12-21-live-baseline.md)）；调优复测 3/3（[报告](eval/report-2026-12-21-live-tuned.md)）；本次未重跑（避免消耗真实模型额度） |
 | `pnpm check:live --edit` | 历史记录见 README「验证」（本次未重跑） |
 

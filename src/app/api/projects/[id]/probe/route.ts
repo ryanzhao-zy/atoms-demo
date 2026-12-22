@@ -1,9 +1,9 @@
 import { NextRequest } from 'next/server';
 import { getStore } from '@/lib/store';
 import { getOwner } from '@/lib/owner';
-import { sseResponse, sseStream } from '@/lib/sse';
+import { sseResponse } from '@/lib/sse';
 import { jsonError } from '@/lib/errors';
-import { getDeps, runProbeResult } from '@/lib/agents/orchestrator';
+import { enqueueAndStream } from '@/lib/jobs';
 import type { VerifyIssue } from '@/lib/types';
 
 export const runtime = 'nodejs';
@@ -67,11 +67,15 @@ export async function POST(request: NextRequest, ctx: Ctx) {
     return jsonError('STATE_CONFLICT', '探测的版本不是当前候选版本', { traceId });
   }
 
-  const deps = getDeps();
   const runId = project.activeRunId;
   const ok = body.ok === true && !issues.some((i) => i.severity !== 'warning');
-  const stream = sseStream(async (emit, signal) => {
-    await runProbeResult(deps, { project, candidate, ok, issues, runId }, emit, signal);
-  }, request.signal);
+  const { stream } = await enqueueAndStream({
+    store,
+    projectId: id,
+    runId,
+    kind: 'probe',
+    payload: { candidateVersionId: candidate.id, ok, issues },
+    signal: request.signal,
+  });
   return sseResponse(stream);
 }

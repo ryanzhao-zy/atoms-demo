@@ -58,6 +58,7 @@ pnpm dev                        # http://localhost:3000
 
 - 不填 `LLM_API_KEY` → 自动 Mock 模式；在 `.env.local` 填入 `LLM_PROVIDER=openai / LLM_BASE_URL / LLM_API_KEY / LLM_MODEL` 后重启即切真实模型（DeepSeek / 百炼 Qwen / 任意 OpenAI 兼容端点；`LLM_MODEL_FAST` 可选，用于 triage/plan）。
 - `/admin`（线上运维台）与 `/debug`（调试工具台）需 `ADMIN_TOKEN`（`.env.local`），两页共用同一会话内的 token；每日生成配额 `DAILY_GENERATION_QUOTA`（默认 20）。
+- 长动作（planning / build / edit / probe / heal）走持久化任务队列：默认 Web 进程内联 worker 自动消费；分离部署可设 `INLINE_WORKER_DISABLED=1` 后另起 `pnpm worker`（多副本安全，见 [ADR-003](docs/adr/ADR-003-infrastructure-hardening.md)）。
 
 ## 关键接口
 
@@ -70,7 +71,9 @@ pnpm dev                        # http://localhost:3000
 | `POST /api/projects/:id/heal` | 手动修复（每版本 ≤1 次熔断） |
 | `POST /api/projects/:id/rollback` `{versionId}` | 回滚当前版本（不删历史） |
 | `POST /api/projects/:id/publish` `{mode: latest\|pinned, versionId?}` | 切换发布模式 |
-| `GET /api/versions/:id/raw?bridge=1\|0&perf=1\|0` | 版本 HTML（预览 / 源码 / 下载）；`perf=1` 额外汇入性能探针（仅 Web 性能调试可用时由可见预览 iframe 携带） |
+| `GET /api/projects/:id/events` | SSE 断线续传 / 回放：`Last-Event-ID` 或 `?after=<eventId>` 续传、`?run=<runId>` 从该 run 首条事件回放；帧带 `id:` + `data:`；事件持久化在 `run_events`（保留 7 天） |
+| `POST /api/projects/:id/cancel` `{runId?}` | 显式取消当前运行（与断流解耦）：worker abort → `error(CANCELLED)` / `done` + 配额返还 / 保留旧版本 |
+| `GET /api/versions/:id/raw?bridge=1\|0&perf=1\|0` | 版本 HTML（预览 / 源码 / 下载）；`perf=1` 额外汇入性能探针（仅 Web 性能调试可用时由可见预览 iframe 携带）；不可变版本走进程内缓存 + `ETag`/304 |
 | `GET /api/admin/runs` | 线上运维台数据（`x-admin-token`） |
 | `GET /api/debug/meta` | 调试工具台元数据：角色目录 + 当前模型 / max_tokens、评测集、示例输入（`x-admin-token`） |
 | `GET /api/debug/trace/[runId]` | Trace 调试：按 traceId（= 一次用户动作的 runId）返回链路摘要 + span 列表 + 关联版本 + 按记录引用重建的试跑输入（`x-admin-token`） |
@@ -78,7 +81,19 @@ pnpm dev                        # http://localhost:3000
 | `POST /api/debug/run` 同上 + `systemOverride? / userOverride? / maxOutputTokens?` | 真实试跑一次：返回原始输出、解析结果 / 契约校验、tokens、TTFT、耗时；不写 runs、不计配额（`x-admin-token`） |
 | `GET /api/health/live` · `/api/health/ready` · `/api/health` | 存活 / 就绪 / 兼容别名 |
 
-SSE 事件为封套 `{v:1, ts, type, …}`：`project` `stage` `triage` `plan_draft` `plan_approved` `delta` `verify` `probe_request` `heal` `version` `error` `done`（契约见 ADR-002）。
+SSE 事件为封套 `{v:1, ts, type, …}`：`project` `stage` `triage` `plan_draft` `plan_approved` `delta` `verify` `probe_request` `heal` `version` `error` `done`（契约见 ADR-002）；帧格式 `id: <eventId>\ndata: <json>\n\n`，断线后可用 `Last-Event-ID` 续传（见 ADR-003）。
+
+## 基础设施（ADR-003，2026-12-22 提前落地）
+
+| 能力 | 实现 | 边界 / 配置 |
+|---|---|---|
+| 任务队列 + worker | `jobs` 表（`claimJob` 原子领取 + 租约/心跳 + `cancel_requested` + 重试 ≤ `maxAttempts`）；Web 内联 worker / `pnpm worker` 独立进程；路由入队并订阅事件流 | 至少一次语义（租约过期可重领，状态迁移仍由 `active_run_id` CAS fencing）；Serverless 长任务建议常驻容器或独立 worker；`WORKER_*` / `INLINE_WORKER_DISABLED` |
+| SSE 断线续传 | `run_events` 持久化事件 + `GET /api/projects/:id/events`（`Last-Event-ID`/`after`/`run`）+ 客户端 `streamProjectEvents` 自动续传；断流只停订阅，`/cancel` 才取消 | 事件保留 `SSE_EVENT_RETENTION_MS`（默认 7 天，reaper 清理）；`SSE_HEARTBEAT_MS` / `SSE_MAX_DURATION_MS` |
+| DB 限流 | `rate_limits` 表固定窗口原子计数（每 IP 每小时 + 全站 UTC 自然日），`Retry-After` 按窗口剩余计算 | 多实例一致；Redis 替换边界 = `Store.hitRateLimit`；`RATE_LIMIT_*` |
+| 外部 APM | 零依赖 OTLP/HTTP JSON 导出（`APM_OTLP_ENDPOINT`，未配置 no-op）：`job.execute` / `llm.chat` / `tool.*` spans，`traceId = runId` | fire-and-forget + 超时，不阻塞主链路；只导出摘要与运行元数据，不含 prompt 全文 |
+| 缓存 + 读副本 | 不可变版本 HTML 进程内 TTL/LRU 缓存 + `ETag`/304；可选 `DATABASE_READ_URL` 只读副本仅用于 `/api/admin/runs` 报表与 Gallery 种子列表（异常回退主库） | 权威状态（项目/计划/版本元数据、授权、配额、队列、事件）绝不缓存、不走副本；`CACHE_*` / `DATABASE_READ_URL` / `PG_READ_POOL_MAX` |
+
+详见 [docs/adr/ADR-003-infrastructure-hardening.md](docs/adr/ADR-003-infrastructure-hardening.md)。
 
 ## 验证
 
@@ -87,8 +102,8 @@ SSE 事件为封套 `{v:1, ts, type, …}`：`project` `stage` `triage` `plan_dr
 | `pnpm typecheck` / `pnpm build` | ✅ |
 | Lint / 格式 `pnpm lint` / `pnpm format:check` | ✅ ESLint（Next `core-web-vitals` + TypeScript + React Hooks；`react-hooks/set-state-in-effect` 暂留 warning）+ Prettier（单引号 / 120 列 / LF） |
 | 黄金集 `pnpm golden` | ✅ 36 项（确定性、无需服务）：契约 fixtures 25（Triage / Plan / Blueprint / PlanEdit 解析归一 + 9 项静态校验 blocker / warning 黄金样例）+ 编排场景 7（fast / replan / 静态重试 / 自愈熔断 / 取消返还 / 手动修复 / 重试耗尽）+ 幂等 4；完整用例表见 [docs/golden-test-cases.md](docs/golden-test-cases.md) |
-| 单元测试 `pnpm test` | ✅ 113 项（含黄金集 36 项）：契约解析兜底、静态校验规则、SQLite + Postgres（PGlite）仓储契约（plans / runs / quotas / idempotency / CAS / reaper）、orchestrator（审批门 / 校验重试 / 自愈 / 熔断 / 失败返还）、调试工具台（上下文装配与 prompt 单一事实源一致 / 计划校验 / 试跑解析 / trace 聚合·span 产物关联·重建上下文与版本不一致标记）、Web 性能调试（帧率/长任务/资源/Vitals 统计、事件总线环与导入导出、事故包摘要、预览探针注入）、Agent 体验层（workspace reducer 事件归约与取消 / StageRail 步骤推导 / BuildSketch 里程碑与遥测 / PlanCard 草稿与功能行 / 错误文案与 Agent 元数据 / 行级 diff 与版本对比基线 / 建议条） |
-| HTTP 冒烟 `pnpm smoke` | ✅ 21 项（mock，SQLite；Postgres 后端（PGlite，`PG_POOL_MAX=1`）同样 21 项通过；含手动修复闭环） |
+| 单元测试 `pnpm test` | ✅ 123 项（含黄金集 36 项 + 基础设施单测 10 项：限流 / 缓存 / APM / 队列 worker）：契约解析兜底、静态校验规则、SQLite + Postgres（PGlite）仓储契约（plans / runs / quotas / idempotency / CAS / reaper）、orchestrator（审批门 / 校验重试 / 自愈 / 熔断 / 失败返还）、调试工具台（上下文装配与 prompt 单一事实源一致 / 计划校验 / 试跑解析 / trace 聚合·span 产物关联·重建上下文与版本不一致标记）、Web 性能调试（帧率/长任务/资源/Vitals 统计、事件总线环与导入导出、事故包摘要、预览探针注入）、Agent 体验层（workspace reducer 事件归约与取消 / StageRail 步骤推导 / BuildSketch 里程碑与遥测 / PlanCard 草稿与功能行 / 错误文案与 Agent 元数据 / 行级 diff 与版本对比基线 / 建议条） |
+| HTTP 冒烟 `pnpm smoke` | ✅ 22 项（mock，SQLite；Postgres 后端（PGlite，`PG_POOL_MAX=1`）同样 22 项通过；含手动修复闭环与 SSE 事件回放） |
 | 浏览器 E2E `pnpm e2e` | ✅ 22 项：计划编辑批准 → 构建 → 客户端探测 → ready → 体验链路（LaunchSequence / PlanCard / StageRail / BuildSketch / ProbeHud / 预览揭晓）→ 沙箱/交互 → 刷新持久化 → 注入 bug → 探测 → 自愈 → 自愈叙事（HealCard）→ 回滚 → 发布 pinned / 发布 toast → 源码 → `/admin` → 移动端（协作 / 预览切换 + 版本抽屉）→ reduced-motion；P1 覆盖消息再编辑 / Heal 修复明细 / 版本对比 / 版本胶片 hover 预览 / 取消链路（AbortSignal + toast）/ 分享卡与复制反馈 |
 | 真实模型 `pnpm check:live --edit` | ✅ `qwen3.8-flash`：规划 3.2s（分诊 + 计划）；构建 45.0s / 6,417 tokens / 436 行 HTML；迭代 44.0s |
 | 评测 `pnpm eval`（live，10 prompts） | ✅ 可运行率 **10/10**；自愈触发 1 次且成功；TTFT P50 611ms；构建 P50 55.2s；吞吐 94,301 tokens（[基线报告](docs/eval/report-2026-12-21-live-baseline.md)）。调优（自检清单 + Healer 全局修复规则）后复测 dashboard/todo/ledger 3/3 一次通过，dashboard 不再触发自愈（[对比](docs/eval/report-2026-12-21-live-baseline.md#调优对比nuc-1242026-12-21)） |
@@ -167,8 +182,11 @@ src/lib/llm/         models（模型注册表 + 角色路由）、openai、mock�
 src/lib/debug/       调试工具台：上下文装配（与 orchestrator 同源）、试跑解析、请求校验、trace 链路聚合与上下文重建、ADMIN_TOKEN 门禁
 src/lib/perf/        Web 性能调试：纯函数统计（metrics/report）、事件总线（bus）、浏览器采集器（monitor）、预览 iframe 探针（preview-probe）
 src/lib/view/        Agent 体验层纯函数视图模型：workspace reducer / StageRail 步骤与 LaunchSequence 推导 / BuildSketch 里程碑 / PlanCard 草稿与功能行 / 行级 diff / 版本对比基线 / 建议条 / 错误文案 / Agent 元数据（+ 单测）
-src/lib/store/       Store 接口 + sqlite / pg 双驱动 + 契约测试
-src/app/api/         projects / plan / probe / messages / heal / rollback / publish / admin/runs / debug/* / health
+src/lib/store/       Store 接口 + sqlite / pg 双驱动 + 契约测试（含 jobs / run_events / rate_limits；迁移 002_infra）
+src/lib/jobs/        持久化任务队列 + worker（租约/心跳/取消）+ 事件流（SSE id/after 续传）+ 进程内唤醒
+src/lib/apm.ts       可选外部 APM（OTLP/HTTP JSON，no-op 默认）
+src/lib/cache.ts     进程内 TTL/LRU 缓存（仅不可变版本 HTML；getOrSet 合并并发）
+src/app/api/         projects / plan / probe / messages / heal / rollback / publish / events / cancel / admin/runs / debug/* / health
 src/app/admin        /admin 线上运维台（runs 汇总 + 明细）
 src/app/debug        /debug 调试工具台（模板调试 + Trace 调试 / 试跑 / 校验）
 src/components/      HomeClient、WorkspaceClient（计划审批卡 + 客户端探测）、AdminClient、DebugClient、PublishedView
@@ -176,13 +194,13 @@ src/components/perf/ PerfConsole（浮窗 shell）+ PerformanceTab / EventsTab /
 src/components/studio/ 工作台体验组件：StageRail / PlanCard / BuildSketch / ProbeHud / HealCard / PreviewFrame / Composer / VersionFilmstrip / AgentMessage / LaunchSequence / ToastViewport / hooks
 src/components/agent/  AgentAvatar / AgentBadge / AgentCore（角色人格与思考态标识）
 src/components/motion/ Starfield（2D Canvas 星尘）/ sparkBurst（发布粒子）/ useReducedMotion / useLowEndDevice
-scripts/             migrate.ts、smoke.mjs、e2e.mjs、eval.mjs、live-check.mjs、seed.mjs、fake-openai-server.mjs、pg-test-server.mjs
+scripts/             migrate.ts、worker.ts（独立 worker）、smoke.mjs、e2e.mjs、eval.mjs、live-check.mjs、seed.mjs、fake-openai-server.mjs、pg-test-server.mjs
 ```
 
 ## 已知限制（v1.x / v1.2+ 演进）
 
-- 同步 SSE + 审批门两段请求；断线不续传、无任务队列 / worker 池（v1.2 `jobs`）。
-- IP 限流为进程内内存（单实例）；多实例需迁 Redis / DB（v1.4）。
-- 无 Credits 账本（v1.0 只做每日生成配额 + runs.cost_est）；无缓存 / 读副本；无外部 APM。
+- 任务队列 / worker / SSE 断线续传、DB 限流、OTLP APM、不可变版本缓存、可选只读副本已提前落地（[ADR-003](docs/adr/ADR-003-infrastructure-hardening.md)）；仍待补：Redis 限流（替换边界 `Store.hitRateLimit`）、worker 池/步骤账本与 exactly-once 语义、分布式缓存、多版本迁移与回滚。
+- 单请求仍受 Serverless 300s 约束（审批门拆两段请求；长任务可改用独立 worker 常驻进程 / Docker Compose）。
+- 无 Credits 账本（v1.0 只做每日生成配额 + runs.cost_est）；读副本仅用于报表 / Gallery 弱一致读（可选配置）。
 - 匿名 cookie 鉴权（按题设无需注册）；OIDC / 多租户 / 审计在 v1.x+。
 - Race Mode、Visual Editor、Cloud Lite、Discover / Remix 等平台能力见立项文档 §9 后续路线。

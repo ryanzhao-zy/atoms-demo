@@ -21,9 +21,10 @@ pnpm typecheck
 pnpm lint          # ESLint（Next core-web-vitals + TypeScript + React Hooks）
 pnpm format:check  # Prettier 格式校验（pnpm format 自动修复）
 pnpm golden        # 黄金集 36 项（契约 fixtures 25 + 编排场景 7 + 幂等 4；确定性、无需服务；用例表见 docs/golden-test-cases.md）
-pnpm test          # 单测 113 项（含黄金集 36 项；契约 / 校验 / SQLite+Postgres 仓储 / orchestrator / 调试工具台含 trace / Web 性能调试 / Agent 体验视图层）
-pnpm smoke         # HTTP 冒烟 21 项（v1.0 主链路：审批门 / 幂等 / probe / 自愈 / 手动修复 / 发布 / 权限）
+pnpm test          # 单测 123 项（含黄金集 36 项 + 基础设施单测 10 项；契约 / 校验 / SQLite+Postgres 仓储 / orchestrator / 调试工具台含 trace / Web 性能调试 / Agent 体验视图层 / 队列 worker）
+pnpm smoke         # HTTP 冒烟 22 项（v1.0 主链路：审批门 / 幂等 / probe / 自愈 / 手动修复 / 发布 / 权限 / SSE 事件回放）
 pnpm e2e           # 浏览器 E2E 22 项（需 mock 模式服务在跑；含体验链路 / P1：再编辑 / diff / hover 预览 / 取消链路 / 分享卡 / 移动端双视图 / reduced-motion）
+pnpm worker        # 独立 worker 进程（与 Web 共用 Store；队列/租约/心跳/取消逻辑同内联 worker）
 pnpm check:live    # 真实模型自检（--edit 加测迭代）
 pnpm seed          # Gallery 种子项目（--force 追加）
 pnpm pg:test-server  # PGlite socket 服务（5433），验证 Postgres 驱动链路
@@ -34,7 +35,10 @@ pnpm db:migrate      # 显式迁移（读 .env.local/.env；有 DATABASE_URL/POS
 ## 目录职责
 - `src/app/api/**`：Route Handler，只做参数校验 / 幂等与授权 / 限流与配额 / 取依赖 / 调 orchestrator / 返回 SSE，不写业务逻辑
 - `src/lib/agents/orchestrator.ts`：唯一编排层（runPlanning / runBuild / runReplan / runEdit / runProbeResult / runManualHeal / finalizeFailure）；`src/lib/agents/registry.ts` 角色规格与工具白名单（`canUseTool`）；`src/lib/agents/runs.ts` 模型调用与 runs 落库（`callLLM` / `recordToolRun`）；`src/lib/contracts/` 契约解析与策略 + 黄金集 fixtures（`golden-fixtures.ts` / `golden.test.ts`）；`src/lib/verify.ts` 静态校验；`src/lib/reaper.ts` 超时回收；`src/lib/idempotency.ts` 幂等准入
-- `src/lib/store/*`：唯一写 SQL 的地方（projects / plans / messages / versions / runs / quotas / idempotency_keys）。新增查询必须同时在 `sqlite.ts` 与 `pg.ts` 实现，并在 `store.test.ts` 的共享契约里覆盖；schema 变更走 `scripts/migrate.ts`（生产禁止自动建表）。运行时以 `autoSchema: false` 打开并校验 `schema_migrations` 版本，未迁移会直接报错
+- `src/lib/store/*`：唯一写 SQL 的地方（projects / plans / messages / versions / runs / quotas / idempotency_keys + 基础设施表 jobs / run_events / rate_limits；迁移版本 `002_infra`）。新增查询必须同时在 `sqlite.ts` 与 `pg.ts` 实现，并在 `store.test.ts` 的共享契约里覆盖；schema 变更走 `scripts/migrate.ts`（生产禁止自动建表）。运行时以 `autoSchema: false` 打开并校验 `schema_migrations` 版本，未迁移会直接报错。`getReadStore()` 只在配置 `DATABASE_READ_URL` 时返回只读副本（仅用于 `/api/admin/runs` 报表与 Gallery 种子列表，异常回退主库）；权威读写一律走 `getStore()`
+- `src/lib/jobs/*`：持久化任务队列与 worker（ADR-003）——`worker.ts`（`claimJob` + 租约/心跳/取消 + 调 orchestrator；内联 worker `ensureWorkerStarted` / 独立进程 `scripts/worker.ts`）、`stream.ts`（`run_events` 持久化事件 → SSE 帧 `id:`/`data:`、心跳、job 终态收流）、`event-bus.ts`（进程内唤醒，跨实例轮询 DB 兜底）、`index.ts`（`enqueueAndStream` / `appendRunEvent` / `requestCancelRun`）。路由完成校验/幂等/准入/CAS 后一律入队任务并订阅事件流；SSE 断流只停止订阅，取消走 `POST /api/projects/:id/cancel`。改 SSE 协议需同步 ADR-002 / ADR-003 / 客户端
+- `src/lib/apm.ts`：可选外部 APM（OTLP/HTTP JSON，`APM_OTLP_ENDPOINT` 未配置即 no-op）——`job.execute` / `llm.chat` / `tool.*` spans，`traceId = runId`，只放摘要不放 prompt 全文与密钥
+- `src/lib/cache.ts`：进程内 TTL + LRU 缓存（`TtlCache`，`getOrSet` 合并并发 miss）——当前只缓存不可变版本 HTML（`/api/versions/:id/raw` + ETag/304）；权威状态不缓存
 - `src/lib/llm/*`：Provider 抽象（`streamChat` 异步生成器）。Mock 必须输出与真实模型**同构的原始文本**，让解析/校验逻辑在无 Key 时也被完整覆盖
 - `src/lib/debug/*`：调试工具台（`/debug`）的上下文装配 / 试跑解析 / 请求校验 / trace 链路构建（`trace.ts`：按 `traceId = runId` 聚合 runs span、关联产物、按记录引用重建上下文，纯函数有单测）。HTTP / SSE 错误信封的 `traceId` 在 run 启动后等于 `runId`（仅未启动 run 的前置门禁错误保留请求 UUID），消费端可跳 `/debug?trace=<runId>`。上下文装配必须与 `src/lib/agents/orchestrator.ts` 各阶段一致——system prompt 与 user message 构造函数的单一事实源仍在 `src/lib/llm/prompts.ts`，改编排上下文时同步改这里并跑 `debug.test.ts`
 - `src/lib/perf/*`：Web 性能调试（参考 ai3d-lab-demo）——`metrics.ts` / `report.ts` 纯函数统计与事故包（有单测 `perf.test.ts`）；`bus.ts` 事件总线（默认关闭、环 600 条、可导出/导入）；`monitor.ts` 浏览器采集器（rAF 帧率 / 心跳 / PerformanceObserver / fetch & console 包装 / 预览消息，卸载须完整还原）；`preview-probe.ts` 注入预览 iframe 的 ES5 探针（raw 路由仅 `perf=1` 时注入，干净源码与隐藏探测 iframe 不注入）。`src/components/perf/` 挂载于根布局；生产默认关闭，`NEXT_PUBLIC_NUCLEUS_PERF=1` 开启，`available.ts` 是唯一门控
@@ -48,6 +52,7 @@ pnpm db:migrate      # 显式迁移（读 .env.local/.env；有 DATABASE_URL/POS
 3. **自愈熔断**：每个版本最多自动修复 1 次（`hasHealChild` 权威校验在服务端）；heal 版本不再触发自愈；忽略 `ResizeObserver loop` 类噪音。
 4. **状态一致性（v1.0 状态机）**：`projects.status` 为 7 状态机 `planning → awaiting_approval → building → verifying → healing → ready | error`（`racing` 预留 v1.1，见 `src/lib/types.ts`）；任何非终态出口（成功 / 失败 / 校验失败 / 取消 / 超时 / 自愈熔断跳过）都必须收敛到 `ready` 或 `error`。所有迁移只经 CAS（`casUpdateProject`：同时匹配 `status` 与 `active_run_id`，rowcount=1 才生效；非法迁移 409）；非终态超时与审批过期由 `src/lib/reaper.ts` 回收（`error(INTERRUPTED)` / 计划过期）。约定见 `docs/nucleus-v1.0-立项文档.md` §5。
 5. **存储双驱动平权**：Postgres 与 SQLite 行为必须一致（时间戳统一为 `number` ms；版本号原子自增；`UNIQUE(project_id, number)`）。改 schema 时两边 + `scripts/migrate.ts`（`MIGRATION_VERSION`）+ 契约测试一起改。
-6. **SSE 事件协议（封套 `{ v: 1, ts, type, … }`，由 `sseEvent()` 补齐）**：`SSEEvent` 定义在 `src/lib/types.ts`，发起方在 `src/lib/agents/orchestrator.ts`，消费方在 `src/lib/view/workspace.ts`（reducer）/ `WorkspaceClient.tsx` / `HomeClient.tsx`——改动需同步。`done` 永远最后一帧、`error` 可出现在 `done` 之前；消费端必须忽略未知事件 / 字段 / 枚举值（只加不改，见 ADR-002）；`probe_request → POST /api/projects/:id/probe` 握手属于协议的一部分。
+6. **SSE 事件协议（封套 `{ v: 1, ts, type, … }`，由 `sseEvent()` 补齐）**：`SSEEvent` 定义在 `src/lib/types.ts`，发起方在 `src/lib/agents/orchestrator.ts`（经 worker 落 `run_events` 后由事件流下发），消费方在 `src/lib/view/workspace.ts`（reducer）/ `WorkspaceClient.tsx` / `HomeClient.tsx`——改动需同步。`done` 永远最后一帧、`error` 可出现在 `done` 之前；消费端必须忽略未知事件 / 字段 / 枚举值（只加不改，见 ADR-002）；`probe_request → POST /api/projects/:id/probe` 握手属于协议的一部分。事件帧使用 SSE 标准 `id: <eventId>` + `data: <json>`，`GET /api/projects/:id/events` 支持 `Last-Event-ID` / `after` 断线续传（ADR-003）；断流≠取消，取消只经 `/cancel`。
 7. **验证门槛**：提交前 `pnpm typecheck && pnpm lint && pnpm format:check && pnpm test && pnpm build` 必须通过；改动涉及 UI/沙箱/自愈时再跑 `pnpm smoke` 与 `pnpm e2e`；改存储层或 schema 时先 `pnpm db:migrate`（SQLite 与 `DATABASE_URL` 各一遍），再用 `pnpm pg:test-server` + `DATABASE_URL` 跑一遍 `pnpm smoke`。换行符统一 LF（`.gitattributes` + `.editorconfig`）。
 8. **相对导入**：`src/lib` 内部互相引用带 `.ts` 扩展名（Node 直接运行测试需要）；组件/路由使用 `@/lib/...` 别名。
+9. **基础设施边界（ADR-003）**：长动作（planning / build / replan / edit / probe / heal）只经 `jobs` 队列 + worker 执行（Web 内联或 `pnpm worker` 独立进程；`claimJob` 原子领取 + 租约/心跳 + 取消标记）；`run_events` 是 SSE 的持久化事实源，事件保留 7 天由 reaper 惰性清理；限流计数落 `rate_limits`（固定窗口，多实例一致；Redis 替换边界为 `Store.hitRateLimit`）；缓存只允许不可变/可重建读视图，权威状态绝不缓存；只读副本仅用于报表 / Gallery 弱一致读。

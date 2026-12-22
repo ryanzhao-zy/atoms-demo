@@ -1,9 +1,9 @@
 import { NextRequest } from 'next/server';
-import { getStore } from '@/lib/store';
+import { getReadStore, getStore } from '@/lib/store';
 import { getClientIp, getOwner, resolveOwner } from '@/lib/owner';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { makeSlug } from '@/lib/slug';
-import { sseResponse, sseStream } from '@/lib/sse';
+import { sseResponse } from '@/lib/sse';
 import { dailyQuotaLimit } from '@/lib/contracts/policy';
 import {
   hashRequest,
@@ -13,7 +13,7 @@ import {
   reserveIdempotent,
 } from '@/lib/idempotency';
 import { errorResponseFrom, jsonError } from '@/lib/errors';
-import { getDeps, runPlanning, send } from '@/lib/agents/orchestrator';
+import { enqueueAndStream } from '@/lib/jobs';
 import { reapStale } from '@/lib/reaper';
 import type { ProjectDTO } from '@/lib/types';
 
@@ -33,7 +33,10 @@ export async function GET(request: NextRequest) {
     const resolved = resolveOwner(request);
     if (resolved.setCookie) headers['Set-Cookie'] = resolved.setCookie;
   }
-  const seeds = await store.listSeedProjects();
+  // Gallery 种子列表允许复制延迟（走只读副本，未配置即主库；副本异常回退主库）
+  const seeds = await getReadStore()
+    .listSeedProjects()
+    .catch(() => store.listSeedProjects());
   return Response.json({ mine, seeds }, { headers });
 }
 
@@ -79,8 +82,13 @@ export async function POST(request: NextRequest) {
       }
 
       // 2) 准入（限流 / 配额）：失败不占用幂等键
-      const rl = checkRateLimit(getClientIp(request));
-      if (!rl.ok) return jsonError('RATE_LIMITED', rl.message, { traceId, headers: { 'Retry-After': '60' } });
+      const rl = await checkRateLimit(store, getClientIp(request));
+      if (!rl.ok) {
+        return jsonError('RATE_LIMITED', rl.message, {
+          traceId,
+          headers: { 'Retry-After': String(rl.retryAfterSec) },
+        });
+      }
 
       const quota = await store.consumeQuota(owner, dailyQuotaLimit());
       if (!quota.ok) {
@@ -126,13 +134,17 @@ export async function POST(request: NextRequest) {
     // 运行启动后：traceId = runId（一次用户动作 = 一条可追踪链路）
     traceId = runId;
 
-    const deps = getDeps();
-    const stream = sseStream(async (emit, signal) => {
-      send(emit, { type: 'project', project: { id: project.id, slug: project.slug, title: project.title } });
-      await runPlanning(deps, { project, prompt, mode, runId }, emit, signal);
-    }, request.signal);
+    const { stream } = await enqueueAndStream({
+      store,
+      projectId: project.id,
+      runId,
+      kind: 'planning',
+      payload: { prompt, mode },
+      preEvents: [{ type: 'project', project: { id: project.id, slug: project.slug, title: project.title } }],
+      signal: request.signal,
+    });
 
-    const headers: Record<string, string> = {};
+    const headers: Record<string, string> = { 'X-Project-Id': project.id };
     if (setCookie) headers['Set-Cookie'] = setCookie;
     return sseResponse(stream, headers);
   } catch (err) {

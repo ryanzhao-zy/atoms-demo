@@ -161,6 +161,28 @@ async function main() {
   );
   ok('GET /api/projects/:id：awaiting_approval / plans(draft) / runs(triage,plan)');
 
+  // 5b. SSE 断线续传：GET /events?after=0 回放本轮持久化事件（带 id: 帧）
+  const resumeRes = await fetch(`${BASE}/api/projects/${pid}/events?after=0`, {
+    headers: { cookie, 'Last-Event-ID': '0' },
+  });
+  const resumeEvents = await readSSE(resumeRes);
+  assert.ok(
+    resumeEvents.some((e) => e.type === 'project'),
+    '回放应包含 project 事件',
+  );
+  assert.ok(
+    resumeEvents.some((e) => e.type === 'triage'),
+    '回放应包含 triage 事件',
+  );
+  assert.ok(
+    resumeEvents.some((e) => e.type === 'plan_draft'),
+    '回放应包含 plan_draft 事件',
+  );
+  const resumeDone = resumeEvents[resumeEvents.length - 1];
+  assert.equal(resumeDone?.type, 'done');
+  assert.equal(resumeDone?.status, 'awaiting_approval');
+  ok('SSE 断线续传：GET /api/projects/:id/events?after=0 回放本轮持久化事件');
+
   // 6. 审批门：非法 action / 跨 owner / 编辑并批准
   const badAction = await fetch(`${BASE}/api/projects/${pid}/plan`, {
     method: 'POST',

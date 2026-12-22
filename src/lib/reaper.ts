@@ -21,5 +21,12 @@ export async function reapStale(store: Store, now = Date.now()): Promise<ReapRes
   for (const p of expired) {
     await store.refundQuota(p.owner, now).catch(() => {});
   }
+  // 基础设施惰性清理：过期限流桶 + 超期 SSE 事件（默认保留 7 天，可用 SSE_EVENT_RETENTION_MS 调整）
+  const eventRetention = (() => {
+    const n = Number(process.env.SSE_EVENT_RETENTION_MS);
+    return Number.isFinite(n) && n > 0 ? n : 7 * 24 * 3600 * 1000;
+  })();
+  await store.pruneRateLimits(now - 2 * 24 * 3600 * 1000).catch(() => {});
+  await store.pruneRunEvents(now - eventRetention).catch(() => {});
   return { interrupted: interrupted.length, expired: expired.length };
 }

@@ -6,7 +6,7 @@
 | 日期 | 2026-12-21 |
 | 负责人 | 赵阳（产品 · 全栈 · 架构 · 交付）· AI 结对：Claude Code |
 | 代码仓库 | `github.com/ryanzhao-zy/atoms-demo` |
-| 依据 | [atoms-product-research.md](atoms-product-research.md)（Atoms 产品调研）· [agent-architecture.md](agent-architecture.md)（Agent 架构方案）· [ADR-001](adr/ADR-001-agent-design-pattern.md)（设计模式）· [ADR-002](adr/ADR-002-agent-progressive-delivery-contracts.md)（契约与渐进交付） |
+| 依据 | [atoms-product-research.md](atoms-product-research.md)（Atoms 产品调研）· [agent-architecture.md](agent-architecture.md)（Agent 架构方案）· [ADR-001](adr/ADR-001-agent-design-pattern.md)（设计模式）· [ADR-002](adr/ADR-002-agent-progressive-delivery-contracts.md)（契约与渐进交付）· [ADR-003](adr/ADR-003-infrastructure-hardening.md)（基础设施硬化） |
 
 ---
 
@@ -413,13 +413,17 @@ erDiagram
   projects }o--o| versions : current_version_id
   projects }o--o| versions : published_version_id
   versions ||--o{ versions : "parent_id (edit / heal)"
+  projects ||--o{ jobs : project_id
+  projects ||--o{ run_events : project_id
 ```
 
-#### 8 张表总览
+> 基础设施表 `jobs` / `run_events` / `rate_limits` 由 [ADR-003](adr/ADR-003-infrastructure-hardening.md) 引入（迁移 `002_infra`），属于 v1.2/v1.4 能力的提前落地；原 8 表为业务主数据，新增表不改变冻结契约。
+
+#### 11 张表总览
 
 | 表 | 作用 | 主键 | 关键约束 / 索引 |
 |---|---|---|---|
-| `schema_migrations` | 迁移版本登记 | `version` | — |
+| `schema_migrations` | 迁移版本登记 | `version` | 当前 `002_infra` |
 | `projects` | 项目主表：状态机、发布指针、fencing token | `id` | `slug` UNIQUE；状态迁移按 `status + active_run_id` 做 CAS |
 | `plans` | 计划版本化（审批门） | `id` | `UNIQUE(project_id, version)` |
 | `messages` | 对话 / 事件流水 | `id` | `INDEX(project_id, created_at)` |
@@ -427,6 +431,9 @@ erDiagram
 | `runs` | LLM / 工具调用 trace（append-only） | `id` | `INDEX(project_id, created_at)`、`INDEX(run_id)` |
 | `quotas` | 每 owner 每日生成配额 | `(owner, day)` | 复合主键；`day` 为 UTC `YYYY-MM-DD` |
 | `idempotency_keys` | 幂等键 + 响应重放 | `(owner, key)` | 复合主键（`UNIQUE(owner, key)` 即幂等锁） |
+| `jobs` | 持久化任务队列（planning / build / replan / edit / probe / heal） | `id` | `INDEX(status, available_at, created_at)`、`INDEX(project_id, created_at)`、`INDEX(run_id)` |
+| `run_events` | SSE 事件持久化（断线续传 / 回放） | `id`（全局递增） | `INDEX(project_id, id)`、`INDEX(run_id, id)`、`INDEX(created_at)` |
+| `rate_limits` | 固定窗口限流桶（每 IP 每小时 + 全站日上限） | `bucket` | `INDEX(reset_at)` |
 
 #### 表字段设计
 
@@ -438,6 +445,9 @@ erDiagram
 - **`runs`**：`id`（步骤主键）、`project_id`、`run_id`（一次用户动作的令牌，一个 run 对 N 行 steps）、`kind`（`triage / plan / build / edit / heal / validate / probe / retry`）、`agent`、`tool`、`status`（`succeeded / failed / cancelled`）、`model`、`prompt_version`、`prompt_tokens`、`completion_tokens`、`cost_est`、`duration_ms`、`ttft_ms`、`error_code`、`meta_json`（只存摘要，不存完整 prompt 与密钥）、`created_at`；`/admin` 与 `scripts/eval.mjs` 读同一份 runs。
 - **`quotas`**：`owner` + `day`（复合 PK）、`used`、`limit_value`、`updated_at`；准入用 `INSERT ... ON CONFLICT DO UPDATE` + `UPDATE ... SET used = used + 1 WHERE used < limit` 原子判断扣减，失败 / 取消 / 中断 `refundQuota` 减 1（不低于 0）；v1.0 无 runId 维度账本（简化，账本对账留 v1.2）。
 - **`idempotency_keys`**：`owner` + `key`（复合 PK）、`endpoint`、`request_hash`（请求体 SHA-256）、`resource_id`、`response_status`、`response_body`、`created_at`；生命周期 = 只读检查 → 准入 → `INSERT` 原子占位 → 执行；资源创建失败 `DELETE` 回滚；`response_body` 为资源指针 JSON（`{ projectId, slug, replayed: true }`，SSE 流不可重放）；覆盖 `POST /projects`、`POST /project/:id/plan`。
+- **`jobs`（基础设施，ADR-003）**：`id`、`project_id`、`run_id`、`kind`（`planning / build / replan / edit / probe / heal`）、`payload_json`、`status`（`queued / running / succeeded / failed / cancelled`）、`attempts`、`max_attempts`（默认 2）、`available_at`、`lease_expires_at`、`worker_id`、`cancel_requested`（0/1）、`last_error`、`created_at`、`updated_at`；`claimJob` 原子领取（SQLite `UPDATE ... RETURNING` / PG `FOR UPDATE SKIP LOCKED`）+ 租约心跳 + 过期重领/超限置 `failed`；路由入队、worker 调 orchestrator，状态迁移仍由 `projects.active_run_id` CAS fencing 保证唯一写者。
+- **`run_events`（基础设施，ADR-003）**：`id`（SQLite AUTOINCREMENT / PG SERIAL，全局递增，作为 SSE `id:` 与 `Last-Event-ID` 游标）、`project_id`、`run_id`、`type`、`payload`（完整 SSE 事件 JSON）、`created_at`；reaper 惰性清理超过 `SSE_EVENT_RETENTION_MS`（默认 7 天）的事件；`GET /api/projects/:id/events` 按 `afterId` / `runId` 回放并跟随。
+- **`rate_limits`（基础设施，ADR-003）**：`bucket`（PK，如 `rate:ip:<ip>:<hourWindow>` / `rate:global:<day>`）、`count`、`reset_at`、`updated_at`；`hitRateLimit` 原子 upsert 累加，替代进程内计数（多实例一致）；过期限流桶由 reaper 清理；Redis 替换边界为 `Store.hitRateLimit`。
 
 **runId 约定**：`runId` 是每次用户动作（创建 / 批准 / 迭代 / 重试 / 手动修复）由 orchestrator 分配的唯一令牌，同时写入 `projects.active_run_id` 作为 fencing token；`runs` 表每行是一个步骤（一次 LLM 调用、一次校验、一次探测等），`runs.run_id` 指向所属 run——一个 run 对应 N 行 runs，`runs.id` 只是步骤主键。**已建索引**：`plans(project_id, version)`（唯一）、`messages(project_id, created_at)`、`versions(project_id, number)`（唯一 + 普通）、`runs(project_id, created_at)`、`runs(run_id)`；**后续可加**：`runs(kind, created_at)`、`projects(owner, updated_at)`、`projects(is_seed, updated_at)`。
 
@@ -451,7 +461,8 @@ erDiagram
 | 成本估算 | `REAL` | `DOUBLE PRECISION` | `runs.cost_est` |
 
 - **双驱动平权**：新增查询必须同时在 `sqlite.ts` 与 `pg.ts` 实现，并在 [store/store.test.ts](../src/lib/store/store.test.ts) 的共享契约里覆盖（CRUD、CAS、版本号 / 计划号唯一递增、messages / runs、配额 hold / refund、幂等占位 / 删除回滚、reaper 回收、级联删除）；smoke 与 E2E 在两端验证（本地 `pnpm pg:test-server` + `DATABASE_URL` 可跑 PG 链路；PGlite socket 并发下 `PG_POOL_MAX=1` 更稳）。
-- **迁移纪律**：变更经 `scripts/migrate.ts`（`pnpm db:migrate`）显式执行——幂等建表 / 补列（expand，只增不删）+ 登记 `schema_migrations`；**生产不自动建表 / 改 schema**，运行时 `autoSchema: false` 启动校验版本（SQLite 启动即校验，Postgres 首次使用时校验），未迁移直接报错。
+- **迁移纪律**：变更经 `scripts/migrate.ts`（`pnpm db:migrate`）显式执行——幂等建表 / 补列（expand，只增不删）+ 登记 `schema_migrations`（当前 `MIGRATION_VERSION = '002_infra'`）；**生产不自动建表 / 改 schema**，运行时 `autoSchema: false` 启动校验版本（SQLite 启动即校验，Postgres 首次使用时校验），未迁移直接报错。
+- **基础设施硬化（2026-12-22 提前落地，详见 [ADR-003](adr/ADR-003-infrastructure-hardening.md)）**：持久化任务队列 `jobs` + worker（内联 / `pnpm worker`，租约 + 心跳 + 取消）、SSE 事件持久化与 `Last-Event-ID` 断线续传（`run_events`）、DB 限流（`rate_limits`）、OTLP/HTTP APM（`APM_OTLP_ENDPOINT`，`traceId = runId`）、不可变版本 HTML 缓存 + ETag、可选只读副本（`DATABASE_READ_URL`，仅报表 / Gallery 弱一致读）。权威状态 / 授权 / 幂等 / 队列 / 事件一律走主库；Redis 限流与 worker 池仍留后续（替换边界已收敛）。
 
 ### 云端部署与运维（〔本期目标〕）
 
@@ -550,15 +561,15 @@ erDiagram
 |---|---|---|---|---|---|---|
 | 1 | 生成物形态 | A 单文件 HTML；B 多文件 React/Vite + WebContainer/E2B；C 全栈应用 + 后端 / DB | **A** | 做不了复杂工程与真实后端；数据仅存 `localStorage`；迭代是整页重写，token 随 HTML 体积增长 | 产物即契约：9 项静态校验 + 2.5s 运行时探测 + 整文件快照/回滚；eval 可运行率 10/10 | 真实数据库 / 登录 / 支付 / 多人协作成为主需求，或整页重写成本成瓶颈 → v2.0 多文件 + 真实沙箱 + 后端生成 |
 | 2 | 可靠性策略 | A Race Mode（生成前 best-of-N）；B 生成后确定性校验 + 运行时探测 + 有界自愈；C 不兜底 | **B** | 无多候选对比择优；首轮命中率依赖单模型；最坏路径仍受 300s 约束 | 注入坏产物 / 运行时错误按预期拦截或自愈；基线 eval 自愈触发 1/10、成功 1/1 | 单次通过率不达标，或并发 / 取消 / 队列地基就绪 → v1.1 Race-lite（N=2，确定性评分先行） |
-| 3 | 编排执行模型 | A 同步 SSE + 审批门拆两段请求；B 任务队列 + worker + SSE 订阅续传 | **A** | 无排队、无断线续传；客户端断线依赖 reaper 10 分钟回收；单请求必须在 300s 内 | 审批门拆两段后 E2E 全覆盖；基线端到端 P50 61.7s / P95 149.2s，构建 P95 84.7s | 出现 >300s 长任务、并发任务或断线恢复成为刚需 → v1.2 `jobs` 表 + worker + SSE 订阅 |
+| 3 | 编排执行模型 | A 同步 SSE + 审批门拆两段请求；B 任务队列 + worker + SSE 订阅续传 | **A → B（2026-12-22 已升级，ADR-003）**：保留两段请求与 SSE 事件协议，执行侧切持久化 `jobs` + worker + `run_events` 事件流（`Last-Event-ID` 续传、显式 `/cancel`）；单请求仍建议落在 300s 内 | 已承担队列 / 事件表与 worker 运维；at-least-once 重领（常驻容器或独立 worker 更稳），步骤账本 / exactly-once 留后续 | 审批门两段 E2E 覆盖；基线端到端 P50 61.7s / P95 149.2s，构建 P95 84.7s；smoke 新增事件回放校验、E2E 取消链路走 `/cancel` | 长任务大量出现 / 多租户扩缩容 → worker 池 + 步骤账本 + 断点续跑（v1.2） |
 | 4 | 编排落地 | A 自研轻量 Orchestrator；B LangGraph.js / Mastra；C Temporal / Inngest | **A** | 无图编排 / checkpoint / interrupt，编排逻辑自行维护 | 零框架依赖，状态机 + CAS + SSE 与 Store 直连；契约单测覆盖 | 出现多步动态工具循环 / 跨请求断点续跑 / 超 300s 长任务 → v1.2 评估 LangGraph.js 或持久化工作流 |
 | 5 | 运行时探测 | A 客户端隐藏 iframe + bridge；B 服务端 Playwright；C 不探测 | **A** | 依赖工作台在线；2.5s 窗口只认 `runtime-error`，可能漏慢错误；线上需配置第二 origin（Render 当前待配） | 隐藏 iframe 实测捕获注入 bug；eval 用 Playwright 做真实浏览器探测对照 | 需要无头 / 离线保证或移动端真机覆盖 → 服务端 Playwright 作为补充 |
 | 6 | 人机协作 | A 默认停在计划审批（`review`）+ `fast`；B 全自动生成 | **A**（默认 `review`，保留 `fast`） | 多一次用户操作和一次状态迁移；两条路径都要维护与测试 | 计划编辑 / 重规划 / 批准 E2E；审批过期 `CONFIRM_EXPIRED`、`approve/edit/replan` 契约测试 | 高频轻量场景可切 `fast`；待办级审批 / Ask Human 随 v1.x |
 | 7 | 预览隔离 | A 第二 origin + iframe `sandbox`；B 同源 `srcdoc` + storage shim | **A** | 部署多一个域名与构建期变量；本地依赖 `localhost ↔ 127.0.0.1` 互换 | 生成物可用原生 `localStorage` 且拿不到宿主 DOM / Cookie（E2E）；隐藏探测 iframe 同策略 | 线上第二域名为硬要求（已列 NUC-128 待办）；自托管用另一域名 / 端口 |
 | 8 | 模型接入 | A 单模型 + 可选阶段路由（fast / coder）；B 21+ 模型市场；C 固定单模型不可配 | **A** | 默认单模型无快慢分流；无图像 / 多模态模型；路由是配置，不做模型自选 | `models.ts` 注册表 + env 覆盖 + Mock 回退；`runs` 记录实际 model / prompt_version | 成本或时延出现拐点、需要多模型对比 → 扩注册表 / 借鉴 Atoms Router 分层 |
-| 9 | 可观测 | A `runs` 表 + 自建 `/admin` + eval 同源；B 只打日志；C 外部 APM / 告警 | **A** | 自维护表结构与运维台；无外部 APM / 实时告警；runs 有少量写入放大 | `/admin` 与 `eval` 读同一份 runs；调优 before/after 可复现（dashboard 时长 −40% / tokens −48%） | 多实例或线上流量起来 → v1.4 外部 APM 与告警 |
+| 9 | 可观测 | A `runs` 表 + 自建 `/admin` + eval 同源；B 只打日志；C 外部 APM / 告警 | **A + C（可选 OTLP APM 已落地，ADR-003）** | 自维护表结构与运维台；APM 仅 OTLP/HTTP JSON 导出（`APM_OTLP_ENDPOINT` 未配置即 no-op）、无批量聚合 / 重试 / 告警；runs 有少量写入放大 | `/admin` 与 `eval` 读同一份 runs；调优 before/after 可复现（dashboard 时长 −40% / tokens −48%）；`job.execute` / `llm.chat` / `tool.*` spans traceId=runId | 需要告警 / 批量采集 → 接 OpenTelemetry Collector 或告警系统（v1.4） |
 | 10 | 存储与迁移 | A 全 PostgreSQL；B 全 SQLite；C 双驱动（本地默认 SQLite / 线上 Postgres）+ 显式迁移 | **C** | 每条查询与迁移双实现 + 契约对齐；不能依赖单库独有特性（JSONB / GIN / SQLite 扩展等） | 本地零配置零依赖（`node:sqlite`，可离线）；线上 `DATABASE_URL` 切 Postgres（pg Pool，Neon）；同一 `Store` 接口 + 同一份契约测试跑 SQLite 与 PGlite 保证行为一致；`schema_migrations` 启动校验、生产不自动建表；smoke 两端均通过 | 本地需要 PG 特性 / 压测 → docker-compose 或 `pg:test-server` 直接走 PG；多实例 / Serverless 线上只用 Postgres（已落地 Render + Neon）；读写分离 / 分库分表 / 多版本迁移回滚 → v1.4 |
-| 11 | 服务端可靠性深度 | A 基础版（错误信封 / 幂等 / CAS / reaper / 授权 / 探针）；B 完整版（队列、租约心跳、Redis 限流、账本对账、灰度、APM） | **A** | IP 限流为进程内计数（多实例尽力而为）；无分布式限流 / 租约心跳 / 灰度 / 外部 APM | 错误信封 100%、幂等重放与冲突、CAS 单测、reaper 回收、health live/ready | 多实例或公开流量上来 → v1.2–v1.4 逐步替换（Redis 限流、worker 池、APM） |
+| 11 | 服务端可靠性深度 | A 基础版（错误信封 / 幂等 / CAS / reaper / 授权 / 探针）；B 完整版（队列、租约心跳、Redis 限流、账本对账、灰度、APM） | **A → 部分 B（2026-12-22，ADR-003）**：队列 / 租约心跳 / 超时回收、DB 限流、OTLP APM 已提前落地；账本对账 / 灰度 / Redis 限流仍留 v1.2–v1.4 | 自建 jobs / run_events / rate_limits 维护；Redis 未强制引入（替换边界 `Store.hitRateLimit`）；APM 仅 OTLP/HTTP 导出、无告警/批量 | 错误信封 100%、幂等重放与冲突、CAS 单测、reaper 回收、health live/ready、infra 单测 10 项（限流/缓存/APM/队列） | 公开流量 / 多实例上来 → v1.2–v1.4 逐步替换（Redis 限流、worker 池、账本对账、告警） |
 | 12 | 质量评分 | A 只用确定性信号；B LLM Judge / 嵌入相似度 | **A** | 无法评价「好看 / 贴合需求」等主观质量，只拦「不可运行」 | 校验清单确定可执行、可单测、可复现；错误码可解释 | 需要候选排序或 Race 评分 → v1.1 引入可选 Judge（非默认路径） |
 | 13 | 范围 | A 可信主链路（G1–G4）；B 追 Atoms 广度（Race / Visual Editor / Cloud / Credits / 社区 / 增长） | **A** | 无账号体系（匿名 cookie）；无后端托管与计费；发布是应用内展示而非独立生产环境 | 本期 DoD 全部围绕主链路；P1 与 Out of Scope 明确列出 | 主链路 DoD 通过后按 v1.1–v2.0 逐项补，每项都依赖前置地基（队列 / 权限 / 计费） |
 | 14 | 实现栈与演进 | A 单一 TS/Node（Next.js 全栈）；B 一开始拆微服务 Go/Python worker | **A** | 单体受 Serverless 生命周期限制；重计算任务无 worker 池 | 同语言共享类型、CI 单管道；`Store` / `LLMProvider` 已接口化，便于后续拆 worker | 出现异构计算或长任务 → v1.4 worker 池 |

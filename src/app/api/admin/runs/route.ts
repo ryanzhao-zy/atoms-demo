@@ -1,5 +1,5 @@
 import { NextRequest } from 'next/server';
-import { getStore } from '@/lib/store';
+import { getReadStore, getStore } from '@/lib/store';
 import { jsonError } from '@/lib/errors';
 import { reapStale } from '@/lib/reaper';
 
@@ -23,7 +23,10 @@ export async function GET(request: NextRequest) {
   const store = getStore();
   await reapStale(store).catch(() => {});
   const limit = Math.min(1000, Math.max(1, Number(request.nextUrl.searchParams.get('limit')) || 300));
-  const runs = await store.listRuns({ limit });
+  // 报表类读走只读副本（未配置 DATABASE_READ_URL 时即主库）；副本异常时回退主库，弱一致性可接受
+  const runs = await getReadStore()
+    .listRuns({ limit })
+    .catch(() => store.listRuns({ limit }));
 
   const llmKinds = new Set(['triage', 'plan', 'build', 'edit', 'heal']);
   const llmRuns = runs.filter((r) => llmKinds.has(r.kind));

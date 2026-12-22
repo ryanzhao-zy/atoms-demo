@@ -73,19 +73,19 @@ v1.0 只做一条「可信主链路」：证明的不只是能生成，而是**�
 
 | 检查 | 结果 |
 |---|---|
-| `pnpm typecheck` / `pnpm test` | ✅ 通过 / 38 项全过（本次重跑） |
-| `pnpm smoke`（mock） | ✅ 17 项（README 记录：SQLite 与 Postgres 后端各 17 项） |
-| `pnpm e2e` | ✅ 11 项：计划编辑批准 → 构建 → 探测 → 沙箱 / 交互 → 刷新持久化 → 注入 bug → 自愈 → 回滚 → 发布 pinned → 源码 → `/admin` → 移动端 |
+| `pnpm typecheck` / `pnpm test` | ✅ 通过 / 123 项全过（含黄金集 36 项 + 基础设施单测 10 项） |
+| `pnpm smoke`（mock） | ✅ 22 项（SQLite 与 Postgres 后端各 22 项；含手动修复闭环与 SSE 事件回放） |
+| `pnpm e2e` | ✅ 22 项：计划编辑批准 → 构建 → 探测 → 沙箱 / 交互 → 刷新持久化 → 注入 bug → 自愈 → 回滚 → 发布 pinned → 源码 → `/admin` → 移动端 + 体验链路 / 取消链路 / diff / 移动端双视图 / reduced-motion |
 | `pnpm check:live --edit`（qwen3.8-flash） | ✅ 规划 3.2s；构建 45.0s / 6,417 tokens / 436 行；迭代 44.0s |
 | `pnpm eval` 首轮基线（live，10 条 prompts） | ✅ 可运行率 10/10；自愈触发 1/10、成功 1/1；端到端 P50 61.7s / P95 149.2s；构建 TTFT P50 611ms；平均 9,430 tokens |
 | 调试工具台 `/debug`（mock 走查 + live 试跑） | ✅ 6 角色上下文装配（Alex：system 1,233 / user 157 字符 ≈ 464 tokens）+ 真实试跑 Alex：`qwen3.8-flash` 50.4s / TTFT 825ms / 739+6,472 tokens / 契约校验通过；不写 runs；390px 无溢出 |
 
 **明确没做（v1.0 之外 / 已知限制）**
 
-- 平台能力（P1）：Race Mode、Visual Editor、Cloud Lite、Credits 账本、Discover / Remix、版本 diff、长任务恢复；
-- 基础设施：任务队列 + worker + SSE 断线续传、Redis / DB 限流、外部 APM、缓存与读副本；
+- 平台能力（P1）：Race Mode、Visual Editor、Cloud Lite、Credits 账本、Discover / Remix、版本 diff、长任务恢复（步骤账本 / `job_resumed` 续跑；`jobs` + worker + SSE 续传已提前落地）；
+- 基础设施：任务队列 + worker + SSE 断线续传、DB 限流、OTLP APM、不可变版本缓存、可选只读副本已提前落地（[ADR-003](adr/ADR-003-infrastructure-hardening.md)）；仍待补：Redis 限流（替换边界 `Store.hitRateLimit`）、worker 池 / 步骤账本 / exactly-once、分布式缓存、多版本迁移回滚；
 - 账号与商业化：OIDC / 多租户 / 协作、自定义域名、GitHub 同步导出、对象存储、Stripe、增长 Agent（SEO / Ads / 数据）、多模态（视频 / 图像 / PPT / 3D）、多文件工程 + 真实沙箱 + 后端生成；
-- 已知边界：同步 SSE 两段请求（无断点续传）；IP 限流为进程内内存；匿名 cookie 归属（题设无需注册）。
+- 已知边界：执行侧已切持久化任务队列 / worker + SSE 断线续传 + DB 限流 + OTLP APM + 不可变版本缓存 + 可选读副本（ADR-003）；仍是 at-least-once 租约重领、进程内缓存、读副本仅报表 / Gallery 弱一致读；匿名 cookie 归属（题设无需注册）。
 
 ---
 

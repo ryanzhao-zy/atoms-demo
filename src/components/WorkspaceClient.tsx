@@ -27,6 +27,7 @@ import {
 import type { AgentId, Plan, ProjectDetailDTO, ProjectStatus, VerifyIssue, VersionMetaDTO } from '@/lib/types';
 import { AGENT_LABELS } from '@/lib/types';
 import { versionRawUrl } from '@/lib/client/preview';
+import { streamProjectEvents } from '@/lib/client/sse';
 import { navigateWithTransition } from '@/lib/client/viewTransition';
 import { PERF_CONSOLE_AVAILABLE } from '@/lib/perf/available';
 import { cn, copyToClipboard } from '@/lib/client-utils';
@@ -182,15 +183,47 @@ export default function WorkspaceClient({
     }
   }, [device, mounted]);
 
-  // 非终态且本客户端没有活跃流（例如刷新 / 其他标签页发起）：轮询详情（verifying 由探测循环接管）
+  // 非终态且本客户端没有活跃流（刷新 / 其他标签页 / 断线）：订阅持久化事件流（SSE 断线续传 + Last-Event-ID），
+  // 详情轮询仅作兜底（verifying 由探测循环接管）
   useEffect(() => {
     if (running) return;
     if (!['planning', 'building', 'healing'].includes(project.status)) return;
+    const ctrl = new AbortController();
+    let lastEventId: string | null = null;
+    let stopped = false;
+    const sleep = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
+    void (async () => {
+      await refreshDetail().catch(() => {});
+      while (!stopped && !ctrl.signal.aborted) {
+        let sawDone = false;
+        try {
+          const res = await streamProjectEvents(projectId, {
+            signal: ctrl.signal,
+            runId: project.activeRunId,
+            lastEventId,
+            onEvent: (ev) => {
+              if (ev.type === 'done') sawDone = true;
+              dispatch({ type: 'sse', event: ev });
+            },
+          });
+          if (res.lastEventId) lastEventId = res.lastEventId;
+        } catch {
+          if (ctrl.signal.aborted) break;
+        }
+        await refreshDetail().catch(() => {});
+        if (stopped || ctrl.signal.aborted || sawDone) break;
+        await sleep(800);
+      }
+    })();
     const id = window.setInterval(() => {
       void refreshDetail().catch(() => {});
-    }, 2500);
-    return () => window.clearInterval(id);
-  }, [project.status, running, refreshDetail]);
+    }, 5000);
+    return () => {
+      stopped = true;
+      ctrl.abort();
+      window.clearInterval(id);
+    };
+  }, [project.status, project.activeRunId, running, refreshDetail, projectId, dispatch]);
 
   useEffect(() => {
     if (!previewVersionId && project.currentVersionId) {

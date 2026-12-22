@@ -223,6 +223,40 @@ export interface ProjectDetailDTO {
   plans: PlanDTO[];
 }
 
+// ─── 基础设施：持久化任务队列 / 事件日志 ──────────────────────────────────────────
+
+export type JobKind = 'planning' | 'build' | 'replan' | 'edit' | 'probe' | 'heal';
+export type JobStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
+
+export interface JobDTO {
+  id: string;
+  projectId: string;
+  runId: string;
+  kind: JobKind;
+  payload: Record<string, unknown>;
+  status: JobStatus;
+  attempts: number;
+  maxAttempts: number;
+  availableAt: number;
+  leaseExpiresAt: number | null;
+  workerId: string | null;
+  cancelRequested: boolean;
+  lastError: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface RunEventDTO {
+  /** 全局单调递增事件 id，用作 SSE `id:` 与 `Last-Event-ID` 游标 */
+  id: number;
+  projectId: string;
+  runId: string | null;
+  type: string;
+  /** 完整 SSE 事件 JSON（封套 v/ts/type/…） */
+  payload: string;
+  createdAt: number;
+}
+
 // ─── 标签 ─────────────────────────────────────────────────────────────────────
 
 export const AGENT_LABELS: Record<AgentId, string> = {

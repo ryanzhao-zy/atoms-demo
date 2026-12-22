@@ -3,7 +3,7 @@ import { getStore } from '@/lib/store';
 import { getOwner } from '@/lib/owner';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { getClientIp } from '@/lib/owner';
-import { sseResponse, sseStream } from '@/lib/sse';
+import { sseResponse } from '@/lib/sse';
 import { errorResponseFrom, jsonError } from '@/lib/errors';
 import {
   hashRequest,
@@ -12,7 +12,7 @@ import {
   releaseIdempotent,
   reserveIdempotent,
 } from '@/lib/idempotency';
-import { getDeps, runBuild, runReplan, send } from '@/lib/agents/orchestrator';
+import { enqueueAndStream } from '@/lib/jobs';
 import { validatePlanInput } from '@/lib/contracts/validate';
 import type { Plan } from '@/lib/types';
 
@@ -62,8 +62,10 @@ export async function POST(request: NextRequest, ctx: Ctx) {
   }
 
   // 2) 准入与状态检查：任何失败都不占用幂等键
-  const rl = checkRateLimit(getClientIp(request));
-  if (!rl.ok) return jsonError('RATE_LIMITED', rl.message, { traceId, headers: { 'Retry-After': '60' } });
+  const rl = await checkRateLimit(store, getClientIp(request));
+  if (!rl.ok) {
+    return jsonError('RATE_LIMITED', rl.message, { traceId, headers: { 'Retry-After': String(rl.retryAfterSec) } });
+  }
 
   if (project.status !== 'awaiting_approval') {
     return jsonError('STATE_CONFLICT', `当前状态不可审批（status=${project.status}）`, { traceId });
@@ -82,7 +84,6 @@ export async function POST(request: NextRequest, ctx: Ctx) {
   }
 
   const runId = crypto.randomUUID();
-  const deps = getDeps();
 
   // 3) 原子占位幂等键（CAS 之前：并发同键只有一个请求能继续）；CAS 失败则回滚占位
   let idemReserved = false;
@@ -115,14 +116,14 @@ export async function POST(request: NextRequest, ctx: Ctx) {
       return jsonError('STATE_CONFLICT', '状态冲突：项目状态已变化', { traceId });
     }
     traceId = runId;
-    const stream = sseStream(async (emit, signal) => {
-      await runReplan(
-        deps,
-        { project: { ...project, status: 'planning', activeRunId: runId }, prompt: project.initialPrompt, runId },
-        emit,
-        signal,
-      );
-    }, request.signal);
+    const { stream } = await enqueueAndStream({
+      store,
+      projectId: id,
+      runId,
+      kind: 'replan',
+      payload: { prompt: project.initialPrompt },
+      signal: request.signal,
+    });
     return sseResponse(stream);
   }
 
@@ -151,20 +152,14 @@ export async function POST(request: NextRequest, ctx: Ctx) {
     return errorResponseFrom(err, traceId);
   }
 
-  const stream = sseStream(async (emit, signal) => {
-    send(emit, { type: 'plan_approved', planId: latest.id, edited, auto: false });
-    await runBuild(
-      deps,
-      {
-        project: { ...project, status: 'building', activeRunId: runId, title: plan.title || project.title },
-        prompt: project.initialPrompt,
-        plan,
-        planId: latest.id,
-        runId,
-      },
-      emit,
-      signal,
-    );
-  }, request.signal);
+  const { stream } = await enqueueAndStream({
+    store,
+    projectId: id,
+    runId,
+    kind: 'build',
+    payload: { prompt: project.initialPrompt, plan, planId: latest.id },
+    preEvents: [{ type: 'plan_approved', planId: latest.id, edited, auto: false }],
+    signal: request.signal,
+  });
   return sseResponse(stream);
 }

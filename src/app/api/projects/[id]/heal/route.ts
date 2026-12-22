@@ -2,9 +2,9 @@ import { NextRequest } from 'next/server';
 import { getStore } from '@/lib/store';
 import { getClientIp, getOwner } from '@/lib/owner';
 import { checkRateLimit } from '@/lib/rate-limit';
-import { sseResponse, sseStream } from '@/lib/sse';
+import { sseResponse } from '@/lib/sse';
 import { jsonError } from '@/lib/errors';
-import { getDeps, runManualHeal } from '@/lib/agents/orchestrator';
+import { enqueueAndStream } from '@/lib/jobs';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -39,8 +39,10 @@ export async function POST(request: NextRequest, ctx: Ctx) {
     return jsonError('HEAL_BUDGET_EXHAUSTED', '该版本已自动修复过一次，不再重复尝试', { traceId });
   }
 
-  const rl = checkRateLimit(getClientIp(request));
-  if (!rl.ok) return jsonError('RATE_LIMITED', rl.message, { traceId, headers: { 'Retry-After': '60' } });
+  const rl = await checkRateLimit(store, getClientIp(request));
+  if (!rl.ok) {
+    return jsonError('RATE_LIMITED', rl.message, { traceId, headers: { 'Retry-After': String(rl.retryAfterSec) } });
+  }
 
   const runId = crypto.randomUUID();
   const moved = await store.casUpdateProject(
@@ -51,14 +53,13 @@ export async function POST(request: NextRequest, ctx: Ctx) {
   if (!moved) return jsonError('STATE_CONFLICT', '状态冲突：项目正在处理中', { traceId });
   traceId = runId;
 
-  const deps = getDeps();
-  const stream = sseStream(async (emit, signal) => {
-    await runManualHeal(
-      deps,
-      { project: { ...project, status: 'healing', activeRunId: runId }, current, error: { message, stack }, runId },
-      emit,
-      signal,
-    );
-  }, request.signal);
+  const { stream } = await enqueueAndStream({
+    store,
+    projectId: id,
+    runId,
+    kind: 'heal',
+    payload: { currentVersionId: current.id, error: { message, stack } },
+    signal: request.signal,
+  });
   return sseResponse(stream);
 }

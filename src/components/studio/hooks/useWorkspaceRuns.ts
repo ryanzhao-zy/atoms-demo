@@ -317,8 +317,14 @@ export function useWorkspaceRuns({
   );
 
   const stop = useCallback(() => {
+    // 服务端任务与 SSE 订阅已解耦：先显式请求取消（worker abort + CAS 收口 + 配额返还），再中止本地流
+    void fetch(`/api/projects/${projectId}/cancel`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    }).catch(() => {});
     abortRef.current?.abort();
-  }, []);
+  }, [projectId]);
 
   return { startRun, triggerProbe, stop, probingRef, busyRef };
 }

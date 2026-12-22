@@ -2,9 +2,9 @@ import { NextRequest } from 'next/server';
 import { getStore } from '@/lib/store';
 import { getClientIp, getOwner } from '@/lib/owner';
 import { checkRateLimit } from '@/lib/rate-limit';
-import { sseResponse, sseStream } from '@/lib/sse';
+import { sseResponse } from '@/lib/sse';
 import { jsonError } from '@/lib/errors';
-import { getDeps, runEdit } from '@/lib/agents/orchestrator';
+import { enqueueAndStream } from '@/lib/jobs';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -36,8 +36,10 @@ export async function POST(request: NextRequest, ctx: Ctx) {
   const current = await store.getVersion(project.currentVersionId);
   if (!current) return jsonError('STATE_CONFLICT', '当前版本不存在', { traceId });
 
-  const rl = checkRateLimit(getClientIp(request));
-  if (!rl.ok) return jsonError('RATE_LIMITED', rl.message, { traceId, headers: { 'Retry-After': '60' } });
+  const rl = await checkRateLimit(store, getClientIp(request));
+  if (!rl.ok) {
+    return jsonError('RATE_LIMITED', rl.message, { traceId, headers: { 'Retry-After': String(rl.retryAfterSec) } });
+  }
 
   const runId = crypto.randomUUID();
   const moved = await store.casUpdateProject(
@@ -50,14 +52,13 @@ export async function POST(request: NextRequest, ctx: Ctx) {
 
   await store.addMessage({ projectId: id, role: 'user', kind: 'edit', content }).catch(() => {});
 
-  const deps = getDeps();
-  const stream = sseStream(async (emit, signal) => {
-    await runEdit(
-      deps,
-      { project: { ...project, status: 'building', activeRunId: runId }, current, instruction: content, runId },
-      emit,
-      signal,
-    );
-  }, request.signal);
+  const { stream } = await enqueueAndStream({
+    store,
+    projectId: id,
+    runId,
+    kind: 'edit',
+    payload: { currentVersionId: current.id, instruction: content },
+    signal: request.signal,
+  });
   return sseResponse(stream);
 }

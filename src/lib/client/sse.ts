@@ -5,6 +5,8 @@ export interface StreamPostOptions {
   signal?: AbortSignal;
   headers?: Record<string, string>;
   onEvent?: (event: SSEEvent) => void;
+  /** fetch 返回响应头后立即回调（如读取 X-Project-Id，用于创建阶段即可取消） */
+  onResponse?: (res: Response) => void;
 }
 
 export interface StreamPostResult {
@@ -24,15 +26,21 @@ function extractErrorMessage(data: unknown, fallback: string): string {
   return fallback;
 }
 
-/** 逐帧读取 SSE 流（`data: {json}\n\n`） */
-export async function readSSE(res: Response, onEvent: (event: SSEEvent) => void): Promise<void> {
+/** 逐帧读取 SSE 流（`id: <n>\ndata: {json}\n\n`，忽略注释帧）；返回最后一条事件 id 供断线续传 */
+export async function readSSE(res: Response, onEvent: (event: SSEEvent) => void): Promise<string | null> {
   if (!res.body) throw new Error('响应没有内容');
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buf = '';
+  let lastEventId: string | null = null;
   const flushFrame = (frame: string) => {
     for (const line of frame.split('\n')) {
       const trimmed = line.trim();
+      if (trimmed.startsWith('id:')) {
+        const id = trimmed.slice(3).trim();
+        if (id) lastEventId = id;
+        continue;
+      }
       if (!trimmed.startsWith('data:')) continue;
       const payload = trimmed.slice(5).trim();
       if (!payload) continue;
@@ -55,6 +63,43 @@ export async function readSSE(res: Response, onEvent: (event: SSEEvent) => void)
     }
   }
   if (buf.trim()) flushFrame(buf);
+  return lastEventId;
+}
+
+export interface ProjectEventsOptions {
+  signal?: AbortSignal;
+  runId?: string | null;
+  /** 传 Last-Event-ID / after 从上次游标续传；都不传且传 runId 则从该 run 第一条事件回放 */
+  lastEventId?: string | null;
+  onEvent?: (event: SSEEvent) => void;
+}
+
+/** GET 订阅持久化事件流（SSE 断线续传 / 刷新恢复当前 run） */
+export async function streamProjectEvents(
+  projectId: string,
+  opts: ProjectEventsOptions = {},
+): Promise<{ lastEventId: string | null }> {
+  const qs = new URLSearchParams();
+  if (opts.runId) qs.set('run', opts.runId);
+  if (opts.lastEventId) qs.set('after', opts.lastEventId);
+  const query = qs.toString();
+  const res = await fetch(`/api/projects/${projectId}/events${query ? `?${query}` : ''}`, {
+    method: 'GET',
+    headers: {
+      Accept: 'text/event-stream',
+      ...(opts.lastEventId ? { 'Last-Event-ID': opts.lastEventId } : {}),
+    },
+    signal: opts.signal,
+    cache: 'no-store',
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    const err = new Error(text.slice(0, 200) || `事件流请求失败（${res.status}）`) as Error & { status?: number };
+    err.status = res.status;
+    throw err;
+  }
+  const lastEventId = await readSSE(res, (ev) => opts.onEvent?.(ev));
+  return { lastEventId };
 }
 
 /**
@@ -80,6 +125,7 @@ export async function streamPost(url: string, body: unknown, opts: StreamPostOpt
       body: JSON.stringify(body),
       signal: opts.signal,
     });
+    opts.onResponse?.(res);
     const ct = res.headers.get('content-type') ?? '';
     if (ct.includes('application/json')) {
       kind = 'json';

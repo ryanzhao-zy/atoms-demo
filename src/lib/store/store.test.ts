@@ -277,6 +277,113 @@ async function runContract(label: string, store: Store) {
   assert.deepEqual(await store.listVersions('p1'), []);
   assert.deepEqual(await store.listPlans('p1'), []);
   assert.deepEqual(await store.listRuns({ projectId: 'p1' }), []);
+  assert.deepEqual(await store.listJobs({ projectId: 'p1' }), []);
+  assert.deepEqual(await store.listRunEvents({ projectId: 'p1' }), []);
+
+  // 10) 任务队列：入队 / 原子领取 / 心跳 / 取消 / 完成 / 租约过期回收
+  const job1 = await store.enqueueJob({
+    projectId: 'pe',
+    runId: 'run-q1',
+    kind: 'planning',
+    payload: { prompt: '做一个待办', mode: 'fast' },
+    now: 1000,
+  });
+  assert.equal(job1.status, 'queued');
+  assert.equal(job1.attempts, 0);
+  assert.equal(job1.maxAttempts, 2);
+  assert.deepEqual(job1.payload, { prompt: '做一个待办', mode: 'fast' });
+  assert.equal((await store.getJob(job1.id))?.kind, 'planning');
+  assert.equal((await store.listJobs({ projectId: 'pe', status: 'queued' })).length, 1);
+
+  const claimed1 = await store.claimJob({ workerId: 'w1', leaseMs: 100, now: 1000 });
+  assert.ok(claimed1 && claimed1.id === job1.id);
+  assert.equal(claimed1.status, 'running');
+  assert.equal(claimed1.attempts, 1);
+  assert.equal(claimed1.workerId, 'w1');
+  assert.equal(claimed1.leaseExpiresAt, 1100);
+  assert.equal(await store.claimJob({ workerId: 'w2', leaseMs: 100, now: 1000 }), null, '已被领取的任务不可重复领取');
+
+  const hb = await store.heartbeatJob(job1.id, 'w1', 500, 1050);
+  assert.deepEqual(hb, { ok: true, cancelRequested: false });
+  assert.equal((await store.getJob(job1.id))?.leaseExpiresAt, 1550);
+  assert.equal(await store.requestCancelJob('pe', 'run-q1', 1060), 1);
+  assert.deepEqual(await store.heartbeatJob(job1.id, 'w1', 500, 1060), { ok: true, cancelRequested: true });
+  assert.equal(await store.completeJob(job1.id, 'w-other', 'succeeded', null, 1070), false);
+  assert.equal(await store.completeJob(job1.id, 'w1', 'cancelled', 'cancelled', 1070), true);
+  assert.equal((await store.getJob(job1.id))?.status, 'cancelled');
+  assert.equal((await store.getJob(job1.id))?.leaseExpiresAt, null);
+
+  // queued 任务被请求取消后仍可被领取（worker 看到 cancelRequested 后走取消收口）
+  const job2 = await store.enqueueJob({ projectId: 'pe', runId: 'run-q2', kind: 'build', now: 2000 });
+  assert.equal(await store.requestCancelJob('pe', 'run-q2', 2010), 1);
+  const claimed2 = await store.claimJob({ workerId: 'w1', leaseMs: 100, now: 2020 });
+  assert.ok(claimed2 && claimed2.id === job2.id);
+  assert.equal(claimed2.cancelRequested, true);
+  await store.completeJob(job2.id, 'w1', 'cancelled', null, 2030);
+
+  // 租约过期：第一次领取后 worker 崩溃 → 其他 worker 重新领取（attempts+1）；超过 maxAttempts 标记 failed
+  const job3 = await store.enqueueJob({ projectId: 'pe', runId: 'run-q3', kind: 'edit', now: 3000 });
+  const c3a = await store.claimJob({ workerId: 'w-a', leaseMs: 100, now: 3000 });
+  assert.ok(c3a && c3a.id === job3.id);
+  assert.equal(c3a.attempts, 1);
+  const c3b = await store.claimJob({ workerId: 'w-b', leaseMs: 100, now: 3200 });
+  assert.ok(c3b && c3b.id === job3.id);
+  assert.equal(c3b.attempts, 2);
+  assert.equal(c3b.workerId, 'w-b');
+  assert.equal(await store.claimJob({ workerId: 'w-c', leaseMs: 100, now: 3400 }), null);
+  const expiredJob = (await store.getJob(job3.id))!;
+  assert.equal(expiredJob.status, 'failed');
+  assert.equal(expiredJob.lastError, 'lease expired');
+
+  // 11) 事件日志：全局递增 id / 游标续传 / run 过滤 / 清理
+  const ev1 = await store.appendRunEvent({
+    projectId: 'pe',
+    runId: 'run-e1',
+    type: 'stage',
+    payload: '{"v":1,"type":"stage"}',
+    now: 1000,
+  });
+  const ev2 = await store.appendRunEvent({
+    projectId: 'pe',
+    runId: 'run-e1',
+    type: 'done',
+    payload: '{"v":1,"type":"done"}',
+    now: 2000,
+  });
+  const ev3 = await store.appendRunEvent({
+    projectId: 'pe',
+    runId: 'run-e2',
+    type: 'stage',
+    payload: '{"v":1,"type":"stage"}',
+    now: 3000,
+  });
+  assert.ok(ev1.id > 0 && ev2.id > ev1.id && ev3.id > ev2.id);
+  assert.equal(ev1.projectId, 'pe');
+  const allEv = await store.listRunEvents({ projectId: 'pe' });
+  assert.equal(allEv.length, 3);
+  assert.deepEqual(
+    allEv.map((e) => e.id),
+    [ev1.id, ev2.id, ev3.id],
+  );
+  assert.equal((await store.listRunEvents({ projectId: 'pe', afterId: ev1.id })).length, 2);
+  assert.equal((await store.listRunEvents({ projectId: 'pe', runId: 'run-e1' })).length, 2);
+  assert.equal((await store.listRunEvents({ projectId: 'pe', runId: 'run-e1', afterId: ev1.id }))[0]?.id, ev2.id);
+  assert.equal(await store.getLatestRunEventId('pe'), ev3.id);
+  assert.equal(await store.getFirstRunEventId('pe', 'run-e1'), ev1.id);
+  assert.equal(await store.getFirstRunEventId('pe', 'missing'), null);
+  assert.equal(await store.getLatestRunEventId('no-such-project'), 0);
+  assert.equal(await store.pruneRunEvents(2500), 2);
+  assert.equal((await store.listRunEvents({ projectId: 'pe' })).length, 1);
+
+  // 12) 限流桶：原子累加 / 固定窗口重置时间 / 清理
+  const rl1 = await store.hitRateLimit('rate:test:ip:1', 5000, 1000);
+  assert.deepEqual(rl1, { count: 1, resetAt: 5000 });
+  const rl2 = await store.hitRateLimit('rate:test:ip:1', 5000, 1100);
+  assert.deepEqual(rl2, { count: 2, resetAt: 5000 });
+  const rl3 = await store.hitRateLimit('rate:test:ip:2', 6000, 1100);
+  assert.deepEqual(rl3, { count: 1, resetAt: 6000 });
+  assert.ok((await store.pruneRateLimits(5500)) >= 1);
+  assert.deepEqual(await store.hitRateLimit('rate:test:ip:1', 7000, 2000), { count: 1, resetAt: 7000 });
 
   await store.ping();
 }

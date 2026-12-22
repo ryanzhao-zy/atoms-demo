@@ -156,6 +156,10 @@ export default function HomeClient({ llmMode }: { llmMode: LlmInfo }) {
         {
           signal: ctrl.signal,
           headers: { 'Idempotency-Key': idemKey },
+          onResponse: (r) => {
+            const pid = r.headers.get('x-project-id');
+            if (pid) pidRef.current = pid;
+          },
           onEvent: (ev: SSEEvent) => {
             if (ev.type === 'project') {
               pidRef.current = ev.project.id;
@@ -221,6 +225,13 @@ export default function HomeClient({ llmMode }: { llmMode: LlmInfo }) {
     if (stopping) return;
     setStopping(true);
     toast.info('正在取消本次生成…');
+    if (pidRef.current) {
+      void fetch(`/api/projects/${pidRef.current}/cancel`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      }).catch(() => {});
+    }
     abortRef.current?.abort();
   }
 
