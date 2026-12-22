@@ -21,11 +21,11 @@ pnpm typecheck
 pnpm lint          # ESLint（Next core-web-vitals + TypeScript + React Hooks）
 pnpm format:check  # Prettier 格式校验（pnpm format 自动修复）
 pnpm golden        # 黄金集 36 项（契约 fixtures 25 + 编排场景 7 + 幂等 4；确定性、无需服务；用例表见 docs/06-golden-test-cases.md）
-pnpm test          # 单测 132 项（含黄金集 36 项 + 基础设施单测 10 项 + 商业化计费 6 项 + 埋点 3 项；契约 / 校验 / SQLite+Postgres 仓储 / orchestrator / 调试工具台含 trace / Web 性能调试 / Agent 体验视图层 / 队列 worker / billing / analytics）
+pnpm test          # 单测 139 项（含黄金集 36 项 + 基础设施单测 10 项 + 商业化计费 6 项 + 埋点 3 项；契约 / 校验 / SQLite+Postgres 仓储 / orchestrator / 调试工具台含 trace / Web 性能调试 / Agent 体验视图层 / 队列 worker / billing / analytics）
 pnpm smoke         # HTTP 冒烟 26 项（v1.0 主链路：计费准入 402 / 充值码 / 审批门 / 幂等 / probe / 自愈 / 手动修复 / 发布 / 权限 / 消费 token 动作 PV·UV 报告 / 项目重命名与删除 / SSE 事件回放）
 pnpm perf:api      # 核心接口压测（mock 实例；9 场景 / 784 请求，P95 与错误率门禁；CI 验收流程已接入）
 pnpm perf:web      # Web 端性能验收（mock 实例 + 本机 Chrome/Edge；8 项检查：TTFB/FCP/LCP/CLS、长任务、rAF、交互、390px、reduced-motion；CI 已接入）
-pnpm e2e           # 浏览器 E2E 24 项（需 mock 模式服务在跑；含 /billing 充值、/admin 消费 token 动作 PV/UV 表（规划 / 构建 / 迭代 / 修复）、体验链路 / P1：再编辑 / diff / hover 预览 / 取消链路 / 分享卡 / 移动端双视图 / reduced-motion）
+pnpm e2e           # 浏览器 E2E 25 项（需 mock 模式服务在跑；含 /billing 充值、/admin 消费 token 动作 PV/UV 表（规划 / 构建 / 迭代 / 修复）、详情页运行链路弹窗 + 项目列表 traceId 复制/调试入口、体验链路 / P1：再编辑 / diff / hover 预览 / 取消链路 / 分享卡 / 移动端双视图 / reduced-motion）
 pnpm worker        # 独立 worker 进程（与 Web 共用 Store；队列/租约/心跳/取消逻辑同内联 worker）
 pnpm check:live    # 真实模型自检（--edit 加测迭代）
 pnpm seed          # Gallery 种子项目（--force 追加）
@@ -47,6 +47,7 @@ pnpm db:migrate      # 显式迁移（读 .env.local/.env；有 DATABASE_URL/POS
 - `src/lib/debug/*`：调试工具台（`/debug`）的上下文装配 / 试跑解析 / 请求校验 / trace 链路构建（`trace.ts`：按 `traceId = runId` 聚合 runs span、关联产物、按记录引用重建上下文，纯函数有单测）。HTTP / SSE 错误信封的 `traceId` 在 run 启动后等于 `runId`（仅未启动 run 的前置门禁错误保留请求 UUID），消费端可跳 `/debug?trace=<runId>`。上下文装配必须与 `src/lib/agents/orchestrator.ts` 各阶段一致——system prompt 与 user message 构造函数的单一事实源仍在 `src/lib/llm/prompts.ts`，改编排上下文时同步改这里并跑 `debug.test.ts`
 - `src/lib/perf/*`：Web 性能调试（参考 ai3d-lab-demo）——`metrics.ts` / `report.ts` 纯函数统计与事故包（有单测 `perf.test.ts`）；`bus.ts` 事件总线（默认关闭、环 600 条、可导出/导入）；`monitor.ts` 浏览器采集器（rAF 帧率 / 心跳 / PerformanceObserver / fetch & console 包装 / 预览消息，卸载须完整还原）；`preview-probe.ts` 注入预览 iframe 的 ES5 探针（raw 路由仅 `perf=1` 时注入，干净源码与隐藏探测 iframe 不注入）。`src/components/perf/` 挂载于根布局；生产默认关闭，`NEXT_PUBLIC_NUCLEUS_PERF=1` 开启，`available.ts` 是唯一门控
 - `src/lib/view/*`：Agent 体验层纯函数视图模型（不碰 DOM / 网络，Node 单测）——`workspace.ts`（workspaceReducer 处理事件 / 运行状态 / 乐观状态 + deriveProbeHud / deriveHealPhase）、`stageRail.ts`（StageRail 与首页 LaunchSequence 步骤推导）、`buildSketch.ts`（流式 HTML → 里程碑与遥测，只增不减）、`planCard.ts`（草稿 / dirty / 状态 / 功能行增删）、`diff.ts`（行级 LCS diff）、`compare.ts`（版本对比基线）、`suggestions.ts`（上下文建议条）、`copy.ts`（错误码 → 人话）、`agents.ts`（角色人格元数据）。`src/components/studio/*`（StageRail / PlanCard / BuildSketch / ProbeHud / HealCard / PreviewFrame / VersionCompareModal / Composer / VersionFilmstrip / LaunchSequence / ToastViewport + hooks）、`src/components/agent/*`、`src/components/motion/*`（Starfield / sparkBurst / useReducedMotion / useLowEndDevice）、`src/lib/client/viewTransition.ts`（View Transitions API 渐进增强）。约定：动效 CSS-first 不引动画库；所有循环 / 粒子 / 揭晓必须支持 `prefers-reduced-motion` 与低端设备降级；版本 diff 拉取必须用 `/api/versions/:id/raw?bridge=0`（不注入 bridge / perf 探针）；取消链路须覆盖 SSE 流与 2.5s 客户端探测等待并提示配额返还；体验改版不得破坏 `scripts/e2e.mjs` 的文本 / 选择器契约（见设计文档附录 B）
+- `src/lib/traces.ts`：运行链路摘要纯函数（`summarizeProjectTraces` / `traceActionLabel`）——把 `runs` 按 `runId` 聚合为 `{ runId, startedAt, endedAt, calls, kinds }`，供项目详情页顶部「运行链路」弹窗与项目列表卡片 traceId 入口使用；Store `getLatestRunId(projectId)` 提供列表的最近 traceId（进行中回退 `activeRunId`）
 - `src/lib/html.ts` / `bridge.ts`：产物抽取、文档补齐、bridge 注入（纯函数，必须有单测）
 - `src/components/*`：客户端组件；页面级 server component 只负责读库（`await getStore().xxx`）与注入初始数据
 

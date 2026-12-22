@@ -2,6 +2,7 @@ import { notFound } from 'next/navigation';
 import { getStore } from '@/lib/store';
 import { getLlmMode } from '@/lib/llm';
 import { reapStale } from '@/lib/reaper';
+import { summarizeProjectTraces } from '@/lib/traces';
 import type { ProjectDetailDTO } from '@/lib/types';
 import WorkspaceClient from '@/components/WorkspaceClient';
 
@@ -13,12 +14,19 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
   await reapStale(store).catch(() => {});
   const project = await store.getProject(id);
   if (!project) notFound();
-  const [messages, versions, plans] = await Promise.all([
+  const [messages, versions, plans, runs] = await Promise.all([
     store.listMessages(id),
     store.listVersions(id),
     store.listPlans(id),
+    store.listRuns({ projectId: id, limit: 500 }),
   ]);
-  const initial: ProjectDetailDTO = { project, messages, versions, plans };
+  const initial: ProjectDetailDTO = {
+    project,
+    messages,
+    versions,
+    plans,
+    traces: summarizeProjectTraces(runs),
+  };
   const llm = getLlmMode();
   return <WorkspaceClient initial={initial} llmMode={llm} />;
 }

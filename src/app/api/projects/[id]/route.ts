@@ -3,6 +3,7 @@ import { getStore } from '@/lib/store';
 import { getOwner } from '@/lib/owner';
 import { jsonError } from '@/lib/errors';
 import { reapStale } from '@/lib/reaper';
+import { summarizeProjectTraces } from '@/lib/traces';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -16,12 +17,13 @@ export async function GET(_request: NextRequest, ctx: Ctx) {
   await reapStale(store).catch(() => {});
   const project = await store.getProject(id);
   if (!project) return jsonError('NOT_FOUND', '项目不存在', { traceId });
-  const [messages, versions, plans] = await Promise.all([
+  const [messages, versions, plans, runs] = await Promise.all([
     store.listMessages(id),
     store.listVersions(id),
     store.listPlans(id),
+    store.listRuns({ projectId: id, limit: 500 }),
   ]);
-  return Response.json({ project, messages, versions, plans });
+  return Response.json({ project, messages, versions, plans, traces: summarizeProjectTraces(runs) });
 }
 
 /** 重命名：校验 owner 归属与名称长度；处理中的项目暂不允许改名（避免被计划标题回写覆盖） */

@@ -227,6 +227,21 @@ try {
   await page.screenshot({ path: path.join(SHOTS, '02-workspace.png') });
   ok('编辑计划并批准 → 构建 → 运行时自检 → ready；跨 origin 隔离 / localStorage / 交互正常');
 
+  // 详情页运行链路 traceId：顶部「链路」→ 复制完整 traceId + Trace 调试链接
+  await page.locator('[data-testid="open-trace-dialog"]').click();
+  await page.waitForSelector('[data-testid="trace-dialog"]', { timeout: 5000 });
+  const traceRows = page.locator('[data-testid="trace-row"]');
+  await waitUntil(async () => (await traceRows.count()) >= 2, { timeout: 8000, label: 'workspace traces rendered' });
+  const firstTraceText = await traceRows.first().innerText();
+  assert.match(firstTraceText, /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i, '应展示完整 traceId');
+  assert.ok(firstTraceText.includes('构建'), '最近链路应展示动作标签（构建）');
+  const traceHref = await page.locator('[data-testid="trace-open-debug"]').first().getAttribute('href');
+  assert.ok(traceHref && traceHref.startsWith('/debug?trace='), '应提供 Trace 调试链接');
+  await page.locator('[data-testid="trace-copy"]').first().click();
+  await page.waitForSelector('[data-testid="toast-viewport"] >> text=traceId 已复制', { timeout: 3000 });
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('[data-testid="trace-dialog"]', { state: 'detached', timeout: 3000 });
+
   const ux = await page.evaluate(() => window.__ux);
   assert.equal(ux.launch, true, '首页应出现 LaunchSequence');
   assert.equal(ux.planCard, true, '应出现 PlanCard');
@@ -462,7 +477,17 @@ try {
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   );
   assert.ok(homeOverflow <= 1, `首页移动端横向溢出 ${homeOverflow}px`);
+
+  // 项目列表卡片：最近一次运行的 traceId 入口（复制 / 打开 Trace 调试）
+  await page.waitForSelector(`[data-testid="project-trace-${projectId}"]`, { timeout: 8000 });
+  const listTraceText = await page.locator(`[data-testid="project-trace-${projectId}"]`).innerText();
+  assert.match(listTraceText, /traceId [0-9a-f]{8}/i, '项目列表卡片应展示最近 traceId');
+  const listTraceHref = await page.locator(`[data-testid="open-trace-${projectId}"]`).getAttribute('href');
+  assert.ok(listTraceHref && listTraceHref.startsWith('/debug?trace='), '项目列表卡片应提供 Trace 调试链接');
+  await page.locator(`[data-testid="copy-trace-${projectId}"]`).click();
+  await page.waitForSelector('[data-testid="toast-viewport"] >> text=traceId 已复制', { timeout: 3000 });
   ok('移动端视口（390px）：首页与项目页均无横向溢出');
+  ok('traceId 入口：详情页运行链路弹窗（复制 / Trace 调试）+ 项目列表卡片最近链路');
 
   // ── 11. reduced-motion：星尘静止 + 历史恢复不播放揭晓 ───────────────────────
   const rmContext = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });

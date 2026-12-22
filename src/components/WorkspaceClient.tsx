@@ -22,9 +22,19 @@ import {
   Share2,
   Smartphone,
   Trash2,
+  Waypoints,
   X,
 } from 'lucide-react';
-import type { AgentId, Plan, ProjectDetailDTO, ProjectStatus, VerifyIssue, VersionMetaDTO } from '@/lib/types';
+import type {
+  AgentId,
+  Plan,
+  ProjectDetailDTO,
+  ProjectStatus,
+  ProjectTraceSummary,
+  VerifyIssue,
+  VersionMetaDTO,
+} from '@/lib/types';
+import { TRACE_KIND_LABELS, traceActionLabel } from '@/lib/traces';
 import { AGENT_LABELS } from '@/lib/types';
 import { versionRawUrl } from '@/lib/client/preview';
 import { streamProjectEvents } from '@/lib/client/sse';
@@ -48,7 +58,7 @@ import { resolveComparePair } from '@/lib/view/compare';
 import { deriveSuggestions, type Suggestion } from '@/lib/view/suggestions';
 import { AgentBadge } from '@/components/agent/AgentBadge';
 import { sparkBurst } from '@/components/motion/sparkBurst';
-import { AgentMessage, EmptyConversationNote } from '@/components/studio/AgentMessage';
+import { AgentMessage, ChatStreamingCard, EmptyConversationNote } from '@/components/studio/AgentMessage';
 import { BuildSketch } from '@/components/studio/BuildSketch';
 import { CodeModal } from '@/components/studio/CodeModal';
 import { Composer } from '@/components/studio/Composer';
@@ -139,6 +149,8 @@ export default function WorkspaceClient({
   } | null>(null);
   const [suggestionsDismissed, setSuggestionsDismissed] = useState(false);
   const [versionDrawerOpen, setVersionDrawerOpen] = useState(false);
+  const [traces, setTraces] = useState<ProjectTraceSummary[]>(() => initial.traces ?? []);
+  const [traceOpen, setTraceOpen] = useState(false);
   const [mobileView, setMobileView] = useState<'chat' | 'preview'>(() =>
     ['planning', 'awaiting_approval', 'building', 'verifying', 'healing'].includes(project.status) ? 'chat' : 'preview',
   );
@@ -159,6 +171,7 @@ export default function WorkspaceClient({
     if (!res.ok) return;
     const data = (await res.json()) as ProjectDetailDTO;
     dispatch({ type: 'detail/loaded', detail: data });
+    setTraces(data.traces ?? []);
   }, [projectId]);
 
   const { startRun, triggerProbe, stop, probingRef } = useWorkspaceRuns({ projectId, dispatch, refreshDetail });
@@ -231,9 +244,10 @@ export default function WorkspaceClient({
     }
   }, [previewVersionId, project.currentVersionId]);
 
+  const streamingChatLen = run?.kind === 'chat' ? run.text.length : 0;
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ block: 'end' });
-  }, [messages.length, running, project.status, latestPlan?.id]);
+  }, [messages.length, running, project.status, latestPlan?.id, streamingChatLen]);
 
   // 移动端默认视图随运行状态切换：运行中 → 协作；就绪 → 预览
   const prevStatusRef = useRef(project.status);
@@ -294,6 +308,30 @@ export default function WorkspaceClient({
 
   const probeHud = useMemo(() => deriveProbeHud(state), [state]);
   const healPhase = useMemo(() => deriveHealPhase(state), [state]);
+
+  // 运行链路列表：历史 runs 聚合 + 当前进行中的 activeRunId（若尚未写入 runs）
+  const traceRows = useMemo(() => {
+    const rows = [...traces];
+    if (project.activeRunId && !rows.some((t) => t.runId === project.activeRunId)) {
+      rows.unshift({
+        runId: project.activeRunId,
+        startedAt: project.updatedAt,
+        endedAt: project.updatedAt,
+        calls: 0,
+        kinds: [],
+      });
+    }
+    return rows;
+  }, [traces, project.activeRunId, project.updatedAt]);
+
+  useEffect(() => {
+    if (!traceOpen) return;
+    function onKey(event: KeyboardEvent) {
+      if (event.key === 'Escape') setTraceOpen(false);
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [traceOpen]);
 
   const versionsById = useMemo(() => {
     const map: Record<string, VersionMetaDTO> = {};
@@ -371,7 +409,7 @@ export default function WorkspaceClient({
         id: `local-${crypto.randomUUID()}`,
         projectId,
         role: 'user',
-        kind: 'edit',
+        kind: 'chat',
         content: text,
         versionId: null,
         createdAt: Date.now(),
@@ -380,9 +418,9 @@ export default function WorkspaceClient({
     return startRun({
       url: `/api/projects/${projectId}/messages`,
       body: { content: text },
-      kind: 'edit',
-      label: AGENT_LABELS.editor,
-      agent: 'editor',
+      kind: 'chat',
+      label: '项目助理',
+      agent: 'mike',
       flow: 'edit',
     });
   }
@@ -497,6 +535,12 @@ export default function WorkspaceClient({
     }
   }
 
+  async function copyTraceId(runId: string) {
+    const ok = await copyToClipboard(runId);
+    if (ok) toast.success('traceId 已复制');
+    else toast.error('复制失败，请手动复制');
+  }
+
   const runningStep = steps.find((step) => step.status === 'running');
   const liveAnnouncement = runningStep
     ? `${runningStep.label}${runningStep.activity ? `：${runningStep.activity}` : ''}`
@@ -528,6 +572,16 @@ export default function WorkspaceClient({
           <Layers className="size-3" />
           {versions.length} 个版本
         </span>
+        <button
+          type="button"
+          onClick={() => setTraceOpen(true)}
+          aria-label="运行链路 traceId"
+          title="运行链路 traceId"
+          data-testid="open-trace-dialog"
+          className="grid size-7 shrink-0 place-items-center rounded-lg border border-line bg-panel-2 text-muted transition hover:border-accent/40 hover:text-ink"
+        >
+          <Waypoints className="size-3.5" />
+        </button>
         <span
           className={cn('inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px]', statusMeta.cls)}
         >
@@ -656,6 +710,10 @@ export default function WorkspaceClient({
             mobileView !== 'chat' && 'hidden lg:flex',
           )}
         >
+          <div className="flex h-12 flex-none items-center gap-2 border-b border-line bg-panel/60 px-3">
+            <AgentBadge agent="mike" state={run?.kind === 'chat' ? 'thinking' : 'idle'} size={20} sub="项目助理" />
+            <span className="ml-auto hidden truncate text-[10.5px] text-dim sm:inline">问问题，或直接说修改要求</span>
+          </div>
           <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-3.5 py-4">
             <div className="flex flex-col gap-3">
               {messages.length === 0 && !run && !(latestPlan && editablePlan) && (
@@ -707,6 +765,7 @@ export default function WorkspaceClient({
               {run && run.kind === 'plan' && (
                 <ThinkingCard agent={run.agent ?? 'emma'} label={run.label} elapsedMs={elapsed} />
               )}
+              {run && run.kind === 'chat' && <ChatStreamingCard text={run.text} />}
               {run && (run.kind === 'build' || run.kind === 'edit') && (
                 <BuildSketch agent={run.agent ?? 'alex'} kind={run.kind} text={run.text} elapsedMs={elapsed} />
               )}
@@ -777,7 +836,7 @@ export default function WorkspaceClient({
               editablePlan
                 ? '请先在上方确认计划…'
                 : project.status === 'ready'
-                  ? '继续描述修改，例如：把主题换成暗色并加上搜索…'
+                  ? '和 Mike 聊聊这个应用，或继续描述修改，例如：把主题换成暗色并加上搜索…'
                   : '应用处理中，完成后可以继续迭代…'
             }
             suggestions={suggestions}
@@ -1044,6 +1103,108 @@ export default function WorkspaceClient({
         </section>
       </div>
 
+      {traceOpen &&
+        mounted &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+            onClick={() => setTraceOpen(false)}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="运行链路 traceId"
+              data-testid="trace-dialog"
+              className="motion-pop flex max-h-[80dvh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-line-2 bg-panel shadow-2xl"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
+                <div>
+                  <div className="flex items-center gap-2 text-sm font-semibold">
+                    <Waypoints className="size-4 text-accent" />
+                    运行链路 traceId
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-dim">
+                    traceId = runId · 一次用户动作一条链路；复制完整 traceId，或打开 Trace 调试（需 ADMIN_TOKEN）
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  aria-label="关闭运行链路"
+                  onClick={() => setTraceOpen(false)}
+                  className="grid size-7 shrink-0 place-items-center rounded-lg text-dim transition hover:bg-panel-2 hover:text-ink"
+                >
+                  <X className="size-4" />
+                </button>
+              </div>
+              <div className="scroll-thin flex-1 overflow-y-auto p-3">
+                {traceRows.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-line-2 px-4 py-8 text-center text-xs text-dim">
+                    暂无运行链路（发起一次生成 / 迭代 / 修复后出现）
+                  </div>
+                ) : (
+                  <ul className="space-y-2">
+                    {traceRows.map((trace) => {
+                      const active = trace.runId === project.activeRunId && trace.calls === 0;
+                      return (
+                        <li
+                          key={trace.runId}
+                          data-testid="trace-row"
+                          className="rounded-xl border border-line bg-panel-2/60 p-2.5"
+                        >
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-xs font-medium text-ink">
+                              {active ? '进行中' : traceActionLabel(trace.kinds)}
+                            </span>
+                            <span className="text-[10px] text-dim">
+                              {new Date(trace.startedAt).toLocaleTimeString('zh-CN', { hour12: false })}
+                              {trace.calls > 0 ? ` · ${trace.calls} 次调用` : ''}
+                            </span>
+                            <div className="ml-auto flex shrink-0 items-center gap-1.5">
+                              <button
+                                type="button"
+                                data-testid="trace-copy"
+                                onClick={() => void copyTraceId(trace.runId)}
+                                className="inline-flex items-center gap-1 rounded-md border border-line-2 bg-panel px-2 py-1 text-[10px] text-muted transition hover:text-ink"
+                              >
+                                <Copy className="size-3" />
+                                复制 traceId
+                              </button>
+                              <Link
+                                href={`/debug?trace=${encodeURIComponent(trace.runId)}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                data-testid="trace-open-debug"
+                                className="inline-flex items-center gap-1 rounded-md border border-accent/40 bg-accent/10 px-2 py-1 text-[10px] text-accent-2 transition hover:bg-accent/15"
+                              >
+                                Trace 调试
+                                <ExternalLink className="size-3" />
+                              </Link>
+                            </div>
+                          </div>
+                          <div className="mt-1.5 font-mono text-[10px] break-all text-muted">{trace.runId}</div>
+                          {trace.kinds.length > 0 && (
+                            <div className="mt-1.5 flex flex-wrap gap-1">
+                              {trace.kinds.map((kind) => (
+                                <span
+                                  key={kind}
+                                  className="rounded border border-line-2 bg-panel px-1.5 py-0.5 text-[10px] text-dim"
+                                >
+                                  {TRACE_KIND_LABELS[kind]}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
       {codeOpen && previewVersion && <CodeModal version={previewVersion} onClose={() => setCodeOpen(false)} />}
       {compare && compareFrom && compareTo && (
         <VersionCompareModal

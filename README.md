@@ -26,7 +26,7 @@
 - **确定性执行与自愈**：7 状态机 + CAS fencing；9 项产物契约校验 + 截断检测；第二 origin 隐藏 iframe 运行时探测 2.5s；静态修复与自愈各 ≤1 次/版本并带熔断。
 - **版本、回滚与发布**：版本时间线、行级 diff / 版本对比、回滚；`latest` / `pinned` 发布与 `/p/[slug]` 公开访问；我的项目列表支持重命名与删除。
 - **可靠性与计费**：统一错误信封（run 启动后 `traceId = runId`）、`Idempotency-Key` 重放、owner 授权、DB 限流、每日配额、持久化队列 + worker + SSE 断线续传 + 显式取消、reaper、显式迁移；积分钱包 / 账本（`hold → settle / refund`）、余额不足 `402 INSUFFICIENT_CREDITS`、Mock 充值。
-- **可观测、调试与埋点**：`runs` 记录每次 LLM / 工具调用 → `/admin` 线上运维台 + **消费 token 动作 PV / UV 统计**（规划 / 构建 / 重规划 / 迭代 / 修复）；`/debug` 提供模板调试与 Trace 调试（按 `traceId = runId` 展开链路并带入试跑）；`pnpm eval` 10 条固定 prompts 真实浏览器评测；`PerfConsole` Web 性能调试浮窗（`?perf=1`）。
+- **可观测、调试与埋点**：`runs` 记录每次 LLM / 工具调用 → `/admin` 线上运维台 + **消费 token 动作 PV / UV 统计**（规划 / 构建 / 重规划 / 迭代 / 修复）；`/debug` 提供模板调试与 Trace 调试（按 `traceId = runId` 展开链路并带入试跑），详情页顶部「运行链路」弹窗与项目列表卡片直接展示并复制最近 traceId / 打开 Trace 调试；`pnpm eval` 10 条固定 prompts 真实浏览器评测；`PerfConsole` Web 性能调试浮窗（`?perf=1`）。
 - **Agent 体验层**：LaunchSequence、StageRail、PlanCard 2.0、BuildSketch、ProbeHud、HealCard、预览揭晓、Composer、版本胶片、移动端双视图；CSS-first 动效，支持 `prefers-reduced-motion` 与低端设备降级。
 
 ## 快速开始
@@ -69,8 +69,8 @@ SSE 事件封套 `{v:1, ts, type, …}`：`project` `stage` `triage` `plan_draft
 | 检查 | 结果 |
 |---|---|
 | `pnpm typecheck` / `pnpm lint` / `pnpm format:check` / `pnpm build` | ✅（lint 0 errors，保留既有 `set-state-in-effect` warnings） |
-| `pnpm golden`（36 项确定性黄金集） / `pnpm test`（132 项） | ✅ 全过（含仓储双驱动契约、基础设施 10、计费 6、埋点 3） |
-| `pnpm smoke`（26 项，SQLite 与 Postgres/PGlite 两端） / `pnpm e2e`（24 项，本机 Chrome/Edge） | ✅ 全过 |
+| `pnpm golden`（36 项确定性黄金集） / `pnpm test`（139 项） | ✅ 全过（含仓储双驱动契约、基础设施 10、计费 6、埋点 3） |
+| `pnpm smoke`（26 项，SQLite 与 Postgres/PGlite 两端） / `pnpm e2e`（25 项，本机 Chrome/Edge） | ✅ 全过 |
 | `pnpm perf:api`（核心接口压测，9 场景 / 784 请求，mock 实例） | ✅ 全过（健康 / raw 缓存 / 详情 / 事件回放 / admin / debug / probe 409） |
 | `pnpm perf:web`（Web 端性能验收，8 项检查，本机 Chrome/Edge） | ✅ 全过（首页 / 工作台 TTFB·FCP·LCP·CLS、长任务、rAF、交互、390px、reduced-motion） |
 | `pnpm check:live --edit` / `pnpm eval`（live，10 条） | ✅ `qwen3.8-flash`：规划 3.2s、构建 45.0s / 6,417 tokens / 436 行；eval 可运行率 10/10，调优后 dashboard/todo/ledger 3/3 一次通过（[基线](docs/eval/report-2026-12-21-live-baseline.md) · [复测](docs/eval/report-2026-12-21-live-tuned.md)） |

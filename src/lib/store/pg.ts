@@ -804,6 +804,15 @@ export function createPgStore(client: PgQueryable, options: { autoSchema?: boole
       return res.rows.map(toRun);
     },
 
+    async getLatestRunId(projectId: string): Promise<string | null> {
+      await ready();
+      const res = await client.query(
+        'SELECT run_id FROM runs WHERE project_id = $1 ORDER BY created_at DESC, id DESC LIMIT 1',
+        [projectId],
+      );
+      return res.rows[0] ? str(res.rows[0].run_id) : null;
+    },
+
     async consumeQuota(owner: string, limitPerDay: number, now = Date.now()): Promise<QuotaResult> {
       await ready();
       const day = dayKey(now);

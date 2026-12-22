@@ -6,7 +6,9 @@ import Link from 'next/link';
 import {
   ArrowRight,
   BookOpen,
+  Check,
   CircleAlert,
+  Copy,
   ExternalLink,
   HeartPulse,
   Kanban,
@@ -18,6 +20,7 @@ import {
   Square,
   Trash2,
   Wallet,
+  Waypoints,
   Zap,
   type LucideIcon,
 } from 'lucide-react';
@@ -26,8 +29,9 @@ import { streamPost } from '@/lib/client/sse';
 import { versionRawUrl } from '@/lib/client/preview';
 import { navigateWithTransition } from '@/lib/client/viewTransition';
 import { formatRunError } from '@/lib/view/copy';
-import { cn, timeAgo } from '@/lib/client-utils';
+import { cn, copyToClipboard, timeAgo } from '@/lib/client-utils';
 import { Logo, ModeBadge } from '@/components/Brand';
+import { AgentBadge } from '@/components/agent/AgentBadge';
 import { Starfield } from '@/components/motion/Starfield';
 import { LaunchSequence, type LaunchActiveState } from '@/components/studio/LaunchSequence';
 import { toast } from '@/components/studio/toast';
@@ -75,6 +79,11 @@ const EXAMPLES: { icon: LucideIcon; label: string; promise: string; prompt: stri
   },
 ];
 
+interface HomeThreadMsg {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
 const STATUS_BADGE: Partial<Record<ProjectDTO['status'], { label: string; cls: string }>> = {
   planning: { label: '规划中', cls: 'bg-warn/15 text-warn' },
   awaiting_approval: { label: '待确认计划', cls: 'bg-accent/15 text-accent' },
@@ -93,9 +102,12 @@ export default function HomeClient({ llmMode }: { llmMode: LlmInfo }) {
   const [active, setActive] = useState<LaunchActiveState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [errorTraceId, setErrorTraceId] = useState<string | null>(null);
+  const [homeThread, setHomeThread] = useState<HomeThreadMsg[]>([]);
+  const [chatRunning, setChatRunning] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [mine, setMine] = useState<ProjectDTO[]>([]);
   const [seeds, setSeeds] = useState<ProjectDTO[]>([]);
+  const [latestTraceIds, setLatestTraceIds] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [renameTarget, setRenameTarget] = useState<ProjectDTO | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
@@ -114,10 +126,11 @@ export default function HomeClient({ llmMode }: { llmMode: LlmInfo }) {
     let alive = true;
     fetch('/api/projects', { cache: 'no-store' })
       .then((r) => r.json())
-      .then((data: { mine?: ProjectDTO[]; seeds?: ProjectDTO[] }) => {
+      .then((data: { mine?: ProjectDTO[]; seeds?: ProjectDTO[]; latestTraceIds?: Record<string, string> }) => {
         if (!alive) return;
         setMine(data.mine ?? []);
         setSeeds(data.seeds ?? []);
+        setLatestTraceIds(data.latestTraceIds ?? {});
       })
       .catch(() => {})
       .finally(() => {
@@ -158,7 +171,9 @@ export default function HomeClient({ llmMode }: { llmMode: LlmInfo }) {
     setErrorTraceId(null);
     setStopping(false);
     setCreating(true);
+    setChatRunning(true);
     setActive(null);
+    setHomeThread((prev) => [...prev, { role: 'user', content: text }, { role: 'assistant', content: '' }]);
     setElapsed(0);
     startedAtRef.current = Date.now();
     pidRef.current = null;
@@ -169,6 +184,40 @@ export default function HomeClient({ llmMode }: { llmMode: LlmInfo }) {
     let failedMessage: string | null = null;
     let failedTraceId: string | null = null;
     let navigated = false;
+    let chatIntent = false;
+    let chatText = '';
+    let chatFinished = false;
+    let pendingPairDropped = false;
+    const dropPendingPair = () => {
+      if (pendingPairDropped) return;
+      pendingPairDropped = true;
+      setHomeThread((prev) => prev.slice(0, Math.max(0, prev.length - 2)));
+    };
+    const dropEmptyAssistant = () => {
+      setHomeThread((prev) => {
+        const next = [...prev];
+        const last = next[next.length - 1];
+        if (last?.role === 'assistant' && !last.content.trim()) next.pop();
+        return next;
+      });
+    };
+    const finishChat = () => {
+      if (chatFinished || navigated) return;
+      chatFinished = true;
+      setStopping(false);
+      setCreating(false);
+      setChatRunning(false);
+      if (failedMessage) {
+        setError(failedMessage);
+        setErrorTraceId(failedTraceId);
+        if (!chatText.trim()) dropEmptyAssistant();
+      } else if (!chatText.trim()) {
+        setError('没有收到回复，请重试');
+        dropEmptyAssistant();
+      } else {
+        setPrompt('');
+      }
+    };
     const go = (pid: string) => {
       if (navigated) return;
       navigated = true;
@@ -188,6 +237,8 @@ export default function HomeClient({ llmMode }: { llmMode: LlmInfo }) {
           },
           onEvent: (ev: SSEEvent) => {
             if (ev.type === 'project') {
+              dropPendingPair();
+              setChatRunning(false);
               pidRef.current = ev.project.id;
             } else if (ev.type === 'stage') {
               setActive((prev) => {
@@ -213,8 +264,31 @@ export default function HomeClient({ llmMode }: { llmMode: LlmInfo }) {
               setActive((prev) =>
                 prev ? { ...prev, plan: ev.plan } : { stages: [], triage: null, plan: ev.plan, text: '' },
               );
+            } else if (ev.type === 'intent') {
+              if (ev.intent === 'chat') {
+                chatIntent = true;
+                pendingPairDropped = true;
+                setChatRunning(true);
+              }
             } else if (ev.type === 'delta') {
-              setActive((prev) => (prev ? { ...prev, text: (prev.text + ev.text).slice(-160000) } : prev));
+              if (chatIntent) {
+                chatText += ev.text;
+                const snapshot = chatText.slice(-16000);
+                setHomeThread((prev) => {
+                  const next = [...prev];
+                  for (let i = next.length - 1; i >= 0; i -= 1) {
+                    if (next[i]?.role === 'assistant') {
+                      next[i] = { role: 'assistant', content: snapshot };
+                      break;
+                    }
+                  }
+                  return next;
+                });
+              } else {
+                setActive((prev) => (prev ? { ...prev, text: (prev.text + ev.text).slice(-160000) } : prev));
+              }
+            } else if (ev.type === 'chat_done') {
+              finishChat();
             } else if (ev.type === 'probe_request') {
               if (pidRef.current) go(pidRef.current);
             } else if (ev.type === 'error') {
@@ -224,6 +298,8 @@ export default function HomeClient({ llmMode }: { llmMode: LlmInfo }) {
               if (ev.status === 'awaiting_approval' || ev.status === 'verifying' || ev.status === 'ready') {
                 go(ev.projectId);
               } else {
+                dropPendingPair();
+                setChatRunning(false);
                 setStopping(false);
                 setCreating(false);
                 setError(failedMessage ?? '生成失败，请重试');
@@ -233,6 +309,11 @@ export default function HomeClient({ llmMode }: { llmMode: LlmInfo }) {
           },
         },
       );
+      if (chatIntent) finishChat();
+      else if (!pendingPairDropped) {
+        dropPendingPair();
+        setChatRunning(false);
+      }
       const json = res.json as { projectId?: string } | undefined;
       if (json?.projectId) go(json.projectId);
     } catch (err) {
@@ -242,6 +323,9 @@ export default function HomeClient({ llmMode }: { llmMode: LlmInfo }) {
       } else {
         setError(err instanceof Error ? err.message : '生成失败，请重试');
       }
+      if (!pendingPairDropped) dropPendingPair();
+      if (chatIntent && !chatText.trim()) dropEmptyAssistant();
+      setChatRunning(false);
       setStopping(false);
       setCreating(false);
     }
@@ -250,7 +334,7 @@ export default function HomeClient({ llmMode }: { llmMode: LlmInfo }) {
   function stop() {
     if (stopping) return;
     setStopping(true);
-    toast.info('正在取消本次生成…');
+    toast.info(chatRunning ? '正在停止回复…' : '正在取消本次生成…');
     if (pidRef.current) {
       void fetch(`/api/projects/${pidRef.current}/cancel`, {
         method: 'POST',
@@ -331,6 +415,12 @@ export default function HomeClient({ llmMode }: { llmMode: LlmInfo }) {
         return;
       }
       setMine((prev) => prev.filter((p) => p.id !== targetId));
+      setLatestTraceIds((prev) => {
+        if (!(targetId in prev)) return prev;
+        const next = { ...prev };
+        delete next[targetId];
+        return next;
+      });
       setDeleteTarget(null);
       toast.success('项目已删除');
     } catch {
@@ -402,7 +492,7 @@ export default function HomeClient({ llmMode }: { llmMode: LlmInfo }) {
                 }}
                 rows={3}
                 disabled={creating}
-                placeholder="描述你想做的应用，越具体越好；例如：一个支持多账户、预算进度和分类图表的个人财务看板…"
+                placeholder="描述你想做的应用，或直接和我聊聊；例如：一个支持多账户、预算进度和分类图表的个人财务看板…"
                 className="w-full resize-none bg-transparent px-3 py-2.5 text-[15px] leading-relaxed text-ink outline-none placeholder:text-dim disabled:opacity-60"
               />
               <div className="flex items-center justify-between gap-2 px-1.5 pb-1">
@@ -462,41 +552,98 @@ export default function HomeClient({ llmMode }: { llmMode: LlmInfo }) {
             </div>
           </div>
 
-          {/* 灵感种子 */}
-          <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
-            {EXAMPLES.map((ex, index) => {
-              const Icon = ex.icon;
-              return (
+          {/* 灵感种子（对话进行中收起，保持对话聚焦） */}
+          {homeThread.length === 0 && (
+            <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+              {EXAMPLES.map((ex, index) => {
+                const Icon = ex.icon;
+                return (
+                  <button
+                    key={ex.label}
+                    type="button"
+                    disabled={creating}
+                    onClick={() => {
+                      setPrompt(ex.prompt);
+                      setError(null);
+                      setErrorTraceId(null);
+                      textareaRef.current?.focus();
+                    }}
+                    title={ex.prompt}
+                    style={{ animationDelay: `${120 + index * 40}ms` }}
+                    className="motion-page-enter group flex items-center gap-2.5 rounded-xl border border-line bg-panel/70 px-3 py-2.5 text-left transition hover:-translate-y-0.5 hover:border-accent/40 hover:bg-accent/10 disabled:opacity-50"
+                  >
+                    <span className="grid size-7 shrink-0 place-items-center rounded-lg border border-line bg-bg/60 text-accent transition group-hover:scale-105">
+                      <Icon className="size-3.5" />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block truncate text-xs font-medium text-ink">{ex.label}</span>
+                      <span className="block truncate text-[10px] text-dim" aria-hidden="true">
+                        {ex.promise}
+                      </span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {/* 原地 LaunchSequence：提交后不跳空白页，小队按阶段推进 */}
+          {creating && !chatRunning && <LaunchSequence active={active} mode={mode} elapsedMs={elapsed} />}
+
+          {homeThread.length > 0 && !(creating && !chatRunning) && (
+            <section
+              data-testid="home-chat-thread"
+              aria-live="polite"
+              className="motion-msg-in mt-4 rounded-2xl border border-line bg-panel/90 p-4 shadow-[var(--shadow-card)] backdrop-blur"
+            >
+              <div className="flex items-center gap-2">
+                <AgentBadge agent="mike" state={chatRunning ? 'thinking' : 'done'} size={22} sub="项目助理" />
                 <button
-                  key={ex.label}
                   type="button"
                   disabled={creating}
                   onClick={() => {
-                    setPrompt(ex.prompt);
+                    setHomeThread([]);
                     setError(null);
                     setErrorTraceId(null);
+                    setPrompt('');
                     textareaRef.current?.focus();
                   }}
-                  title={ex.prompt}
-                  style={{ animationDelay: `${120 + index * 40}ms` }}
-                  className="motion-page-enter group flex items-center gap-2.5 rounded-xl border border-line bg-panel/70 px-3 py-2.5 text-left transition hover:-translate-y-0.5 hover:border-accent/40 hover:bg-accent/10 disabled:opacity-50"
+                  className="ml-auto rounded-md px-2 py-1 text-[11px] text-muted transition hover:bg-panel-2 hover:text-ink disabled:opacity-40"
                 >
-                  <span className="grid size-7 shrink-0 place-items-center rounded-lg border border-line bg-bg/60 text-accent transition group-hover:scale-105">
-                    <Icon className="size-3.5" />
-                  </span>
-                  <span className="min-w-0">
-                    <span className="block truncate text-xs font-medium text-ink">{ex.label}</span>
-                    <span className="block truncate text-[10px] text-dim" aria-hidden="true">
-                      {ex.promise}
-                    </span>
-                  </span>
+                  重新开始
                 </button>
-              );
-            })}
-          </div>
-
-          {/* 原地 LaunchSequence：提交后不跳空白页，小队按阶段推进 */}
-          {creating && <LaunchSequence active={active} mode={mode} elapsedMs={elapsed} />}
+              </div>
+              <div className="mt-3 space-y-2.5">
+                {homeThread.map((m, index) =>
+                  m.role === 'user' ? (
+                    <div key={index} data-role="user" className="flex justify-end">
+                      <div className="max-w-[88%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md border border-accent/25 bg-accent/15 px-3.5 py-2.5 text-[13px] leading-relaxed text-ink">
+                        {m.content}
+                      </div>
+                    </div>
+                  ) : (
+                    <div key={index} data-role="assistant" className="flex justify-start">
+                      <div className="max-w-[92%] rounded-2xl rounded-bl-md border border-line bg-panel-2 px-3.5 py-2.5 text-[13px] leading-relaxed text-ink">
+                        {m.content ? (
+                          <span className="whitespace-pre-wrap break-words">
+                            {m.content}
+                            {chatRunning && index === homeThread.length - 1 && (
+                              <span className="ml-0.5 inline-block h-3.5 w-1.5 translate-y-0.5 animate-pulse rounded-sm bg-accent" />
+                            )}
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1.5 text-xs text-muted">
+                            <LoaderCircle className="size-3.5 animate-spin" />
+                            正在思考…
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  ),
+                )}
+              </div>
+            </section>
+          )}
 
           {error && (
             <div className="animate-fade-up mt-4 flex items-start gap-2.5 rounded-xl border border-err/30 bg-err/10 px-3.5 py-3 text-sm text-err">
@@ -580,6 +727,7 @@ export default function HomeClient({ llmMode }: { llmMode: LlmInfo }) {
                 <ProjectCard
                   key={p.id}
                   project={p}
+                  latestRunId={latestTraceIds[p.id]}
                   onRename={openRename}
                   onDelete={(item) => {
                     setDeleteTarget(item);
@@ -708,16 +856,33 @@ export default function HomeClient({ llmMode }: { llmMode: LlmInfo }) {
 function ProjectCard({
   project,
   badge,
+  latestRunId,
   onRename,
   onDelete,
 }: {
   project: ProjectDTO;
   badge?: string;
+  /** 最近一次运行的 traceId（= runId） */
+  latestRunId?: string;
   onRename?: (project: ProjectDTO) => void;
   onDelete?: (project: ProjectDTO) => void;
 }) {
   const status = STATUS_BADGE[project.status];
   const manageable = Boolean(onRename && onDelete);
+  const [traceCopied, setTraceCopied] = useState(false);
+
+  async function copyTraceId() {
+    if (!latestRunId) return;
+    const ok = await copyToClipboard(latestRunId);
+    if (ok) {
+      setTraceCopied(true);
+      toast.success('traceId 已复制');
+      window.setTimeout(() => setTraceCopied(false), 1500);
+    } else {
+      toast.error('复制失败，请手动复制');
+    }
+  }
+
   return (
     <div className="group relative flex flex-col overflow-hidden rounded-2xl border border-line bg-panel transition-all duration-200 hover:-translate-y-0.5 hover:border-line-2 hover:bg-panel-2 hover:shadow-[0_16px_40px_-24px_rgba(139,108,255,.5)]">
       {manageable && (
@@ -783,6 +948,40 @@ function ProjectCard({
           </div>
         </div>
       </Link>
+      {manageable && latestRunId && (
+        <div
+          className="flex items-center gap-2 border-t border-line/80 bg-panel/60 px-3 py-2 text-[10px] text-dim"
+          data-testid={`project-trace-${project.id}`}
+        >
+          <span className="inline-flex min-w-0 items-center gap-1 font-mono" title={latestRunId}>
+            <Waypoints className="size-3 shrink-0 text-accent" />
+            <span className="truncate">traceId {latestRunId.slice(0, 8)}</span>
+          </span>
+          <div className="ml-auto flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              onClick={() => void copyTraceId()}
+              aria-label={`复制 ${project.title} 的 traceId`}
+              title="复制完整 traceId"
+              data-testid={`copy-trace-${project.id}`}
+              className="grid size-6 place-items-center rounded-md border border-line-2 bg-panel-2 text-muted transition hover:text-ink"
+            >
+              {traceCopied ? <Check className="size-3 text-ok" /> : <Copy className="size-3" />}
+            </button>
+            <Link
+              href={`/debug?trace=${encodeURIComponent(latestRunId)}`}
+              target="_blank"
+              rel="noreferrer"
+              aria-label={`查看 ${project.title} 最近链路`}
+              title="打开 Trace 调试"
+              data-testid={`open-trace-${project.id}`}
+              className="grid size-6 place-items-center rounded-md border border-line-2 bg-panel-2 text-muted transition hover:text-ink"
+            >
+              <ExternalLink className="size-3" />
+            </Link>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

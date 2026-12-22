@@ -448,6 +448,13 @@ async function main() {
   assert.ok(manualProbeOk.some((e) => e.type === 'done' && e.status === 'ready'));
   d = await (await fetch(`${BASE}/api/projects/${pid}`)).json();
   assert.equal(d.project.currentVersionId, manualProbe.versionId);
+  assert.ok(Array.isArray(d.traces) && d.traces.length >= 4, '详情接口应返回按 runId 聚合的运行链路 traces');
+  assert.ok(d.traces[0].runId && d.traces[0].calls >= 1, '每条链路应包含 runId 与调用次数');
+  assert.ok(
+    d.traces.some((t) => t.kinds.includes('heal')),
+    '链路应包含 heal 动作',
+  );
+  assert.ok(d.traces[0].startedAt >= d.traces[1].startedAt, '链路应按开始时间倒序');
   ok('POST /heal（手动修复）：ready → healing → 校验 → probe_request → probe ok → ready');
 
   // 13. 管理接口与权限
@@ -512,6 +519,7 @@ async function main() {
   // 15. 种子项目（Gallery）：fast 模式 + probe ok
   const listBefore = await (await fetch(`${BASE}/api/projects`, { headers: { cookie } })).json();
   assert.ok(listBefore.mine.some((p) => p.id === pid));
+  assert.equal(listBefore.latestTraceIds?.[pid], d.traces[0].runId, '项目列表应返回最近一次运行 traceId');
   if (listBefore.seeds.length === 0) {
     const seedEvents = await readSSE(
       await fetch(`${BASE}/api/projects`, {
@@ -577,6 +585,7 @@ async function main() {
   assert.equal((await fetch(`${BASE}/api/projects/${pid}`)).status, 404);
   const listEnd = await (await fetch(`${BASE}/api/projects`, { headers: { cookie } })).json();
   assert.ok(!listEnd.mine.some((p) => p.id === pid));
+  assert.ok(!listEnd.latestTraceIds?.[pid], '已删除项目不再返回 traceId');
   ok('项目重命名 PATCH（owner / 长度校验 / 空白归一）与 DELETE 删除（列表移除）');
 
   console.log(`\n✅ Smoke passed: ${passed} checks (${live ? 'live' : 'mock'} mode, db=${health.db})\n`);

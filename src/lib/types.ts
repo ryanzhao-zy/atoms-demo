@@ -21,7 +21,8 @@ export type ProjectStatus =
 export type VersionKind = 'initial' | 'edit' | 'heal';
 export type PublishMode = 'latest' | 'pinned';
 export type PlanStatus = 'draft' | 'approved' | 'edited' | 'superseded' | 'expired';
-export type RunKind = 'triage' | 'plan' | 'build' | 'edit' | 'heal' | 'validate' | 'probe' | 'retry';
+export type RunKind =
+  'triage' | 'plan' | 'build' | 'edit' | 'heal' | 'validate' | 'probe' | 'retry' | 'intent' | 'chat';
 export type RunStatus = 'succeeded' | 'failed' | 'cancelled';
 
 export type ErrorCode =
@@ -155,7 +156,7 @@ export interface ProjectDTO {
 }
 
 export type MessageRole = 'user' | 'assistant';
-export type MessageKind = 'prompt' | 'edit' | 'heal' | 'plan' | 'result';
+export type MessageKind = 'prompt' | 'edit' | 'heal' | 'plan' | 'result' | 'chat';
 
 export interface MessageDTO {
   id: string;
@@ -217,11 +218,22 @@ export interface RunDTO {
   createdAt: number;
 }
 
+/** 一次用户动作的运行链路摘要（traceId = runId） */
+export interface ProjectTraceSummary {
+  runId: string;
+  startedAt: number;
+  endedAt: number;
+  calls: number;
+  kinds: RunKind[];
+}
+
 export interface ProjectDetailDTO {
   project: ProjectDTO;
   messages: MessageDTO[];
   versions: VersionMetaDTO[];
   plans: PlanDTO[];
+  /** 最近运行链路（traceId = runId），新 → 旧；旧数据 / 无运行时省略或为空 */
+  traces?: ProjectTraceSummary[];
 }
 
 // ─── 基础设施：持久化任务队列 / 事件日志 ──────────────────────────────────────────
@@ -327,6 +339,8 @@ interface SSEBase {
 export type SSEEvent =
   | (SSEBase & { type: 'project'; project: { id: string; slug: string; title: string } })
   | (SSEBase & { type: 'stage'; agent: AgentId; status: 'start' | 'done'; label: string })
+  | (SSEBase & { type: 'intent'; intent: 'chat' | 'edit' })
+  | (SSEBase & { type: 'chat_done' })
   | (SSEBase & {
       type: 'triage';
       complexity: TriageComplexity;

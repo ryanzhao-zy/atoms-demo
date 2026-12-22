@@ -58,7 +58,7 @@ export function AgentMessage({
   onRetry?: () => void;
   retrying?: boolean;
 }) {
-  if (m.role === 'user' && (m.kind === 'prompt' || m.kind === 'edit')) {
+  if (m.role === 'user' && (m.kind === 'prompt' || m.kind === 'edit' || m.kind === 'chat')) {
     return (
       <div className="motion-msg-in group flex justify-end" data-testid="message" data-kind={m.kind}>
         <div className="min-w-0 max-w-[88%]">
@@ -109,6 +109,25 @@ export function AgentMessage({
         <AgentBadge agent="emma" size={22} sub="产品方案" />
         <div className="mt-2 text-sm font-semibold">{plan.title}</div>
         {plan.summary && <div className="mt-0.5 text-xs leading-relaxed text-muted">{plan.summary}</div>}
+      </div>
+    );
+  }
+
+  if (m.role === 'assistant' && m.kind === 'chat') {
+    return (
+      <div
+        className="motion-msg-in group rounded-2xl border border-line bg-panel p-3.5 shadow-[var(--shadow-card)]"
+        data-testid="message"
+        data-kind="chat"
+      >
+        <div className="flex items-center gap-2">
+          <AgentBadge agent="mike" size={22} sub="项目助理" />
+          <div className="ml-auto flex items-center gap-1 text-[10px] text-dim opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
+            <span suppressHydrationWarning>{clock(m.createdAt)}</span>
+            <CopyMessageButton text={m.content} />
+          </div>
+        </div>
+        <div className="mt-2 whitespace-pre-wrap break-words text-[13px] leading-relaxed text-ink">{m.content}</div>
       </div>
     );
   }
@@ -187,6 +206,34 @@ export function AgentMessage({
   }
 
   return null;
+}
+
+/** 只读回答的流式气泡：在 SSE delta 到达阶段展示 Mike 的回答与收口光标 */
+export function ChatStreamingCard({ text }: { text: string }) {
+  return (
+    <div
+      className="motion-msg-in rounded-2xl rounded-tl-md border border-line bg-panel p-3.5 shadow-[var(--shadow-card)]"
+      data-testid="chat-streaming"
+      aria-live="polite"
+    >
+      <div className="flex items-center gap-2">
+        <AgentBadge agent="mike" state="thinking" size={22} sub="项目助理" />
+      </div>
+      <div className="mt-2 whitespace-pre-wrap break-words text-[13px] leading-relaxed text-ink">
+        {text ? (
+          <>
+            {text}
+            <span className="ml-0.5 inline-block h-3.5 w-1.5 translate-y-0.5 animate-pulse rounded-sm bg-accent" />
+          </>
+        ) : (
+          <span className="inline-flex items-center gap-1.5 text-xs text-muted">
+            <LoaderCircle className="size-3.5 animate-spin" />
+            正在思考…
+          </span>
+        )}
+      </div>
+    </div>
+  );
 }
 
 /** 空对话引导卡（占位样式与旧版保持一致的文案语义） */

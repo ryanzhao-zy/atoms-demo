@@ -90,7 +90,7 @@
 - **幂等与错误**：`Idempotency-Key` 响应重放；HTTP / SSE 统一错误信封 `{code, message, retryable, traceId}`，run 启动后 `traceId = runId`；完整契约见 [ADR-002](adr/ADR-002-agent-progressive-delivery-contracts.md)。
 - **队列与事件流**：长动作经 `jobs` + worker，事件落 `run_events` 并支持 `Last-Event-ID` / `after` 续传；断流≠取消（[ADR-003](adr/ADR-003-infrastructure-hardening.md)）。
 - **计费与埋点**：准入冻结 hold，收口按 runs tokens 结算 / 失败取消全额退回（[ADR-004](adr/ADR-004-credits-billing.md)）；5 类消费 token 动作的 PV / UV 纯服务端记录（[ADR-005](adr/ADR-005-analytics.md)）。
-- **数据与可观测**：14 张表、迁移与双驱动契约见 [立项文档 §2 数据模型](04-立项文档.md)；`runs` 记录每次调用并供 `/admin`、`/debug`、`eval` 共用；`deleteProject` 级联删除 `runs / jobs / run_events`，账本与 `analytics_events` 按 owner 保留。
+- **数据与可观测**：14 张表、迁移与双驱动契约见 [立项文档 §2 数据模型](04-立项文档.md)；`runs` 记录每次调用并供 `/admin`、`/debug`、`eval` 共用；项目详情页顶部「运行链路」弹窗（`GET /api/projects/:id` 的 `traces` = `summarizeProjectTraces(listRuns)`）与项目列表卡片（`GET /api/projects` 的 `latestTraceIds`，Store `getLatestRunId`，进行中回退 `activeRunId`）提供 traceId 复制与 Trace 调试入口；`deleteProject` 级联删除 `runs / jobs / run_events`，账本与 `analytics_events` 按 owner 保留。
 
 ## 7. 安全边界
 

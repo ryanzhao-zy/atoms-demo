@@ -3,7 +3,7 @@ import { getReadStore, getStore } from '@/lib/store';
 import { getClientIp, getOwner, resolveOwner } from '@/lib/owner';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { makeSlug } from '@/lib/slug';
-import { sseResponse } from '@/lib/sse';
+import { sseResponse, sseStream } from '@/lib/sse';
 import { dailyQuotaLimit } from '@/lib/contracts/policy';
 import {
   hashRequest,
@@ -12,12 +12,15 @@ import {
   releaseIdempotent,
   reserveIdempotent,
 } from '@/lib/idempotency';
-import { errorResponseFrom, jsonError } from '@/lib/errors';
+import { errorResponseFrom, isRetryable, jsonError, toErrorCode, toErrorMessage } from '@/lib/errors';
 import { enqueueAndStream } from '@/lib/jobs';
 import { holdCredits, refundRunCredits } from '@/lib/billing';
 import { recordTokenAction } from '@/lib/analytics';
 import { reapStale } from '@/lib/reaper';
-import type { ProjectDTO } from '@/lib/types';
+import { getProvider, resolveModel } from '@/lib/llm/models';
+import { HOME_CHAT_SYSTEM, HOME_INTENT_SYSTEM } from '@/lib/llm/prompts';
+import { heuristicHomeIntent, parseHomeIntentDecision, type HomeIntent } from '@/lib/agents/chat';
+import { sseEvent, type ProjectDTO, type SSEEvent } from '@/lib/types';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -39,7 +42,76 @@ export async function GET(request: NextRequest) {
   const seeds = await getReadStore()
     .listSeedProjects()
     .catch(() => store.listSeedProjects());
-  return Response.json({ mine, seeds }, { headers });
+  // 项目列表的 traceId 入口：每个项目的最近一次运行（进行中时回退 activeRunId）
+  const latestTraceIds: Record<string, string> = {};
+  const latest = await Promise.all(
+    mine.map(
+      async (p) => [p.id, (await store.getLatestRunId(p.id).catch(() => null)) ?? p.activeRunId ?? null] as const,
+    ),
+  );
+  for (const [projectId, runId] of latest) {
+    if (runId) latestTraceIds[projectId] = runId;
+  }
+  return Response.json({ mine, seeds, latestTraceIds }, { headers });
+}
+
+function emitEvent(emit: (event: SSEEvent) => void, event: Record<string, unknown> & { type: string }): void {
+  emit(sseEvent(event as unknown as Omit<SSEEvent, 'v' | 'ts'>));
+}
+
+async function classifyHomeIntent(prompt: string, signal: AbortSignal): Promise<HomeIntent> {
+  const spec = resolveModel('fast');
+  const provider = getProvider().provider;
+  let text = '';
+  for await (const chunk of provider.streamChat({
+    purpose: 'home_intent',
+    model: spec.model,
+    messages: [
+      { role: 'system', content: HOME_INTENT_SYSTEM },
+      { role: 'user', content: prompt },
+    ],
+    maxOutputTokens: 32,
+    signal,
+  })) {
+    if (chunk.type === 'text') text += chunk.text;
+  }
+  return parseHomeIntentDecision(text, prompt).intent;
+}
+
+/** 首页只读对话：问候 / 咨询由 Mike 直接流式回答，不创建项目、不扣配额 / 积分 */
+function homeChatStream(prompt: string, signal: AbortSignal): ReadableStream<Uint8Array> {
+  const spec = resolveModel('fast');
+  const provider = getProvider().provider;
+  return sseStream(async (emit, sig) => {
+    emitEvent(emit, { type: 'intent', intent: 'chat' });
+    try {
+      for await (const chunk of provider.streamChat({
+        purpose: 'home_chat',
+        model: spec.model,
+        messages: [
+          { role: 'system', content: HOME_CHAT_SYSTEM },
+          { role: 'user', content: prompt },
+        ],
+        maxOutputTokens: 512,
+        signal: sig,
+      })) {
+        if (chunk.type === 'text' && chunk.text) {
+          emitEvent(emit, { type: 'delta', agent: 'mike', text: chunk.text });
+        }
+      }
+    } catch (err) {
+      if (sig.aborted || (err instanceof Error && err.name === 'AbortError')) return;
+      const code = toErrorCode(err);
+      emitEvent(emit, {
+        type: 'error',
+        code,
+        message: toErrorMessage(err),
+        retryable: isRetryable(code),
+        traceId: crypto.randomUUID(),
+      });
+    }
+    if (!sig.aborted) emitEvent(emit, { type: 'chat_done' });
+  }, signal);
 }
 
 export async function POST(request: NextRequest) {
@@ -64,6 +136,7 @@ export async function POST(request: NextRequest) {
   let idemKey: string | null = null;
   let idemReserved = false;
   let createdProject: ProjectDTO | null = null;
+  let rateLimitChecked = false;
   const id = crypto.randomUUID();
   const slug = makeSlug();
   const runId = crypto.randomUUID();
@@ -84,13 +157,37 @@ export async function POST(request: NextRequest) {
           return jsonError('IDEMPOTENCY_CONFLICT', '相同的 Idempotency-Key 被用于不同的请求体', { traceId });
       }
 
+      // 首页由 Agent 自动判断：问候 / 咨询 → Mike 只读回答（不建项目）；明确的应用需求才进入创建流程
+      if (heuristicHomeIntent(prompt) === 'chat') {
+        const chatRl = await checkRateLimit(store, getClientIp(request));
+        if (!chatRl.ok) {
+          return jsonError('RATE_LIMITED', chatRl.message, {
+            traceId,
+            headers: { 'Retry-After': String(chatRl.retryAfterSec) },
+          });
+        }
+        rateLimitChecked = true;
+        let intent: HomeIntent = 'chat';
+        try {
+          intent = await classifyHomeIntent(prompt, request.signal);
+        } catch (err) {
+          if (request.signal.aborted || (err instanceof Error && err.name === 'AbortError')) {
+            return jsonError('CANCELLED', '请求已取消', { traceId, status: 499 });
+          }
+          intent = heuristicHomeIntent(prompt);
+        }
+        if (intent === 'chat') return sseResponse(homeChatStream(prompt, request.signal));
+      }
+
       // 2) 准入（限流 / 积分冻结 / 每日次数配额）：失败不占用幂等键
-      const rl = await checkRateLimit(store, getClientIp(request));
-      if (!rl.ok) {
-        return jsonError('RATE_LIMITED', rl.message, {
-          traceId,
-          headers: { 'Retry-After': String(rl.retryAfterSec) },
-        });
+      if (!rateLimitChecked) {
+        const rl = await checkRateLimit(store, getClientIp(request));
+        if (!rl.ok) {
+          return jsonError('RATE_LIMITED', rl.message, {
+            traceId,
+            headers: { 'Retry-After': String(rl.retryAfterSec) },
+          });
+        }
       }
 
       // 商业化：余额不足以冻结本次 run 预估积分时拒绝（余额为 0 不允许使用 agent）

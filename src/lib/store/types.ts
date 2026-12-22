@@ -239,6 +239,8 @@ export interface Store {
 
   addRun(input: AddRunInput): Promise<RunDTO>;
   listRuns(opts?: { limit?: number; projectId?: string; runId?: string }): Promise<RunDTO[]>;
+  /** 项目最近一次运行的 runId（= traceId）；无 runs 返回 null */
+  getLatestRunId(projectId: string): Promise<string | null>;
 
   /** 准入 hold：day 计数 +1（不超过 limit）；返回是否成功与当前用量 */
   consumeQuota(owner: string, limitPerDay: number, now?: number): Promise<QuotaResult>;

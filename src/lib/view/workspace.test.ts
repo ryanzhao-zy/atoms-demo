@@ -456,3 +456,47 @@ test('workspace: Healer 修复明细目标 + 取消动作', () => {
   assert.equal(healDiffTarget(state), null);
   assert.equal(state.flow.probeVersionId, null);
 });
+
+test('workspace: 统一对话 intent 事件（chat 只读回答 / edit 迭代修改）', () => {
+  let state = createWorkspaceState(
+    makeDetail({
+      project: makeProject({ status: 'ready', currentVersionId: 'v1-id' }),
+      versions: [makeVersion()],
+    }),
+  );
+  state = workspaceReducer(state, {
+    type: 'run/start',
+    kind: 'chat',
+    agent: 'mike',
+    label: '项目助理',
+    flow: 'edit',
+  });
+  assert.equal(state.run?.kind, 'chat');
+  assert.equal(state.project.status, 'ready');
+
+  state = workspaceReducer(state, { type: 'sse', event: sse({ type: 'intent', intent: 'chat' }) });
+  assert.equal(state.run?.kind, 'chat');
+  state = workspaceReducer(state, {
+    type: 'sse',
+    event: sse({ type: 'delta', agent: 'mike', text: '目前有这些功能' }),
+  });
+  assert.equal(state.run?.text, '目前有这些功能');
+  state = workspaceReducer(state, {
+    type: 'sse',
+    event: sse({ type: 'done', projectId: 'p1', status: 'ready' }),
+  });
+  assert.equal(state.project.status, 'ready');
+  state = workspaceReducer(state, { type: 'run/end' });
+
+  state = workspaceReducer(state, {
+    type: 'run/start',
+    kind: 'chat',
+    agent: 'mike',
+    label: '项目助理',
+    flow: 'edit',
+  });
+  state = workspaceReducer(state, { type: 'sse', event: sse({ type: 'intent', intent: 'edit' }) });
+  assert.equal(state.run?.kind, 'edit');
+  assert.equal(state.run?.agent, 'editor');
+  assert.equal(state.project.status, 'building');
+});

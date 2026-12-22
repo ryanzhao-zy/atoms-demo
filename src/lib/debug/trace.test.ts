@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildDebugTrace } from './trace.ts';
+import { summarizeProjectTraces, traceActionLabel, TRACE_KIND_LABELS } from '../traces.ts';
 import type { MessageDTO, PlanDTO, ProjectDTO, RunDTO, VersionMetaDTO } from '../types.ts';
 
 function makeProject(overrides: Partial<ProjectDTO> = {}): ProjectDTO {
@@ -313,4 +314,36 @@ test('buildDebugTrace: 缺基础版本 HTML / 消息时标记不可重放；失�
   const empty = buildDebugTrace({ runId: 'none', project: null, runs: [], versions: [], messages: [], plans: [] });
   assert.equal(empty.found, false);
   assert.equal(empty.summary, null);
+});
+
+test('summarizeProjectTraces: 按 runId 聚合成运行链路（时间倒序 / calls / kinds / 动作标签 / limit）', () => {
+  const runs: RunDTO[] = [
+    makeRun('r1', { runId: 'run-a', kind: 'triage', agent: 'mike', createdAt: 100 }),
+    makeRun('r2', { runId: 'run-a', kind: 'plan', agent: 'emma', createdAt: 200 }),
+    makeRun('r3', { runId: 'run-b', kind: 'build', createdAt: 300 }),
+    makeRun('r4', { runId: 'run-b', kind: 'probe', tool: 'runtime.probe', agent: null, model: null, createdAt: 400 }),
+    makeRun('r5', { runId: 'run-c', kind: 'edit', agent: 'editor', createdAt: 500 }),
+    makeRun('r6', { runId: 'run-d', kind: 'probe', tool: 'runtime.probe', agent: null, model: null, createdAt: 600 }),
+  ];
+  const traces = summarizeProjectTraces(runs);
+  assert.deepEqual(
+    traces.map((t) => t.runId),
+    ['run-d', 'run-c', 'run-b', 'run-a'],
+  );
+  const buildTrace = traces.find((t) => t.runId === 'run-b')!;
+  assert.equal(buildTrace.startedAt, 300);
+  assert.equal(buildTrace.endedAt, 400);
+  assert.equal(buildTrace.calls, 2);
+  assert.deepEqual(buildTrace.kinds, ['build', 'probe']);
+  assert.equal(traces.find((t) => t.runId === 'run-a')!.calls, 2);
+  assert.equal(summarizeProjectTraces(runs, 2).length, 2);
+  assert.deepEqual(summarizeProjectTraces([]), []);
+
+  assert.equal(traceActionLabel(['triage', 'plan', 'build']), '创建 / 规划');
+  assert.equal(traceActionLabel(['build', 'probe']), '构建');
+  assert.equal(traceActionLabel(['edit', 'probe']), '对话迭代');
+  assert.equal(traceActionLabel(['heal', 'probe']), '修复');
+  assert.equal(traceActionLabel(['plan']), '规划 / 重规划');
+  assert.equal(traceActionLabel(['probe']), '探测 / 校验');
+  assert.equal(TRACE_KIND_LABELS.validate, '校验');
 });

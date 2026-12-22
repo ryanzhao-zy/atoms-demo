@@ -2,6 +2,7 @@ import type { Blueprint, Plan } from '../types.ts';
 import type { ChatChunk, ChatRequest, LLMProvider } from './types.ts';
 import { deriveFallbackTitle } from './prompts.ts';
 import { applyMockEdit, applyMockHeal, buildMockApp } from './mock-template.ts';
+import { extractMockQuestion, heuristicHomeIntent, heuristicIntent } from '../agents/chat.ts';
 
 function delay(ms: number, signal?: AbortSignal): Promise<void> {
   if (ms <= 0) {
@@ -69,6 +70,47 @@ function extractHtmlFromUserMessage(userMsg: string): string {
   return m ? m[1] : '';
 }
 
+/** Mock 只读问答回复：从上下文里提取标题 / 版本 / 功能，让闭环测试能验证真实上下文装配 */
+export function buildMockChatReply(contextPrompt: string): string {
+  const question = extractMockQuestion(contextPrompt);
+  const title = /项目：([^\n]+)/.exec(contextPrompt)?.[1]?.trim() || '这个应用';
+  const version = /当前版本：v(\d+)/.exec(contextPrompt)?.[1];
+  const featuresBlock = /功能：\n((?:- [^\n]+\n?)+)/.exec(contextPrompt)?.[1] ?? '';
+  const features = featuresBlock
+    .split('\n')
+    .map((l) => l.replace(/^- /, '').trim())
+    .filter(Boolean)
+    .slice(0, 4);
+
+  if (/^(你好|您好|hi|hello|嗨|哈喽|在吗|嘿|谢谢|好的|收到)[!！。.,，~～\s]*$/i.test(question)) {
+    return `你好，我是 Mike。关于「${title}」${version ? `（当前 v${version}）` : ''}，可以问我功能、实现或使用方式；想改界面或功能，直接把修改要求告诉我就行。`;
+  }
+  if (/(功能|做什么|哪些|介绍|有什么|能干嘛)/.test(question)) {
+    const list =
+      features.length > 0 ? features.map((f) => `· ${f}`).join('\n') : '· 单页应用，可交互并保存在浏览器本地';
+    return `「${title}」目前${version ? `是 v${version}` : ''}，主要功能：\n${list}\n\n想调整哪一项，直接告诉我修改要求就行。`;
+  }
+  if (/(为什么|原理|实现|怎么|localStorage|数据)/.test(question)) {
+    return `「${title}」是一个单文件 HTML 应用：样式、脚本和数据都内联在页面里，数据保存在浏览器 localStorage，刷新后仍会保留。\n\n需要改交互或样式的话，直接说要求即可。`;
+  }
+  if (/(版本|历史|回滚|改了几次)/.test(question)) {
+    return `当前版本是 v${version ?? '1'}，可以在左侧版本时间线里切换预览、对比差异或回滚到历史版本。\n\n想改哪里，直接告诉我。`;
+  }
+  return `我在。关于「${title}」${version ? `（当前 v${version}）` : ''}，你可以问我功能、实现或使用方式；想改界面或功能，直接把修改要求告诉我，我交给 Alex 处理。`;
+}
+
+/** Mock 首页对话回复：问候 / 咨询 / 引导描述应用 */
+export function buildMockHomeChatReply(question: string): string {
+  const q = question.trim();
+  if (/^(你好|您好|hi|hello|嗨|哈喽|在吗|嘿)/i.test(q)) {
+    return '你好，我是 Mike。告诉我你想做什么应用，我会分诊组队、让 Emma / Bob 出方案，确认后由 Alex 构建并自检。想做什么应用？';
+  }
+  if (/(能做什么|可以做什么|能帮我做什么|能干什么|你是谁|怎么用|如何使用|帮助|help)/i.test(q)) {
+    return '我是 Mike，可以把一句话想法变成可用的网页应用：分诊组队、可编辑计划、构建与自检、迭代回滚和发布。想做什么应用？直接描述给我就行。';
+  }
+  return '收到。直接把想做的应用告诉我（例如“做一个支持分类和搜索的待办清单”），我就召集小队开始规划。';
+}
+
 export interface MockProviderOptions {
   chunkDelayMs?: number;
   chunkSize?: number;
@@ -87,7 +129,15 @@ export function createMockProvider(options: MockProviderOptions = {}): LLMProvid
     const lastUser = [...req.messages].reverse().find((m) => m.role === 'user')?.content ?? '';
     let output = '';
 
-    if (req.purpose === 'triage') {
+    if (req.purpose === 'home_intent') {
+      output = JSON.stringify({ intent: heuristicHomeIntent(lastUser) });
+    } else if (req.purpose === 'home_chat') {
+      output = buildMockHomeChatReply(lastUser);
+    } else if (req.purpose === 'intent') {
+      output = JSON.stringify({ intent: heuristicIntent(lastUser) });
+    } else if (req.purpose === 'chat') {
+      output = buildMockChatReply(lastUser);
+    } else if (req.purpose === 'triage') {
       output = JSON.stringify(buildMockTriage(lastUser.replace(/^用户需求：/, '')), null, 2);
     } else if (req.purpose === 'plan') {
       const prompt = (lastUser.match(/用户需求：([\s\S]*?)(\n\n|$)/)?.[1] ?? lastUser).trim();
@@ -121,8 +171,20 @@ export function createMockProvider(options: MockProviderOptions = {}): LLMProvid
     }
 
     const promptChars = req.messages.reduce((n, m) => n + m.content.length, 0);
-    const step = req.purpose === 'triage' || req.purpose === 'plan' || req.purpose === 'blueprint' ? 48 : chunkSize;
-    const firstDelay = req.purpose === 'build' ? chunkDelayMs * 10 : chunkDelayMs * 3;
+    const step =
+      req.purpose === 'intent' ||
+      req.purpose === 'home_intent' ||
+      req.purpose === 'triage' ||
+      req.purpose === 'plan' ||
+      req.purpose === 'blueprint'
+        ? 48
+        : chunkSize;
+    const firstDelay =
+      req.purpose === 'build'
+        ? chunkDelayMs * 10
+        : req.purpose === 'intent' || req.purpose === 'home_intent'
+          ? chunkDelayMs
+          : chunkDelayMs * 3;
     await delay(firstDelay, req.signal);
 
     for (let i = 0; i < output.length; i += step) {

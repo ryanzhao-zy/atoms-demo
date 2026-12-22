@@ -3,6 +3,7 @@ import { getStore } from '@/lib/store';
 import { getOwner } from '@/lib/owner';
 import { jsonError } from '@/lib/errors';
 import { requestCancelRun } from '@/lib/jobs';
+import type { ProjectStatus } from '@/lib/types';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -34,6 +35,22 @@ export async function POST(request: NextRequest, ctx: Ctx) {
   }
   const runId = typeof body.runId === 'string' && body.runId ? body.runId : project.activeRunId;
   if (!runId) return jsonError('STATE_CONFLICT', '当前没有可取消的运行', { traceId });
-  const cancelRequested = await requestCancelRun(store, id, runId);
-  return Response.json({ ok: true, runId, cancelRequested });
+  let cancelRequested = await requestCancelRun(store, id, runId);
+  // 等待取消收口（worker / orchestrator 的 CAS 与事件写入通常很快），避免调用方立即读详情时仍看到 building
+  const deadline = Date.now() + 1500;
+  let status: ProjectStatus = project.status;
+  while (Date.now() < deadline) {
+    const fresh = await store.getProject(id).catch(() => null);
+    if (!fresh) break;
+    status = fresh.status;
+    if (status !== 'building' && status !== 'verifying' && status !== 'healing' && status !== 'planning') {
+      break;
+    }
+    if (fresh.activeRunId !== runId) break;
+    if (cancelRequested === 0) {
+      cancelRequested = await requestCancelRun(store, id, runId).catch(() => 0);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  return Response.json({ ok: true, runId, cancelRequested, status });
 }

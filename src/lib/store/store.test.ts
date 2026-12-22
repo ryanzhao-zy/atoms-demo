@@ -190,6 +190,18 @@ async function runContract(label: string, store: Store) {
   assert.equal(buildRun.ttftMs, 800);
   assert.equal(buildRun.costEst, 0.01);
   assert.equal((await store.listRuns({ runId: 'run-2' })).length, 2);
+  assert.equal(await store.getLatestRunId('p1'), 'run-2');
+  assert.equal(await store.getLatestRunId('p2'), null);
+  await store.addRun({
+    projectId: 'p1',
+    runId: 'run-3',
+    kind: 'edit',
+    agent: 'editor',
+    status: 'succeeded',
+    now: nowT + 2,
+  });
+  assert.equal(await store.getLatestRunId('p1'), 'run-3');
+  assert.equal(await store.getLatestRunId('missing'), null);
 
   // 6) quotas：consume → 超限 → refund → 可再用
   const q1 = await store.consumeQuota('owner-1', 2, nowT);

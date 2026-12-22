@@ -905,6 +905,13 @@ export function createSqliteStore(db: SqliteDb): Store {
       return rows.map(toRun);
     },
 
+    async getLatestRunId(projectId: string): Promise<string | null> {
+      const row = db
+        .prepare('SELECT run_id FROM runs WHERE project_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1')
+        .get(projectId) as unknown as { run_id: string } | undefined;
+      return row?.run_id ?? null;
+    },
+
     async consumeQuota(owner: string, limitPerDay: number, now = Date.now()): Promise<QuotaResult> {
       const day = dayKey(now);
       db.prepare(

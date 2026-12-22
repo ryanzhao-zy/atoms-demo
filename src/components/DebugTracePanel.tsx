@@ -89,6 +89,8 @@ const KIND_STYLE: Record<string, string> = {
   retry: 'border-warn/30 bg-warn/10 text-warn',
   validate: 'border-line-2 bg-panel-2 text-muted',
   probe: 'border-line-2 bg-panel-2 text-muted',
+  intent: 'border-line-2 bg-panel-2 text-muted',
+  chat: 'border-accent/30 bg-accent/10 text-accent',
 };
 
 const TRACE_STATUS_LABEL: Record<string, string> = {
@@ -245,11 +247,11 @@ export default function DebugTracePanel({ token, initialTraceId, onTraceChange, 
             ，并一键带入模板调试台试跑。
           </p>
           <p className="mt-2 text-[11px] text-dim">
-            可以从{' '}
+            可以从项目列表卡片的 traceId 栏、项目详情页顶部的「运行链路」按钮、失败提示卡片上的「查看链路调试」，或{' '}
             <Link href="/admin" className="text-accent underline underline-offset-2">
               线上运维台
             </Link>{' '}
-            的 runId 列，或失败提示卡片上的「查看链路调试」进入。
+            的 runId 列进入。
           </p>
         </div>
       )}

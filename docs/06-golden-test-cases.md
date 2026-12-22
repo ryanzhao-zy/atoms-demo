@@ -30,11 +30,11 @@
 | L4 HTTP 冒烟 | `scripts/smoke.mjs` | 26 | `pnpm smoke`（需 mock 服务） |
 | L4.5 核心接口压测 | `scripts/perf-api.mjs` | 9 场景 · 784 请求 | `pnpm perf:api`（需 mock 服务） |
 | L4.6 Web 端性能验收 | `scripts/perf-web.mjs` | 8 项检查 | `pnpm perf:web`（需 mock 服务 + 本机 Chrome/Edge） |
-| L5 浏览器 E2E | `scripts/e2e.mjs` | 24 | `pnpm e2e`（需 mock 服务 + 本机 Chrome/Edge） |
+| L5 浏览器 E2E | `scripts/e2e.mjs` | 25 | `pnpm e2e`（需 mock 服务 + 本机 Chrome/Edge） |
 | L6 活体评测 | `scripts/eval.mjs` + `docs/eval/prompts.json` | 10 | `pnpm eval` |
 | L7 真实模型自检 | `scripts/live-check.mjs` | 1 条链路（`--edit` 含迭代） | `pnpm check:live --edit` |
 
-> `pnpm golden` 是 L1–L3 的快速确定性门禁（36 项，无网络、无需起服务）；`pnpm test` 共 132 项（含 `pnpm golden` 36 项 + L3.5 10 项 + L3.6 6 项 + L3.7 3 项 + 其余模块单测）。
+> `pnpm golden` 是 L1–L3 的快速确定性门禁（36 项，无网络、无需起服务）；`pnpm test` 共 139 项（含 `pnpm golden` 36 项 + L3.5 10 项 + L3.6 6 项 + L3.7 3 项 + 其余模块单测）。
 
 ## 2. 确定性黄金集（L1–L3）
 
@@ -66,7 +66,8 @@
 ### L3 · 幂等、存储与基础设施
 
 - **幂等**（4 项）：无记录 lookup + hash 稳定；占位后重放（`Idempotent-Replayed: 1`）/ 冲突；失败 release 后可重新占位；并发同 key 仅 1 个 proceed。
-- **存储共享契约**（SQLite 内存库 + PGlite 真实 PG 引擎跑同一套断言）：项目 CRUD / owner 与 seed 过滤 / CAS fencing / 消息 / 版本号与计划号唯一递增 / runs / 配额 hold-refund / 幂等占位与回滚 / reaper 回收超时与过期计划 / 级联删除 / `ping`；基础设施 `jobs` 入队-领取-心跳-取消-完成、租约过期重领与超限 failed、`run_events` 递增 id / after / runId 过滤 / prune、`rate_limits` 原子累加与清理；`wallets / credit_ledger` 原子记账与幂等；`analytics_events` 消费 token 动作 PV/UV 聚合（今日 / 区间 / 累计、跨动作去重合计、actions 白名单过滤、空动作列表）、默认 UTC dayKey、prune。
+- **存储共享契约**（SQLite 内存库 + PGlite 真实 PG 引擎跑同一套断言）：项目 CRUD / owner 与 seed 过滤 / CAS fencing / 消息 / 版本号与计划号唯一递增 / runs / `getLatestRunId`（最近一次运行 traceId，无 runs 为 null）/ 配额 hold-refund / 幂等占位与回滚 / reaper 回收超时与过期计划 / 级联删除 / `ping`；基础设施 `jobs` 入队-领取-心跳-取消-完成、租约过期重领与超限 failed、`run_events` 递增 id / after / runId 过滤 / prune、`rate_limits` 原子累加与清理；`wallets / credit_ledger` 原子记账与幂等；`analytics_events` 消费 token 动作 PV/UV 聚合（今日 / 区间 / 累计、跨动作去重合计、actions 白名单过滤、空动作列表）、默认 UTC dayKey、prune。
+- **运行链路摘要单测**（`src/lib/debug/trace.test.ts`）：`summarizeProjectTraces` 按 runId 聚合（时间倒序 / startedAt·endedAt / calls / kinds / limit）与 `traceActionLabel` 动作标签；详情接口 `traces` 与项目列表 `latestTraceIds` 由 smoke / E2E 覆盖。
 - **基础设施单测**（10 项，ADR-003）：`rate-limit`（IP 小时 / 全站日窗口与 `Retry-After`）、`cache`（TTL / LRU / 并发 `getOrSet` / ETag）、`apm`（OTLP payload、traceId 复用 runId、未配置 no-op）、`jobs/worker`（执行 + 事件流回放、`afterId` 续传、入队取消、运行中 abort 取消）。
 - **商业化计费单测**（6 项，ADR-004）：`token→积分` 换算与各动作 hold 预估；Mock 充值码（错误码 / 套餐 / 正确 `ADMIN_TOKEN` 入账且不落码）；余额 0 禁止冻结与同 runId 幂等；worker 收口结算 / 取消全额退回；reaper 回收退回 hold；settle / refund 幂等。
 - **埋点单测**（3 项，ADR-005）：分析时区自然日 / 区间起始日 / 5 类动作清单；报告聚合（固定动作顺序、无数据补 0、合计透传）；`recordTokenAction` → 报告端到端（SQLite，种子跳过、非白名单事件过滤、保留期默认值）。
@@ -75,9 +76,9 @@
 
 覆盖：health live/ready/别名；首页 200；余额 0 → 402 `INSUFFICIENT_CREDITS`；充值码错误 401 / 正确入账与 `recharge` 流水；创建（review）SSE 事件序与 `v/ts` 封套；`Idempotency-Key` 重放 / 冲突；详情 plans + runs；SSE 事件回放（`Last-Event-ID` / `after`）；计划 edit / approve / replan；`/probe` ok 切 current；`raw` bridge=1/0 与发布页 `/p/:slug`；`/publish` pinned / latest；`/messages` 迭代生成 v2；`/probe` runtime-error → Healer 自愈 v3 并移除 bug；自愈熔断 409；`/rollback` 保留历史；失败请求不占用幂等键；手动修复闭环；`/api/admin/runs` 鉴权 + summary + runs；`GET /api/admin/analytics`（401 鉴权 / 固定 5 类消费 token 动作 / planning·build·edit·heal 的 PV·UV 均被记录 / 合计）；统一错误信封（400/404 + traceId）；种子项目（fast + probe ok）进入 Gallery；种子项目跨 owner 删除 404；项目重命名（PATCH owner / 长度 / 空白归一）与删除（DELETE 列表移除）。SQLite 与 Postgres（`pnpm pg:test-server` + `DATABASE_URL` + `PG_POOL_MAX=1`）两端均通过。
 
-## 4. 浏览器 E2E（L5 · `pnpm e2e`，24 项）
+## 4. 浏览器 E2E（L5 · `pnpm e2e`，25 项）
 
-覆盖：首页渲染；`/billing` 余额 0 → 错误充值码 → 充值到账与流水；生成（review）停在审批卡；编辑计划批准 → 构建 → 客户端探测 → ready + 跨 origin 隔离 / localStorage / 交互；体验链路（LaunchSequence → PlanCard → StageRail → BuildSketch → ProbeHud → 预览揭晓）；消息 hover 再编辑；刷新持久化；注入 bug → 探测捕获 → Healer 自愈 v3 → 复验 ready；HealCard 修复中 / 已修复；Heal 修复明细 diff；建议条版本对比；版本胶片 hover 预览；版本预览与恢复（历史保留）；取消链路（AbortSignal + 取消 toast 含返还提示 + 旧版本保留）；发布分享卡；发布 pinned 与 `/p/[slug]`；发布 toast / 粒子；查看源码；`/admin` 鉴权 + summary + runs；`/admin` Token 消耗动作 PV/UV 表（规划 / 构建 / 迭代 / 修复今日 PV·UV 实时可见，5 类动作行 + 合计）；移动端协作 / 预览切换 + 版本抽屉；390px 首页 / 项目页无横向溢出；reduced-motion 星尘静止与历史恢复无揭晓；全程无控制台错误 / 未捕获异常 / hydration 警告。
+覆盖：首页渲染；`/billing` 余额 0 → 错误充值码 → 充值到账与流水；生成（review）停在审批卡；编辑计划批准 → 构建 → 客户端探测 → ready + 跨 origin 隔离 / localStorage / 交互；体验链路（LaunchSequence → PlanCard → StageRail → BuildSketch → ProbeHud → 预览揭晓）；消息 hover 再编辑；刷新持久化；注入 bug → 探测捕获 → Healer 自愈 v3 → 复验 ready；HealCard 修复中 / 已修复；Heal 修复明细 diff；建议条版本对比；版本胶片 hover 预览；版本预览与恢复（历史保留）；取消链路（AbortSignal + 取消 toast 含返还提示 + 旧版本保留）；发布分享卡；发布 pinned 与 `/p/[slug]`；发布 toast / 粒子；查看源码；`/admin` 鉴权 + summary + runs；`/admin` Token 消耗动作 PV/UV 表（规划 / 构建 / 迭代 / 修复今日 PV·UV 实时可见，5 类动作行 + 合计）；traceId 入口（详情页顶部「运行链路」弹窗：完整 traceId / 动作标签 / 复制 / Trace 调试链接；项目列表卡片最近链路复制 / 调试入口）；移动端协作 / 预览切换 + 版本抽屉；390px 首页 / 项目页无横向溢出；reduced-motion 星尘静止与历史恢复无揭晓；全程无控制台错误 / 未捕获异常 / hydration 警告。
 
 ## 5. 活体评测（L6 · 10 条 prompts）
 
@@ -89,7 +90,7 @@
 2. **HTTP 冒烟**：mock 服务下 `pnpm smoke`（26 项）全过；存储层改动用 `pg:test-server` + `DATABASE_URL` 在 Postgres 端复跑；
 3. **核心接口压测**：mock 服务下 `pnpm perf:api`（9 场景 · 784 请求，P95 与错误率门禁）全过；CI 已接入；
 4. **Web 端性能验收**：mock 服务下 `pnpm perf:web`（8 项检查：TTFB / FCP / LCP / CLS、长任务、rAF、交互响应、移动端无溢出、reduced-motion）全过；CI 已接入；完整路径 / 慢网 / live 验收按 [上线收尾与性能专项](09-上线收尾与性能专项.md) 上线前执行；
-5. **浏览器 E2E**：`pnpm e2e`（24 项）全过；
+5. **浏览器 E2E**：`pnpm e2e`（25 项）全过；
 6. **真实模型**：提示词 / 模型 / 校验策略改动 → `pnpm eval`（可运行率 ≥ 95%）；端点 / 环境变量改动 → `pnpm check:live --edit`；
 7. 任一 P0 用例失败 = 阻断提交 / 发布；P1 失败需记录原因与修复计划。
 
@@ -97,11 +98,11 @@
 
 | 命令 | 结果 |
 |---|---|
-| `pnpm golden` / `pnpm test` | ✅ 36 / 36；✅ 132 / 132 |
+| `pnpm golden` / `pnpm test` | ✅ 36 / 36；✅ 139 / 139 |
 | `pnpm typecheck` / `pnpm build` / `pnpm lint` / `pnpm format:check` | ✅ |
 | `pnpm smoke`（mock，SQLite；含计费准入 402、充值码、消费 token 动作 PV/UV 报告、重命名 / 删除、队列 worker、事件回放） | ✅ 26 / 26 |
 | `pnpm smoke`（mock，Postgres / PGlite，`PG_POOL_MAX=1`） | ✅ 26 / 26 |
-| `pnpm e2e` | ✅ 24 / 24（取消链路走 `/cancel`；`/admin` 含 Token 消耗动作 PV/UV 表） |
+| `pnpm e2e` | ✅ 25 / 25（取消链路走 `/cancel`；`/admin` 含 Token 消耗动作 PV/UV 表；含详情页运行链路弹窗与项目列表 traceId 入口） |
 | `pnpm perf:api`（mock，SQLite 隔离库；2026-12-22 本地实测） | ✅ 9 / 9 场景 · 784 请求（健康 / raw 缓存 / 详情 / 事件回放 / admin / debug / probe 409） |
 | `pnpm perf:web`（mock，SQLite 隔离库；2026-12-22 本地实测） | ✅ 8 / 8 项（首页 / 工作台 TTFB·FCP·LCP·CLS·长任务·rAF、发布交互、390px 无溢出、reduced-motion） |
 | `pnpm eval`（live）/ `pnpm check:live` | 历史记录见 [评测报告](eval/report-2026-12-21-live-baseline.md) 与 README（本次未重跑，避免消耗额度） |

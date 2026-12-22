@@ -317,13 +317,25 @@ export function useWorkspaceRuns({
   );
 
   const stop = useCallback(() => {
-    // 服务端任务与 SSE 订阅已解耦：先显式请求取消（worker abort + CAS 收口 + 配额返还），再中止本地流
+    // 服务端任务与 SSE 订阅已解耦：先显式请求取消（服务端等待收口返回后再中止本地流，避免界面先提示已取消、后台仍处于 building）
+    const ctrl = abortRef.current;
+    let aborted = false;
+    const abortLocal = () => {
+      if (aborted) return;
+      aborted = true;
+      ctrl?.abort();
+    };
+    const timer = window.setTimeout(abortLocal, 1500);
     void fetch(`/api/projects/${projectId}/cancel`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: '{}',
-    }).catch(() => {});
-    abortRef.current?.abort();
+    })
+      .catch(() => {})
+      .finally(() => {
+        window.clearTimeout(timer);
+        abortLocal();
+      });
   }, [projectId]);
 
   return { startRun, triggerProbe, stop, probingRef, busyRef };

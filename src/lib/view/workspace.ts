@@ -10,6 +10,7 @@ import type {
   VersionDTO,
   VersionMetaDTO,
 } from '../types.ts';
+import { AGENT_LABELS } from '../types.ts';
 import { formatRunError } from './copy.ts';
 import type { StageRailInput } from './stageRail.ts';
 
@@ -18,7 +19,7 @@ import type { StageRailInput } from './stageRail.ts';
  * 服务端 7 状态机是事实源；这里把 DTO + SSE 事件归约成可渲染状态与本轮流程信号。
  */
 
-export type RunKindUi = 'plan' | 'build' | 'edit' | 'heal' | 'probe';
+export type RunKindUi = 'plan' | 'build' | 'edit' | 'heal' | 'probe' | 'chat';
 
 export interface ActiveRunState {
   kind: RunKindUi;
@@ -179,6 +180,20 @@ function reduceSse(state: WorkspaceState, event: SSEEvent): WorkspaceState {
   switch (event.type) {
     case 'project':
       return state;
+    case 'intent': {
+      if (!state.run) return state;
+      if (event.intent === 'edit') {
+        return {
+          ...state,
+          run: { ...state.run, kind: 'edit', agent: 'editor', label: AGENT_LABELS.editor },
+          project: { ...state.project, status: 'building' },
+        };
+      }
+      return {
+        ...state,
+        run: { ...state.run, kind: 'chat', agent: 'mike', label: '项目助理' },
+      };
+    }
     case 'stage': {
       const run = applyHealStage(state.run, event.agent, event.label);
       const isHealer = event.agent === 'healer';

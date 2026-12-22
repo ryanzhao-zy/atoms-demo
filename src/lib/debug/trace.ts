@@ -103,6 +103,9 @@ function buildReplay(
       blockedReason: run.tool ? '工具 / 校验步骤为只读记录，不支持重放' : '非模型调用步骤，不支持重放',
     };
   }
+  if (run.kind === 'intent' || run.kind === 'chat') {
+    return { replay: null, blockedReason: '项目对话步骤为只读问答，暂不支持重放' };
+  }
   const agent = run.agent;
   if (!isDebugAgentKey(agent)) {
     return { replay: null, blockedReason: '未知角色，无法重建上下文' };
@@ -155,6 +158,7 @@ function actionLabel(spans: readonly TraceSpan[]): string {
   if (kinds.has('triage')) return '创建 · 规划';
   if (kinds.has('plan') && !kinds.has('build') && !kinds.has('edit')) return '重新规划';
   if (kinds.has('edit')) return '迭代修改';
+  if (kinds.has('chat')) return '项目问答';
   if (kinds.has('build')) return '批准 · 构建';
   if (kinds.has('heal')) return '手动修复';
   if (kinds.has('probe')) return '运行时探测';
