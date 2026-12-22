@@ -1,0 +1,12 @@
+node_modules
+.next
+out
+build
+data
+.screenshots
+coverage
+pnpm-lock.yaml
+next-env.d.ts
+public
+docs
+*.md

@@ -36,14 +36,22 @@ export default function AdminClient() {
   const [runs, setRuns] = useState<RunDTO[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [traceQuery, setTraceQuery] = useState('');
 
   const load = useCallback(async (tk: string) => {
     if (!tk.trim()) return;
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`/api/admin/runs?limit=300`, { headers: { 'x-admin-token': tk.trim() }, cache: 'no-store' });
-      const data = (await res.json().catch(() => null)) as { summary?: Summary; runs?: RunDTO[]; error?: { message?: string } } | null;
+      const res = await fetch(`/api/admin/runs?limit=300`, {
+        headers: { 'x-admin-token': tk.trim() },
+        cache: 'no-store',
+      });
+      const data = (await res.json().catch(() => null)) as {
+        summary?: Summary;
+        runs?: RunDTO[];
+        error?: { message?: string };
+      } | null;
       if (!res.ok) {
         setError(data?.error?.message ?? `请求失败（${res.status}）`);
         setSummary(null);
@@ -124,20 +132,58 @@ export default function AdminClient() {
             加载
           </button>
           {summary && (
-            <button type="button" onClick={() => void load(token)} className="rounded-lg border border-line-2 bg-panel-2 px-3 py-2 text-xs text-muted hover:text-ink">
+            <button
+              type="button"
+              onClick={() => void load(token)}
+              className="rounded-lg border border-line-2 bg-panel-2 px-3 py-2 text-xs text-muted hover:text-ink"
+            >
               刷新
             </button>
           )}
+          <form
+            className="ml-auto flex items-center gap-1.5"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const id = traceQuery.trim();
+              if (id) window.location.href = `/debug?trace=${encodeURIComponent(id)}`;
+            }}
+          >
+            <input
+              value={traceQuery}
+              onChange={(e) => setTraceQuery(e.target.value)}
+              placeholder="traceId（= runId）"
+              aria-label="traceId 查询"
+              spellCheck={false}
+              className="w-44 rounded-lg border border-line bg-panel px-2.5 py-2 font-mono text-[11px] text-ink outline-none placeholder:text-dim focus:border-accent/60"
+            />
+            <button
+              type="submit"
+              disabled={!traceQuery.trim()}
+              className="rounded-lg border border-line-2 bg-panel-2 px-2.5 py-2 text-xs text-muted transition hover:text-ink disabled:opacity-40"
+            >
+              追踪
+            </button>
+          </form>
         </div>
 
-        {error && <div className="mt-3 rounded-xl border border-err/30 bg-err/10 px-3 py-2 text-sm text-err">{error}</div>}
+        {error && (
+          <div className="mt-3 rounded-xl border border-err/30 bg-err/10 px-3 py-2 text-sm text-err">{error}</div>
+        )}
 
         {summary && (
           <>
             <section className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
               <Stat label="今日 runs" value={String(summary.today)} sub={`累计 ${summary.total}`} />
-              <Stat label="成功率" value={`${(summary.successRate * 100).toFixed(1)}%`} sub={`成功 ${summary.succeeded} · 失败 ${summary.failed}`} />
-              <Stat label="LLM P50 / P95 / P99" value={`${ms(summary.p50Ms)} / ${ms(summary.p95Ms)}`} sub={`P99 ${ms(summary.p99Ms)}`} />
+              <Stat
+                label="成功率"
+                value={`${(summary.successRate * 100).toFixed(1)}%`}
+                sub={`成功 ${summary.succeeded} · 失败 ${summary.failed}`}
+              />
+              <Stat
+                label="LLM P50 / P95 / P99"
+                value={`${ms(summary.p50Ms)} / ${ms(summary.p95Ms)}`}
+                sub={`P99 ${ms(summary.p99Ms)}`}
+              />
               <Stat label="TTFT P50" value={ms(summary.ttftP50Ms)} sub="首 token" />
               <Stat label="成本估算" value={String(summary.totalCost)} sub={`${summary.totalTokens} tokens`} />
               <Stat label="自愈 runs" value={String(summary.healRuns)} sub="kind = heal" />
@@ -147,7 +193,10 @@ export default function AdminClient() {
               <section className="mt-4 flex flex-wrap items-center gap-2 text-xs">
                 <span className="text-dim">失败原因 Top：</span>
                 {summary.errorTop.map((e) => (
-                  <span key={e.code} className="rounded-full border border-err/25 bg-err/10 px-2.5 py-1 font-mono text-[11px] text-err">
+                  <span
+                    key={e.code}
+                    className="rounded-full border border-err/25 bg-err/10 px-2.5 py-1 font-mono text-[11px] text-err"
+                  >
                     {e.code} × {e.count}
                   </span>
                 ))}
@@ -175,30 +224,52 @@ export default function AdminClient() {
                 <tbody>
                   {runs.map((r) => (
                     <tr key={r.id} className="border-b border-line/60 last:border-0">
-                      <td className="whitespace-nowrap px-3 py-2 font-mono text-[11px] text-dim">{new Date(r.createdAt).toLocaleTimeString('zh-CN', { hour12: false })}</td>
+                      <td className="whitespace-nowrap px-3 py-2 font-mono text-[11px] text-dim">
+                        {new Date(r.createdAt).toLocaleTimeString('zh-CN', { hour12: false })}
+                      </td>
                       <td className="px-3 py-2 font-mono text-ink">{r.kind}</td>
                       <td className="px-3 py-2 text-muted">
                         {r.agent ?? '—'}
                         {r.tool ? ` · ${r.tool}` : ''}
                       </td>
                       <td className="px-3 py-2">
-                        <span className={cn('rounded px-1.5 py-0.5 text-[10px] font-medium', r.status === 'succeeded' ? 'bg-ok/15 text-ok' : r.status === 'failed' ? 'bg-err/15 text-err' : 'bg-warn/15 text-warn')}>
+                        <span
+                          className={cn(
+                            'rounded px-1.5 py-0.5 text-[10px] font-medium',
+                            r.status === 'succeeded'
+                              ? 'bg-ok/15 text-ok'
+                              : r.status === 'failed'
+                                ? 'bg-err/15 text-err'
+                                : 'bg-warn/15 text-warn',
+                          )}
+                        >
                           {r.status}
                         </span>
                       </td>
-                      <td className="max-w-[140px] truncate px-3 py-2 font-mono text-[11px] text-muted" title={r.model ?? ''}>
+                      <td
+                        className="max-w-[140px] truncate px-3 py-2 font-mono text-[11px] text-muted"
+                        title={r.model ?? ''}
+                      >
                         {r.model ?? '—'}
                       </td>
                       <td className="px-3 py-2 font-mono text-[11px] text-dim">{r.promptVersion || '—'}</td>
                       <td className="whitespace-nowrap px-3 py-2 font-mono text-[11px] text-muted">
                         {r.promptTokens}+{r.completionTokens}
                       </td>
-                      <td className="whitespace-nowrap px-3 py-2 font-mono text-[11px] text-muted">{ms(r.durationMs)}</td>
+                      <td className="whitespace-nowrap px-3 py-2 font-mono text-[11px] text-muted">
+                        {ms(r.durationMs)}
+                      </td>
                       <td className="whitespace-nowrap px-3 py-2 font-mono text-[11px] text-muted">{ms(r.ttftMs)}</td>
                       <td className="px-3 py-2 font-mono text-[11px] text-muted">{r.costEst}</td>
                       <td className="px-3 py-2 font-mono text-[11px] text-err">{r.errorCode ?? '—'}</td>
-                      <td className="px-3 py-2 font-mono text-[10px] text-dim" title={r.runId}>
-                        {r.runId.slice(0, 8)}
+                      <td className="px-3 py-2 font-mono text-[10px]" title={r.runId}>
+                        <Link
+                          href={`/debug?trace=${encodeURIComponent(r.runId)}`}
+                          className="text-accent underline decoration-accent/40 underline-offset-2 transition hover:decoration-accent"
+                          aria-label={`追踪 runId ${r.runId}`}
+                        >
+                          {r.runId.slice(0, 8)}
+                        </Link>
                       </td>
                     </tr>
                   ))}

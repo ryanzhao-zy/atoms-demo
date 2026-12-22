@@ -1,5 +1,5 @@
 import { NextRequest } from 'next/server';
-import { getStore } from '@/lib/store';
+import { getReadStore, getStore } from '@/lib/store';
 import { jsonError } from '@/lib/errors';
 import { reapStale } from '@/lib/reaper';
 
@@ -23,17 +23,26 @@ export async function GET(request: NextRequest) {
   const store = getStore();
   await reapStale(store).catch(() => {});
   const limit = Math.min(1000, Math.max(1, Number(request.nextUrl.searchParams.get('limit')) || 300));
-  const runs = await store.listRuns({ limit });
+  // 报表类读走只读副本（未配置 DATABASE_READ_URL 时即主库）；副本异常时回退主库，弱一致性可接受
+  const runs = await getReadStore()
+    .listRuns({ limit })
+    .catch(() => store.listRuns({ limit }));
 
   const llmKinds = new Set(['triage', 'plan', 'build', 'edit', 'heal']);
   const llmRuns = runs.filter((r) => llmKinds.has(r.kind));
   const succeeded = runs.filter((r) => r.status === 'succeeded').length;
   const failed = runs.filter((r) => r.status === 'failed').length;
   const durations = llmRuns.map((r) => r.durationMs).sort((a, b) => a - b);
-  const ttfts = llmRuns.map((r) => r.ttftMs).filter((n) => n > 0).sort((a, b) => a - b);
+  const ttfts = llmRuns
+    .map((r) => r.ttftMs)
+    .filter((n) => n > 0)
+    .sort((a, b) => a - b);
   const errorCounts = new Map<string, number>();
   for (const r of runs) if (r.errorCode) errorCounts.set(r.errorCode, (errorCounts.get(r.errorCode) ?? 0) + 1);
-  const errorTop = [...errorCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([code, count]) => ({ code, count }));
+  const errorTop = [...errorCounts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 8)
+    .map(([code, count]) => ({ code, count }));
   const todayStart = new Date();
   todayStart.setHours(0, 0, 0, 0);
   const summary = {

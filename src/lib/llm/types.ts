@@ -6,8 +6,7 @@ export interface ChatMessage {
 export type ChatPurpose = 'triage' | 'plan' | 'blueprint' | 'build' | 'edit' | 'heal';
 
 export type ChatChunk =
-  | { type: 'text'; text: string }
-  | { type: 'usage'; promptTokens: number; completionTokens: number };
+  { type: 'text'; text: string } | { type: 'usage'; promptTokens: number; completionTokens: number };
 
 export interface ChatRequest {
   purpose: ChatPurpose;

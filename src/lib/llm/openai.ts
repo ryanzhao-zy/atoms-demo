@@ -27,7 +27,12 @@ export function parseCompletionJson(data: string): ParsedChunk {
   const rec = obj as Record<string, unknown>;
   if (rec.error) {
     const e = rec.error;
-    const message = typeof e === 'string' ? e : typeof e === 'object' && e && 'message' in e ? String((e as { message: unknown }).message) : JSON.stringify(e);
+    const message =
+      typeof e === 'string'
+        ? e
+        : typeof e === 'object' && e && 'message' in e
+          ? String((e as { message: unknown }).message)
+          : JSON.stringify(e);
     return { error: message };
   }
   const out: ParsedChunk = {};
@@ -154,7 +159,11 @@ export function createOpenAIProvider(options: OpenAIProviderOptions): LLMProvide
         if (parsed.finishReason) finishReason = parsed.finishReason;
         if (parsed.text) yield { type: 'text', text: parsed.text };
         if (parsed.usage) {
-          yield { type: 'usage', promptTokens: parsed.usage.promptTokens, completionTokens: parsed.usage.completionTokens };
+          yield {
+            type: 'usage',
+            promptTokens: parsed.usage.promptTokens,
+            completionTokens: parsed.usage.completionTokens,
+          };
         }
       };
 
@@ -179,7 +188,10 @@ export function createOpenAIProvider(options: OpenAIProviderOptions): LLMProvide
         yield* handleLine(buf);
       }
       if (finishReason === 'length') {
-        throw new AppError('模型输出达到 max_tokens 上限被截断，请重试（或调大 LLM_MAX_OUTPUT_TOKENS）', 'LLM_TRUNCATED');
+        throw new AppError(
+          '模型输出达到 max_tokens 上限被截断，请重试（或调大 LLM_MAX_OUTPUT_TOKENS）',
+          'LLM_TRUNCATED',
+        );
       }
     } finally {
       dispose();

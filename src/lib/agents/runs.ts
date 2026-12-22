@@ -3,7 +3,9 @@ import type { Store } from '../store/types.ts';
 import type { AgentId, ModelRole, RunKind, ToolName } from '../types.ts';
 import { PROMPT_VERSION } from '../contracts/policy.ts';
 import { estimateCost, resolveModel } from '../llm/models.ts';
-import { AppError, toErrorCode } from '../errors.ts';
+import { toErrorCode } from '../errors.ts';
+import { exportSpan, startSpan } from '../apm.ts';
+import { canUseTool } from './registry.ts';
 
 export interface Deps {
   store: Store;
@@ -53,6 +55,18 @@ export interface CallLLMOpts {
 export async function callLLM(opts: CallLLMOpts): Promise<LLMResult> {
   const spec = resolveModel(opts.modelRole);
   const startedAt = Date.now();
+  const span = startSpan(
+    'llm.chat',
+    {
+      project_id: opts.projectId,
+      run_id: opts.runId,
+      agent: opts.agent,
+      purpose: opts.purpose,
+      model_role: opts.modelRole,
+      model: spec.model,
+    },
+    { traceId: opts.runId },
+  );
   let ttftMs = 0;
   let text = '';
   let promptTokens = 0;
@@ -92,14 +106,24 @@ export async function callLLM(opts: CallLLMOpts): Promise<LLMResult> {
         costEst,
         durationMs,
         ttftMs,
-        metaJson: opts.meta ? JSON.stringify({ ...opts.meta, purpose: opts.purpose, role: opts.modelRole }) : JSON.stringify({ purpose: opts.purpose, role: opts.modelRole }),
+        metaJson: opts.meta
+          ? JSON.stringify({ ...opts.meta, purpose: opts.purpose, role: opts.modelRole })
+          : JSON.stringify({ purpose: opts.purpose, role: opts.modelRole }),
       })
       .catch(() => {});
+    span.end({
+      prompt_tokens: promptTokens,
+      completion_tokens: completionTokens,
+      duration_ms: durationMs,
+      ttft_ms: ttftMs,
+      cost_est: costEst,
+    });
     return { text, model: spec.model, promptTokens, completionTokens, costEst, durationMs, ttftMs };
   } catch (err) {
     const durationMs = Date.now() - startedAt;
     const code = toErrorCode(err);
     const aborted = err instanceof Error && err.name === 'AbortError';
+    span.fail(err, { duration_ms: durationMs, error_code: code, aborted });
     await opts.deps.store
       .addRun({
         projectId: opts.projectId,
@@ -137,6 +161,26 @@ export interface ToolRunInput {
 
 /** 确定性工具 / 校验 / 探测的 trace 行（best-effort，不阻塞主流程） */
 export async function recordToolRun(input: ToolRunInput): Promise<void> {
+  // 工具白名单（ADR-002）：带 agent 的工具调用必须在该角色的允许列表内
+  if (input.agent && !canUseTool(input.agent, input.tool)) return;
+  const finishedAt = Date.now();
+  exportSpan({
+    name: `tool.${input.tool}`,
+    traceId: input.runId,
+    startTimeMs: finishedAt - Math.max(0, input.durationMs),
+    endTimeMs: finishedAt,
+    attributes: {
+      project_id: input.projectId,
+      run_id: input.runId,
+      agent: input.agent ?? undefined,
+      tool: input.tool,
+      kind: input.kind,
+      ok: input.ok,
+      error_code: input.errorCode ?? undefined,
+    },
+    status: input.ok ? 'ok' : 'error',
+    errorMessage: input.ok ? undefined : (input.errorCode ?? 'tool failed'),
+  });
   await input.deps.store
     .addRun({
       projectId: input.projectId,
@@ -151,8 +195,4 @@ export async function recordToolRun(input: ToolRunInput): Promise<void> {
       metaJson: input.meta ? JSON.stringify(input.meta) : null,
     })
     .catch(() => {});
-}
-
-export function abortIfNeeded(signal: AbortSignal): void {
-  if (signal.aborted) throw new AppError('请求已取消', 'CANCELLED');
 }

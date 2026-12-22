@@ -50,7 +50,8 @@ export function parseDebugInput(raw: unknown): ParsedDebugRequest {
   if (rawPlan !== undefined && rawPlan !== null && rawPlan !== '') {
     let planValue: unknown = rawPlan;
     if (typeof rawPlan === 'string') {
-      if (rawPlan.length > DEBUG_LIMITS.planJson) return { ok: false, message: `产品计划过长（上限 ${DEBUG_LIMITS.planJson} 字符）` };
+      if (rawPlan.length > DEBUG_LIMITS.planJson)
+        return { ok: false, message: `产品计划过长（上限 ${DEBUG_LIMITS.planJson} 字符）` };
       try {
         planValue = JSON.parse(rawPlan) as unknown;
       } catch {
@@ -63,7 +64,8 @@ export function parseDebugInput(raw: unknown): ParsedDebugRequest {
       } catch {
         return { ok: false, message: '产品计划无法序列化' };
       }
-      if (serialized.length > DEBUG_LIMITS.planJson) return { ok: false, message: `产品计划过长（上限 ${DEBUG_LIMITS.planJson} 字符）` };
+      if (serialized.length > DEBUG_LIMITS.planJson)
+        return { ok: false, message: `产品计划过长（上限 ${DEBUG_LIMITS.planJson} 字符）` };
     }
     const normalized = normalizeDebugPlan(planValue);
     if (!normalized) return { ok: false, message: '产品计划需要至少包含 title 或 summary（字符串）' };

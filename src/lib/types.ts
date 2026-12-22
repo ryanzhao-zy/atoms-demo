@@ -1,20 +1,22 @@
 // ─── v1.0 契约类型（ADR-002）──────────────────────────────────────────────────
 
 export type AgentId =
-  | 'mike' | 'emma' | 'bob' | 'alex' | 'editor' | 'healer' // v1.0 启用
-  | 'judge' | 'iris' | 'sarah' | 'adrian' | 'david'; // 预留
+  | 'mike'
+  | 'emma'
+  | 'bob'
+  | 'alex'
+  | 'editor'
+  | 'healer' // v1.0 启用
+  | 'judge'
+  | 'iris'
+  | 'sarah'
+  | 'adrian'
+  | 'david'; // 预留
 
 export type ModelRole = 'fast' | 'coder' | 'judge' | 'research';
 
 export type ProjectStatus =
-  | 'planning'
-  | 'awaiting_approval'
-  | 'building'
-  | 'verifying'
-  | 'healing'
-  | 'ready'
-  | 'error'
-  | 'racing'; // 预留 v1.1
+  'planning' | 'awaiting_approval' | 'building' | 'verifying' | 'healing' | 'ready' | 'error' | 'racing'; // 预留 v1.1
 
 export type VersionKind = 'initial' | 'edit' | 'heal';
 export type PublishMode = 'latest' | 'pinned';
@@ -23,23 +25,55 @@ export type RunKind = 'triage' | 'plan' | 'build' | 'edit' | 'heal' | 'validate'
 export type RunStatus = 'succeeded' | 'failed' | 'cancelled';
 
 export type ErrorCode =
-  | 'INVALID_ARGUMENT' | 'UNAUTHENTICATED' | 'FORBIDDEN' | 'NOT_FOUND'
-  | 'IDEMPOTENCY_CONFLICT' | 'STATE_CONFLICT' | 'CONFIRM_EXPIRED'
-  | 'QUOTA_EXCEEDED' | 'RATE_LIMITED'
-  | 'LLM_AUTH' | 'LLM_RATE_LIMIT' | 'LLM_TIMEOUT' | 'LLM_TRUNCATED' | 'LLM_BAD_OUTPUT'
-  | 'VALIDATION_FAILED' | 'RETRY_EXHAUSTED' | 'PROBE_TIMEOUT' | 'PROBE_RUNTIME_ERROR' | 'HEAL_BUDGET_EXHAUSTED'
-  | 'INTERRUPTED' | 'CANCELLED' | 'INTERNAL'
-  | 'CLOUD_UNAVAILABLE' | 'DEPLOY_FAILED' | 'RACE_FAILED';
+  | 'INVALID_ARGUMENT'
+  | 'UNAUTHENTICATED'
+  | 'FORBIDDEN'
+  | 'NOT_FOUND'
+  | 'IDEMPOTENCY_CONFLICT'
+  | 'STATE_CONFLICT'
+  | 'CONFIRM_EXPIRED'
+  | 'QUOTA_EXCEEDED'
+  | 'RATE_LIMITED'
+  | 'LLM_AUTH'
+  | 'LLM_RATE_LIMIT'
+  | 'LLM_TIMEOUT'
+  | 'LLM_TRUNCATED'
+  | 'LLM_BAD_OUTPUT'
+  | 'VALIDATION_FAILED'
+  | 'RETRY_EXHAUSTED'
+  | 'PROBE_TIMEOUT'
+  | 'PROBE_RUNTIME_ERROR'
+  | 'HEAL_BUDGET_EXHAUSTED'
+  | 'INTERRUPTED'
+  | 'CANCELLED'
+  | 'INTERNAL'
+  | 'CLOUD_UNAVAILABLE'
+  | 'DEPLOY_FAILED'
+  | 'RACE_FAILED';
 
 export type ArtifactType =
-  | 'TriageResult' | 'Brief' | 'Plan' | 'Blueprint' | 'AppArtifact' | 'VerifyReport' | 'HumanDecision' | 'Instruction';
+  'TriageResult' | 'Brief' | 'Plan' | 'Blueprint' | 'AppArtifact' | 'VerifyReport' | 'HumanDecision' | 'Instruction';
 
 export type ToolName =
-  | 'project.read' | 'app.write' | 'html.validate' | 'runtime.probe' | 'version.snapshot'
-  | 'element.edit' | 'race.score' | 'version.diff'
-  | 'cloud.data.list' | 'cloud.data.read' | 'cloud.data.write' | 'cloud.deploy.preview' | 'cloud.deploy.prod'
+  | 'project.read'
+  | 'app.write'
+  | 'html.validate'
+  | 'runtime.probe'
+  | 'version.snapshot'
+  | 'element.edit'
+  | 'race.score'
+  | 'version.diff'
+  | 'cloud.data.list'
+  | 'cloud.data.read'
+  | 'cloud.data.write'
+  | 'cloud.deploy.preview'
+  | 'cloud.deploy.prod'
   | 'project.export_github'
-  | 'research.search' | 'analytics.query' | 'workspace.fs' | 'workspace.terminal' | 'workspace.build';
+  | 'research.search'
+  | 'analytics.query'
+  | 'workspace.fs'
+  | 'workspace.terminal'
+  | 'workspace.build';
 
 // ─── 产物 ─────────────────────────────────────────────────────────────────────
 
@@ -189,6 +223,40 @@ export interface ProjectDetailDTO {
   plans: PlanDTO[];
 }
 
+// ─── 基础设施：持久化任务队列 / 事件日志 ──────────────────────────────────────────
+
+export type JobKind = 'planning' | 'build' | 'replan' | 'edit' | 'probe' | 'heal';
+export type JobStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
+
+export interface JobDTO {
+  id: string;
+  projectId: string;
+  runId: string;
+  kind: JobKind;
+  payload: Record<string, unknown>;
+  status: JobStatus;
+  attempts: number;
+  maxAttempts: number;
+  availableAt: number;
+  leaseExpiresAt: number | null;
+  workerId: string | null;
+  cancelRequested: boolean;
+  lastError: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface RunEventDTO {
+  /** 全局单调递增事件 id，用作 SSE `id:` 与 `Last-Event-ID` 游标 */
+  id: number;
+  projectId: string;
+  runId: string | null;
+  type: string;
+  /** 完整 SSE 事件 JSON（封套 v/ts/type/…） */
+  payload: string;
+  createdAt: number;
+}
+
 // ─── 标签 ─────────────────────────────────────────────────────────────────────
 
 export const AGENT_LABELS: Record<AgentId, string> = {
@@ -229,7 +297,13 @@ interface SSEBase {
 export type SSEEvent =
   | (SSEBase & { type: 'project'; project: { id: string; slug: string; title: string } })
   | (SSEBase & { type: 'stage'; agent: AgentId; status: 'start' | 'done'; label: string })
-  | (SSEBase & { type: 'triage'; complexity: TriageComplexity; roles: TriageRole[]; skipped: TriageRole[]; summary: string })
+  | (SSEBase & {
+      type: 'triage';
+      complexity: TriageComplexity;
+      roles: TriageRole[];
+      skipped: TriageRole[];
+      summary: string;
+    })
   | (SSEBase & { type: 'plan_draft'; planId: string; plan: Plan; status: 'draft' })
   | (SSEBase & { type: 'plan_approved'; planId: string; edited: boolean; auto: boolean })
   | (SSEBase & { type: 'delta'; agent: AgentId; text: string })
@@ -237,7 +311,7 @@ export type SSEEvent =
   | (SSEBase & { type: 'probe_request'; versionId: string; windowMs: number })
   | (SSEBase & { type: 'heal'; trigger: 'static' | 'probe'; attempt: number; ok: boolean })
   | (SSEBase & { type: 'version'; version: VersionDTO })
-  | (SSEBase & { type: 'error'; code: ErrorCode; message: string; retryable?: boolean })
+  | (SSEBase & { type: 'error'; code: ErrorCode; message: string; retryable?: boolean; traceId?: string })
   | (SSEBase & { type: 'done'; projectId: string; status: ProjectStatus; versionId?: string });
 
 // 事件构造函数：统一补齐 v / ts

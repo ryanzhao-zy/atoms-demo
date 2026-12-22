@@ -385,8 +385,8 @@ td .cell-sub,.st-cell .cell-sub{display:block;font-family:var(--font-mono);font-
             </tr>
             <tr>
               <th scope="row">存储</th>
-              <td>SQLite / Postgres 双驱动平权，同一份契约测试（PGlite 跑真实 PG 引擎）</td>
-              <td>本地零依赖、线上一个 <code>DATABASE_URL</code> 切换；新表 / 新列在两边 + migration + 契约测试同步改</td>
+              <td>本地默认 SQLite（<code>node:sqlite</code>，零依赖 / 可离线），线上 <code>DATABASE_URL</code> 切 PostgreSQL（<code>pg</code> Pool，Neon）；同一 <code>Store</code> 接口 + 共享契约测试（SQLite 与 PGlite 真实 PG 引擎跑同一份断言）</td>
+              <td>为什么不全用 Postgres：本地免装服务 / 免网络、评审开箱即跑，单机卷与 CI 轻量；为什么线上不用 SQLite：Serverless / 多实例文件不持久、无法共享；代价：每条查询与迁移双实现 + 契约对齐，不依赖单库独有特性；新表 / 新列两边 + migration + 契约测试同步改</td>
             </tr>
             <tr>
               <th scope="row">可观测</th>

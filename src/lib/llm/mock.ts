@@ -47,9 +47,7 @@ export function buildMockTriage(prompt: string) {
     ...(complex ? [{ id: 'bob', reason: '复杂需求需要架构蓝图' }] : []),
     { id: 'alex', reason: '实现并交付应用' },
   ];
-  const skipped = [
-    ...(complex ? [] : [{ id: 'bob', reason: '需求简单，无需架构蓝图' }]),
-  ];
+  const skipped = [...(complex ? [] : [{ id: 'bob', reason: '需求简单，无需架构蓝图' }])];
   return { complexity, roles, skipped, summary: complex ? 'Emma 规划、Bob 出蓝图、Alex 构建' : 'Emma 规划、Alex 构建' };
 }
 
@@ -113,7 +111,10 @@ export function createMockProvider(options: MockProviderOptions = {}): LLMProvid
       const healed = applyMockHeal(html);
       if (!healed.fixed) {
         const notice = '\n<!-- mock-heal: no-op -->';
-        output = '```html\n' + (html.includes('</body>') ? html.replace(/<\/body>/i, `${notice}\n</body>`) : html + notice) + '\n```';
+        output =
+          '```html\n' +
+          (html.includes('</body>') ? html.replace(/<\/body>/i, `${notice}\n</body>`) : html + notice) +
+          '\n```';
       } else {
         output = '```html\n' + healed.html + '\n```';
       }

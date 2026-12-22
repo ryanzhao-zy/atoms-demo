@@ -5,8 +5,8 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import {
   ArrowRight,
-  Check,
   CircleAlert,
+  ExternalLink,
   Layers,
   ListTodo,
   LoaderCircle,
@@ -19,32 +19,54 @@ import {
   Zap,
   type LucideIcon,
 } from 'lucide-react';
-import type { AgentId, Plan, ProjectDTO, SSEEvent, TriageResult } from '@/lib/types';
-import { AGENT_NAMES } from '@/lib/types';
+import type { ProjectDTO, SSEEvent } from '@/lib/types';
 import { streamPost } from '@/lib/client/sse';
 import { versionRawUrl } from '@/lib/client/preview';
+import { navigateWithTransition } from '@/lib/client/viewTransition';
+import { formatRunError } from '@/lib/view/copy';
 import { cn, timeAgo } from '@/lib/client-utils';
 import { Logo, ModeBadge } from '@/components/Brand';
+import { Starfield } from '@/components/motion/Starfield';
+import { LaunchSequence, type LaunchActiveState } from '@/components/studio/LaunchSequence';
+import { toast } from '@/components/studio/toast';
 
 interface LlmInfo {
   mode: 'mock' | 'live';
   model: string;
 }
 
-const EXAMPLES: { icon: LucideIcon; label: string; prompt: string }[] = [
-  { icon: ListTodo, label: '待办清单', prompt: '做一个极简待办清单，支持分类、状态筛选和进度统计' },
-  { icon: Wallet, label: '记账本', prompt: '做一个极简记账本，记录每天的收支并按分类统计本月支出' },
-  { icon: Timer, label: '番茄钟', prompt: '做一个番茄钟专注计时器，25 分钟专注加 5 分钟休息，记录今天完成了几个番茄' },
-  { icon: Vote, label: '投票器', prompt: '做一个团队投票器，可以添加选项并实时查看每个选项的得票进度条' },
-  { icon: UserRound, label: '个人主页', prompt: '做一个简约的个人作品集主页，展示个人简介、技能标签和 3 个项目卡片' },
+const EXAMPLES: { icon: LucideIcon; label: string; promise: string; prompt: string }[] = [
+  {
+    icon: ListTodo,
+    label: '待办清单',
+    promise: '分类 / 筛选 / 进度',
+    prompt: '做一个极简待办清单，支持分类、状态筛选和进度统计',
+  },
+  {
+    icon: Wallet,
+    label: '记账本',
+    promise: '收支 / 月度统计',
+    prompt: '做一个极简记账本，记录每天的收支并按分类统计本月支出',
+  },
+  {
+    icon: Timer,
+    label: '番茄钟',
+    promise: '25+5 / 今日统计',
+    prompt: '做一个番茄钟专注计时器，25 分钟专注加 5 分钟休息，记录今天完成了几个番茄',
+  },
+  {
+    icon: Vote,
+    label: '投票器',
+    promise: '选项 / 得票进度',
+    prompt: '做一个团队投票器，可以添加选项并实时查看每个选项的得票进度条',
+  },
+  {
+    icon: UserRound,
+    label: '个人主页',
+    promise: '简介 / 作品卡',
+    prompt: '做一个简约的个人作品集主页，展示个人简介、技能标签和 3 个项目卡片',
+  },
 ];
-
-interface ActiveState {
-  stages: { agent: AgentId; label: string; status: 'run' | 'done' }[];
-  triage: TriageResult | null;
-  plan: Plan | null;
-  text: string;
-}
 
 const STATUS_BADGE: Partial<Record<ProjectDTO['status'], { label: string; cls: string }>> = {
   planning: { label: '规划中', cls: 'bg-warn/15 text-warn' },
@@ -60,8 +82,10 @@ export default function HomeClient({ llmMode }: { llmMode: LlmInfo }) {
   const [prompt, setPrompt] = useState('');
   const [mode, setMode] = useState<'review' | 'fast'>('review');
   const [creating, setCreating] = useState(false);
-  const [active, setActive] = useState<ActiveState | null>(null);
+  const [stopping, setStopping] = useState(false);
+  const [active, setActive] = useState<LaunchActiveState | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [errorTraceId, setErrorTraceId] = useState<string | null>(null);
   const [elapsed, setElapsed] = useState(0);
   const [mine, setMine] = useState<ProjectDTO[]>([]);
   const [seeds, setSeeds] = useState<ProjectDTO[]>([]);
@@ -69,8 +93,8 @@ export default function HomeClient({ llmMode }: { llmMode: LlmInfo }) {
 
   const abortRef = useRef<AbortController | null>(null);
   const startedAtRef = useRef(0);
-  const streamRef = useRef<HTMLPreElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const pidRef = useRef<string | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -96,11 +120,6 @@ export default function HomeClient({ llmMode }: { llmMode: LlmInfo }) {
     return () => window.clearInterval(id);
   }, [creating]);
 
-  useEffect(() => {
-    const el = streamRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [active?.text]);
-
   async function submit(raw?: string) {
     const text = (raw ?? prompt).trim();
     if (creating) return;
@@ -110,20 +129,24 @@ export default function HomeClient({ llmMode }: { llmMode: LlmInfo }) {
       return;
     }
     setError(null);
+    setErrorTraceId(null);
+    setStopping(false);
     setCreating(true);
     setActive(null);
     setElapsed(0);
     startedAtRef.current = Date.now();
+    pidRef.current = null;
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     const idemKey = crypto.randomUUID();
 
     let failedMessage: string | null = null;
+    let failedTraceId: string | null = null;
     let navigated = false;
     const go = (pid: string) => {
       if (navigated) return;
       navigated = true;
-      router.push(`/project/${pid}`);
+      navigateWithTransition(router, `/project/${pid}`);
     };
 
     try {
@@ -133,35 +156,52 @@ export default function HomeClient({ llmMode }: { llmMode: LlmInfo }) {
         {
           signal: ctrl.signal,
           headers: { 'Idempotency-Key': idemKey },
+          onResponse: (r) => {
+            const pid = r.headers.get('x-project-id');
+            if (pid) pidRef.current = pid;
+          },
           onEvent: (ev: SSEEvent) => {
             if (ev.type === 'project') {
-              // 记录 project id 供后续事件使用
               pidRef.current = ev.project.id;
             } else if (ev.type === 'stage') {
               setActive((prev) => {
-                const base: ActiveState = prev ?? { stages: [], triage: null, plan: null, text: '' };
+                const base: LaunchActiveState = prev ?? { stages: [], triage: null, plan: null, text: '' };
                 const others = base.stages.filter((s) => s.agent !== ev.agent);
-                return { ...base, stages: [...others, { agent: ev.agent, label: ev.label, status: ev.status === 'done' ? 'done' : 'run' }] };
+                return {
+                  ...base,
+                  stages: [
+                    ...others,
+                    { agent: ev.agent, label: ev.label, status: ev.status === 'done' ? 'done' : 'run' },
+                  ],
+                };
               });
             } else if (ev.type === 'triage') {
               setActive((prev) => {
-                const base: ActiveState = prev ?? { stages: [], triage: null, plan: null, text: '' };
-                return { ...base, triage: { complexity: ev.complexity, roles: ev.roles, skipped: ev.skipped, summary: ev.summary } };
+                const base = prev ?? { stages: [], triage: null, plan: null, text: '' };
+                return {
+                  ...base,
+                  triage: { complexity: ev.complexity, roles: ev.roles, skipped: ev.skipped, summary: ev.summary },
+                };
               });
             } else if (ev.type === 'plan_draft') {
-              setActive((prev) => (prev ? { ...prev, plan: ev.plan } : { stages: [], triage: null, plan: ev.plan, text: '' }));
+              setActive((prev) =>
+                prev ? { ...prev, plan: ev.plan } : { stages: [], triage: null, plan: ev.plan, text: '' },
+              );
             } else if (ev.type === 'delta') {
-              setActive((prev) => (prev ? { ...prev, text: (prev.text + ev.text).slice(-2600) } : prev));
+              setActive((prev) => (prev ? { ...prev, text: (prev.text + ev.text).slice(-160000) } : prev));
             } else if (ev.type === 'probe_request') {
               if (pidRef.current) go(pidRef.current);
             } else if (ev.type === 'error') {
-              failedMessage = ev.message;
+              failedMessage = formatRunError(ev.code, ev.message);
+              failedTraceId = ev.traceId ?? null;
             } else if (ev.type === 'done') {
               if (ev.status === 'awaiting_approval' || ev.status === 'verifying' || ev.status === 'ready') {
                 go(ev.projectId);
               } else {
+                setStopping(false);
                 setCreating(false);
                 setError(failedMessage ?? '生成失败，请重试');
+                setErrorTraceId(failedTraceId);
               }
             }
           },
@@ -171,17 +211,27 @@ export default function HomeClient({ llmMode }: { llmMode: LlmInfo }) {
       if (json?.projectId) go(json.projectId);
     } catch (err) {
       if (err instanceof Error && err.name === 'AbortError') {
-        setError('已取消生成');
+        setError(formatRunError('CANCELLED', '已取消生成'));
+        toast.info('已取消本次生成 · 若占用每日额度将自动返还');
       } else {
         setError(err instanceof Error ? err.message : '生成失败，请重试');
       }
+      setStopping(false);
       setCreating(false);
     }
   }
 
-  const pidRef = useRef<string | null>(null);
-
   function stop() {
+    if (stopping) return;
+    setStopping(true);
+    toast.info('正在取消本次生成…');
+    if (pidRef.current) {
+      void fetch(`/api/projects/${pidRef.current}/cancel`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      }).catch(() => {});
+    }
     abortRef.current?.abort();
   }
 
@@ -189,6 +239,12 @@ export default function HomeClient({ llmMode }: { llmMode: LlmInfo }) {
     <div className="relative min-h-screen overflow-x-hidden">
       <div className="pointer-events-none absolute inset-0 bg-hero-glow" />
       <div className="pointer-events-none absolute inset-0 bg-dots opacity-40 [mask-image:linear-gradient(to_bottom,black,transparent_55%)]" />
+      <div
+        className="pointer-events-none absolute inset-x-0 top-0 h-[560px] overflow-hidden [mask-image:radial-gradient(ellipse_at_50%_30%,black_20%,transparent_75%)]"
+        aria-hidden="true"
+      >
+        <Starfield className="h-full w-full" count={120} opacity={0.45} />
+      </div>
 
       <header className="relative z-10 mx-auto flex max-w-5xl items-center justify-between px-5 py-5">
         <Link href="/" className="transition-opacity hover:opacity-90">
@@ -204,88 +260,103 @@ export default function HomeClient({ llmMode }: { llmMode: LlmInfo }) {
 
       <main className="relative z-10 mx-auto max-w-5xl px-5 pb-24">
         {/* Hero */}
-        <section className="mx-auto max-w-3xl pb-8 pt-8 text-center sm:pt-14">
+        <section className="motion-page-enter mx-auto max-w-3xl pt-8 pb-8 text-center sm:pt-14">
           <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-line bg-panel/70 px-3 py-1 text-xs text-muted backdrop-blur">
-            <span className="size-1.5 rounded-full bg-ok" />
-            多 Agent 协作 · 分诊 → 计划审批 → 构建 → 自检 / 自愈
+            <span className="size-1.5 rounded-full bg-ok" />多 Agent 协作 · 分诊 → 计划审批 → 构建 → 自检 / 自愈
           </div>
-          <h1 className="text-balance text-4xl font-semibold leading-[1.12] tracking-tight sm:text-5xl">
+          <h1 className="text-4xl leading-[1.12] font-semibold tracking-tight text-balance sm:text-5xl">
             把一句话，
             <br className="sm:hidden" />
             <span className="text-gradient">变成真正能用的网页应用</span>
           </h1>
-          <p className="mx-auto mt-4 max-w-xl text-pretty text-[15px] leading-relaxed text-muted">
+          <p className="mx-auto mt-4 max-w-xl text-[15px] leading-relaxed text-pretty text-muted">
             Mike 分诊组队，Emma / Bob 出方案，你确认后 Alex 构建并自检；运行时错误自动修复。每一步可见、可回退、可度量。
           </p>
         </section>
 
-        {/* Composer */}
-        <section className="mx-auto max-w-3xl">
-          <div className="rounded-2xl border border-line bg-panel/85 p-2 shadow-[0_24px_70px_-36px_rgba(139,108,255,.55)] backdrop-blur">
-            <textarea
-              ref={textareaRef}
-              value={prompt}
-              onChange={(e) => setPrompt(e.target.value)}
-              onKeyDown={(e) => {
-                if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
-                  e.preventDefault();
-                  void submit();
-                }
-              }}
-              rows={3}
-              disabled={creating}
-              placeholder="描述你想做的应用，例如：一个支持分类和搜索的极简待办清单…"
-              className="w-full resize-none bg-transparent px-3 py-2.5 text-[15px] leading-relaxed text-ink outline-none placeholder:text-dim disabled:opacity-60"
-            />
-            <div className="flex items-center justify-between gap-2 px-1.5 pb-1">
-              <div className="flex items-center gap-1 rounded-lg border border-line bg-bg/60 p-0.5 text-xs">
-                <button
-                  type="button"
-                  disabled={creating}
-                  onClick={() => setMode('review')}
-                  className={cn('rounded-md px-2.5 py-1 transition', mode === 'review' ? 'bg-panel-3 text-ink' : 'text-dim hover:text-muted')}
-                  title="先产出可编辑计划，确认后再构建"
-                >
-                  计划确认
-                </button>
-                <button
-                  type="button"
-                  disabled={creating}
-                  onClick={() => setMode('fast')}
-                  className={cn('inline-flex items-center gap-1 rounded-md px-2.5 py-1 transition', mode === 'fast' ? 'bg-panel-3 text-ink' : 'text-dim hover:text-muted')}
-                  title="自动批准计划，一步直达构建"
-                >
-                  <Zap className="size-3" />
-                  一步直达
-                </button>
+        {/* Composer（focus 时环形流光描边） */}
+        <section className="motion-page-enter mx-auto max-w-3xl" style={{ animationDelay: '60ms' }}>
+          <div
+            className="composer-glow relative overflow-hidden rounded-2xl bg-line/80 p-px shadow-[0_24px_70px_-36px_rgba(139,108,255,.55)]"
+            data-active={creating ? 'true' : undefined}
+          >
+            <div className="composer-glow-ring" aria-hidden="true" />
+            <div className="relative rounded-[15px] bg-panel/95 p-2 backdrop-blur">
+              <textarea
+                ref={textareaRef}
+                value={prompt}
+                onChange={(e) => setPrompt(e.target.value)}
+                onKeyDown={(e) => {
+                  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                    e.preventDefault();
+                    void submit();
+                  }
+                }}
+                rows={3}
+                disabled={creating}
+                placeholder="描述你想做的应用，越具体越好；例如：一个支持分类和搜索的极简待办清单…"
+                className="w-full resize-none bg-transparent px-3 py-2.5 text-[15px] leading-relaxed text-ink outline-none placeholder:text-dim disabled:opacity-60"
+              />
+              <div className="flex items-center justify-between gap-2 px-1.5 pb-1">
+                <div className="flex items-center gap-1 rounded-lg border border-line bg-bg/60 p-0.5 text-xs">
+                  <button
+                    type="button"
+                    disabled={creating}
+                    onClick={() => setMode('review')}
+                    className={cn(
+                      'rounded-md px-2.5 py-1 transition',
+                      mode === 'review' ? 'bg-panel-3 text-ink' : 'text-dim hover:text-muted',
+                    )}
+                    title="先产出可编辑计划，确认后再构建"
+                  >
+                    计划确认
+                  </button>
+                  <button
+                    type="button"
+                    disabled={creating}
+                    onClick={() => setMode('fast')}
+                    className={cn(
+                      'inline-flex items-center gap-1 rounded-md px-2.5 py-1 transition',
+                      mode === 'fast' ? 'bg-panel-3 text-ink' : 'text-dim hover:text-muted',
+                    )}
+                    title="自动批准计划，一步直达构建"
+                  >
+                    <Zap className="size-3" />
+                    一步直达
+                  </button>
+                </div>
+                {creating ? (
+                  <button
+                    type="button"
+                    onClick={stop}
+                    disabled={stopping}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-line-2 bg-panel-2 px-4 py-2 text-sm font-medium text-muted transition hover:border-err/40 hover:text-err disabled:cursor-wait disabled:opacity-70"
+                  >
+                    {stopping ? (
+                      <LoaderCircle className="size-3.5 animate-spin" />
+                    ) : (
+                      <Square className="size-3.5 fill-current" />
+                    )}
+                    {stopping ? '正在取消…' : '停止生成'}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void submit()}
+                    className="btn-gradient inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold text-white transition disabled:opacity-50"
+                  >
+                    <Sparkles className="size-4" />
+                    生成应用
+                    <ArrowRight className="size-4" />
+                  </button>
+                )}
               </div>
-              {creating ? (
-                <button
-                  type="button"
-                  onClick={stop}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-line-2 bg-panel-2 px-4 py-2 text-sm font-medium text-muted transition hover:border-err/40 hover:text-err"
-                >
-                  <Square className="size-3.5 fill-current" />
-                  停止生成
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => void submit()}
-                  className="btn-gradient inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold text-white transition disabled:opacity-50"
-                >
-                  <Sparkles className="size-4" />
-                  生成应用
-                  <ArrowRight className="size-4" />
-                </button>
-              )}
             </div>
           </div>
 
-          {/* Example chips */}
-          <div className="mt-3.5 flex flex-wrap items-center justify-center gap-2">
-            <span className="text-xs text-dim">试试：</span>
-            {EXAMPLES.map((ex) => {
+          {/* 灵感种子 */}
+          <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+            {EXAMPLES.map((ex, index) => {
               const Icon = ex.icon;
               return (
                 <button
@@ -295,84 +366,55 @@ export default function HomeClient({ llmMode }: { llmMode: LlmInfo }) {
                   onClick={() => {
                     setPrompt(ex.prompt);
                     setError(null);
+                    setErrorTraceId(null);
                     textareaRef.current?.focus();
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-line bg-panel/70 px-3 py-1.5 text-xs text-muted transition hover:border-accent/40 hover:bg-accent/10 hover:text-ink disabled:opacity-50"
+                  title={ex.prompt}
+                  style={{ animationDelay: `${120 + index * 40}ms` }}
+                  className="motion-page-enter group flex items-center gap-2.5 rounded-xl border border-line bg-panel/70 px-3 py-2.5 text-left transition hover:-translate-y-0.5 hover:border-accent/40 hover:bg-accent/10 disabled:opacity-50"
                 >
-                  <Icon className="size-3.5 text-accent" />
-                  {ex.label}
+                  <span className="grid size-7 shrink-0 place-items-center rounded-lg border border-line bg-bg/60 text-accent transition group-hover:scale-105">
+                    <Icon className="size-3.5" />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block truncate text-xs font-medium text-ink">{ex.label}</span>
+                    <span className="block truncate text-[10px] text-dim" aria-hidden="true">
+                      {ex.promise}
+                    </span>
+                  </span>
                 </button>
               );
             })}
           </div>
 
-          {/* Active generation panel */}
-          {creating && (
-            <div className="animate-fade-up mt-5 rounded-2xl border border-line bg-panel p-4">
-              <div className="flex items-center gap-2">
-                <LoaderCircle className="size-4 animate-spin text-accent" />
-                <span className="text-sm font-medium text-ink">{active?.plan?.title || '正在分诊与规划…'}</span>
-                <span className="ml-auto font-mono text-xs text-dim">{(elapsed / 1000).toFixed(1)}s</span>
-              </div>
-
-              <div className="mt-3 flex flex-wrap items-center gap-2">
-                {(active?.stages.length ? active.stages : []).map((s) => (
-                  <span
-                    key={`${s.agent}-${s.label}`}
-                    className={cn(
-                      'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors',
-                      s.status === 'done' ? 'border-ok/30 bg-ok/10 text-ok' : 'border-accent/35 bg-accent/10 text-accent',
-                    )}
-                  >
-                    {s.status === 'done' ? <Check className="size-3" /> : <LoaderCircle className="size-3 animate-spin" />}
-                    {AGENT_NAMES[s.agent]} · {s.label}
-                  </span>
-                ))}
-              </div>
-
-              {active?.triage && (
-                <div className="mt-3 rounded-xl border border-line bg-panel-2 p-3 text-xs text-muted">
-                  <span className="text-ink">Mike 分诊：</span>
-                  {active.triage.summary}
-                  <span className="ml-2 text-dim">（{active.triage.complexity} · {active.triage.roles.map((r) => AGENT_NAMES[r.id]).join(' / ')}）</span>
-                </div>
-              )}
-
-              {active?.plan && (
-                <div className="mt-3 rounded-xl border border-line bg-panel-2 p-3">
-                  <div className="text-sm font-medium text-ink">{active.plan.title}</div>
-                  <div className="mt-0.5 text-xs leading-relaxed text-muted">{active.plan.summary}</div>
-                  {active.plan.features.length > 0 && (
-                    <div className="mt-2 flex flex-wrap gap-1.5">
-                      {active.plan.features.map((f) => (
-                        <span key={f} className="rounded-md bg-bg/70 px-2 py-0.5 text-[11px] text-muted">
-                          {f}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {active?.text && (
-                <pre
-                  ref={streamRef}
-                  className="scroll-thin mt-3 max-h-40 overflow-y-auto whitespace-pre-wrap break-all rounded-xl bg-bg/80 p-3 font-mono text-[11px] leading-relaxed text-muted"
-                >
-                  {active.text}
-                </pre>
-              )}
-              <div className="mt-3 text-[11px] text-dim">
-                {active?.plan ? 'Alex 正在构建（通常 30–90 秒）…' : 'Mike / Emma 正在分析与规划…'} 可随时停止
-              </div>
-            </div>
-          )}
+          {/* 原地 LaunchSequence：提交后不跳空白页，小队按阶段推进 */}
+          {creating && <LaunchSequence active={active} mode={mode} elapsedMs={elapsed} />}
 
           {error && (
             <div className="animate-fade-up mt-4 flex items-start gap-2.5 rounded-xl border border-err/30 bg-err/10 px-3.5 py-3 text-sm text-err">
               <CircleAlert className="mt-0.5 size-4 shrink-0" />
-              <span className="flex-1 leading-relaxed">{error}</span>
-              <button type="button" onClick={() => setError(null)} className="text-xs text-err/70 hover:text-err">
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="leading-relaxed">{error}</div>
+                {errorTraceId && (
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-err/80">
+                    <span className="font-mono">traceId: {errorTraceId.slice(0, 8)}</span>
+                    <Link
+                      href={`/debug?trace=${encodeURIComponent(errorTraceId)}`}
+                      className="inline-flex items-center gap-0.5 underline decoration-err/40 underline-offset-2 hover:text-err"
+                    >
+                      查看链路调试 <ExternalLink className="size-3" />
+                    </Link>
+                  </div>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setError(null);
+                  setErrorTraceId(null);
+                }}
+                className="text-xs text-err/70 hover:text-err"
+              >
                 关闭
               </button>
             </div>
@@ -465,7 +507,7 @@ function ProjectCard({ project, badge }: { project: ProjectDTO; badge?: string }
           </div>
         )}
         {badge ? (
-          <span className="absolute left-2.5 top-2.5 rounded-full border border-white/20 bg-black/55 px-2 py-0.5 text-[10px] font-medium text-white backdrop-blur">
+          <span className="absolute top-2.5 left-2.5 rounded-full border border-white/20 bg-black/55 px-2 py-0.5 text-[10px] font-medium text-white backdrop-blur">
             {badge}
           </span>
         ) : null}
@@ -473,7 +515,11 @@ function ProjectCard({ project, badge }: { project: ProjectDTO; badge?: string }
       <div className="flex flex-1 flex-col gap-1.5 p-3.5">
         <div className="flex items-center gap-2">
           <h3 className="truncate text-sm font-semibold text-ink">{project.title}</h3>
-          {status && <span className={cn('ml-auto shrink-0 rounded-full px-2 py-0.5 text-[10px]', status.cls)}>{status.label}</span>}
+          {status && (
+            <span className={cn('ml-auto shrink-0 rounded-full px-2 py-0.5 text-[10px]', status.cls)}>
+              {status.label}
+            </span>
+          )}
         </div>
         <p className="line-clamp-2 text-xs leading-relaxed text-muted">{project.initialPrompt}</p>
         <div className="mt-auto flex items-center justify-between pt-1.5 text-[11px] text-dim">

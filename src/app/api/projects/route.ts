@@ -1,13 +1,19 @@
 import { NextRequest } from 'next/server';
-import { getStore } from '@/lib/store';
+import { getReadStore, getStore } from '@/lib/store';
 import { getClientIp, getOwner, resolveOwner } from '@/lib/owner';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { makeSlug } from '@/lib/slug';
-import { sseResponse, sseStream } from '@/lib/sse';
+import { sseResponse } from '@/lib/sse';
 import { dailyQuotaLimit } from '@/lib/contracts/policy';
-import { beginIdempotent, hashRequest, idempotencyKeyFrom } from '@/lib/idempotency';
+import {
+  hashRequest,
+  idempotencyKeyFrom,
+  lookupIdempotent,
+  releaseIdempotent,
+  reserveIdempotent,
+} from '@/lib/idempotency';
 import { errorResponseFrom, jsonError } from '@/lib/errors';
-import { getDeps, runPlanning, send } from '@/lib/agents/orchestrator';
+import { enqueueAndStream } from '@/lib/jobs';
 import { reapStale } from '@/lib/reaper';
 import type { ProjectDTO } from '@/lib/types';
 
@@ -27,12 +33,15 @@ export async function GET(request: NextRequest) {
     const resolved = resolveOwner(request);
     if (resolved.setCookie) headers['Set-Cookie'] = resolved.setCookie;
   }
-  const seeds = await store.listSeedProjects();
+  // Gallery 种子列表允许复制延迟（走只读副本，未配置即主库；副本异常回退主库）
+  const seeds = await getReadStore()
+    .listSeedProjects()
+    .catch(() => store.listSeedProjects());
   return Response.json({ mine, seeds }, { headers });
 }
 
 export async function POST(request: NextRequest) {
-  const traceId = crypto.randomUUID();
+  let traceId = crypto.randomUUID();
   let body: { prompt?: unknown; mode?: unknown; seed?: unknown };
   try {
     body = await request.json();
@@ -49,6 +58,9 @@ export async function POST(request: NextRequest) {
   let owner = 'seed';
   let setCookie: string | undefined;
   let quotaHeld = false;
+  let idemKey: string | null = null;
+  let idemReserved = false;
+  let createdProject: ProjectDTO | null = null;
   const id = crypto.randomUUID();
   const slug = makeSlug();
   const runId = crypto.randomUUID();
@@ -58,30 +70,54 @@ export async function POST(request: NextRequest) {
       const resolved = resolveOwner(request);
       owner = resolved.owner;
       setCookie = resolved.setCookie;
+      idemKey = idempotencyKeyFrom(request);
+      const requestHash = hashRequest({ prompt, mode });
 
-      // 幂等：同键同 body 重放首次响应；同键不同 body → 409
-      const idemKey = idempotencyKeyFrom(request);
+      // 1) 只读检查已有幂等记录：重放 / 冲突在限流、配额之前短路，不产生副作用
       if (idemKey) {
-        const begin = await beginIdempotent(store, {
-          owner,
-          key: idemKey,
-          endpoint: 'POST /api/projects',
-          requestHash: hashRequest({ prompt, mode }),
-          resourceId: id,
-          responseBody: JSON.stringify({ projectId: id, slug, replayed: false }),
-        });
-        if (begin.kind === 'replay') return begin.response;
-        if (begin.kind === 'conflict') return jsonError('IDEMPOTENCY_CONFLICT', '相同的 Idempotency-Key 被用于不同的请求体', { traceId });
+        const found = await lookupIdempotent(store, { owner, key: idemKey, requestHash });
+        if (found.kind === 'replay') return found.response;
+        if (found.kind === 'conflict')
+          return jsonError('IDEMPOTENCY_CONFLICT', '相同的 Idempotency-Key 被用于不同的请求体', { traceId });
       }
 
-      const rl = checkRateLimit(getClientIp(request));
-      if (!rl.ok) return jsonError('RATE_LIMITED', rl.message, { traceId, headers: { 'Retry-After': '60' } });
+      // 2) 准入（限流 / 配额）：失败不占用幂等键
+      const rl = await checkRateLimit(store, getClientIp(request));
+      if (!rl.ok) {
+        return jsonError('RATE_LIMITED', rl.message, {
+          traceId,
+          headers: { 'Retry-After': String(rl.retryAfterSec) },
+        });
+      }
 
       const quota = await store.consumeQuota(owner, dailyQuotaLimit());
       if (!quota.ok) {
-        return jsonError('QUOTA_EXCEEDED', `今日生成配额已用完（${quota.used}/${quota.limit}），请明天再试或体验示例应用`, { traceId });
+        return jsonError(
+          'QUOTA_EXCEEDED',
+          `今日生成配额已用完（${quota.used}/${quota.limit}），请明天再试或体验示例应用`,
+          { traceId },
+        );
       }
       quotaHeld = true;
+
+      // 3) 原子占位：并发同键请求只有一个能继续创建；失败 / 占位冲突时释放本次配额
+      if (idemKey) {
+        const reserved = await reserveIdempotent(store, {
+          owner,
+          key: idemKey,
+          endpoint: 'POST /api/projects',
+          requestHash,
+          resourceId: id,
+          responseBody: JSON.stringify({ projectId: id, slug, replayed: true }),
+        });
+        if (reserved.kind !== 'proceed') {
+          quotaHeld = false;
+          await store.refundQuota(owner).catch(() => {});
+          if (reserved.kind === 'replay') return reserved.response;
+          return jsonError('IDEMPOTENCY_CONFLICT', '相同的 Idempotency-Key 被用于不同的请求体', { traceId });
+        }
+        idemReserved = true;
+      }
     }
 
     const project = await store.createProject({
@@ -94,18 +130,30 @@ export async function POST(request: NextRequest) {
       isSeed,
       activeRunId: runId,
     });
+    createdProject = project;
+    // 运行启动后：traceId = runId（一次用户动作 = 一条可追踪链路）
+    traceId = runId;
 
-    const deps = getDeps();
-    const stream = sseStream(async (emit, signal) => {
-      send(emit, { type: 'project', project: { id: project.id, slug: project.slug, title: project.title } });
-      await runPlanning(deps, { project, prompt, mode, runId }, emit, signal);
-    }, request.signal);
+    const { stream } = await enqueueAndStream({
+      store,
+      projectId: project.id,
+      runId,
+      kind: 'planning',
+      payload: { prompt, mode },
+      preEvents: [{ type: 'project', project: { id: project.id, slug: project.slug, title: project.title } }],
+      signal: request.signal,
+    });
 
-    const headers: Record<string, string> = {};
+    const headers: Record<string, string> = { 'X-Project-Id': project.id };
     if (setCookie) headers['Set-Cookie'] = setCookie;
     return sseResponse(stream, headers);
   } catch (err) {
-    if (quotaHeld) await store.refundQuota(owner).catch(() => {});
+    // 资源未创建：回滚幂等占位与配额，避免失败请求留下可重放的 200 记录
+    if (idemReserved && idemKey && !createdProject) await releaseIdempotent(store, owner, idemKey);
+    if (quotaHeld && !createdProject) {
+      quotaHeld = false;
+      await store.refundQuota(owner).catch(() => {});
+    }
     return errorResponseFrom(err, traceId);
   }
 }

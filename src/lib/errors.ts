@@ -82,7 +82,12 @@ export interface ErrorEnvelopeBody {
   };
 }
 
-export function errorEnvelope(code: ErrorCode, message: string, traceId: string, retryable?: boolean): ErrorEnvelopeBody {
+export function errorEnvelope(
+  code: ErrorCode,
+  message: string,
+  traceId: string,
+  retryable?: boolean,
+): ErrorEnvelopeBody {
   return { error: { code, message, retryable: retryable ?? isRetryable(code), traceId } };
 }
 
@@ -104,5 +109,8 @@ export function errorResponseFrom(err: unknown, traceId?: string): Response {
   const status = err instanceof AppError ? err.status : httpStatusFor(code);
   const headers: Record<string, string> = {};
   if (code === 'RATE_LIMITED') headers['Retry-After'] = '60';
-  return Response.json(errorEnvelope(code, message, traceId ?? crypto.randomUUID(), isRetryable(code)), { status, headers });
+  return Response.json(errorEnvelope(code, message, traceId ?? crypto.randomUUID(), isRetryable(code)), {
+    status,
+    headers,
+  });
 }

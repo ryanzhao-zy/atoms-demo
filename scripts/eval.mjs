@@ -21,7 +21,10 @@ const PROMPTS_FILE = argVal('--prompts') || path.join(process.cwd(), 'docs', 'ev
 const today = new Date().toISOString().slice(0, 10);
 const REPORT_PATH = argVal('--report') || path.join(process.cwd(), 'docs', 'eval', `report-${today}.md`);
 const LIMIT = Number(argVal('--limit') || 0);
-const ONLY = (argVal('--only') || '').split(',').map((s) => s.trim()).filter(Boolean);
+const ONLY = (argVal('--only') || '')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
 const PROBE_WINDOW_MS = 2500;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -93,7 +96,11 @@ async function main() {
   const mode = health.llm?.mode ?? 'unknown';
   const model = health.llm?.model ?? 'unknown';
   const token = adminToken();
-  const browser = await chromium.launch({ executablePath: chromePath(), headless: true, args: process.env.CI ? ['--no-sandbox'] : [] });
+  const browser = await chromium.launch({
+    executablePath: chromePath(),
+    headless: true,
+    args: process.env.CI ? ['--no-sandbox'] : [],
+  });
   console.log(`\nEval: ${selected.length} prompts · ${mode}/${model} · db=${health.db} · ${BASE}`);
 
   async function probeRuntime(versionId) {
@@ -119,7 +126,26 @@ async function main() {
   const rows = [];
   for (const item of selected) {
     const t0 = Date.now();
-    const rec = { id: item.id, prompt: item.prompt, title: '', status: 'failed', totalMs: 0, planMs: 0, buildMs: 0, ttftMs: 0, tokens: 0, cost: 0, lines: 0, bytes: 0, staticRetries: 0, healed: false, healOk: false, versions: 0, error: null, warnings: 0 };
+    const rec = {
+      id: item.id,
+      prompt: item.prompt,
+      title: '',
+      status: 'failed',
+      totalMs: 0,
+      planMs: 0,
+      buildMs: 0,
+      ttftMs: 0,
+      tokens: 0,
+      cost: 0,
+      lines: 0,
+      bytes: 0,
+      staticRetries: 0,
+      healed: false,
+      healOk: false,
+      versions: 0,
+      error: null,
+      warnings: 0,
+    };
     try {
       const res = await fetch(`${BASE}/api/projects`, {
         method: 'POST',
@@ -173,7 +199,9 @@ async function main() {
       rec.status = detail.project.status;
       rec.title = detail.project.title || rec.title;
       rec.versions = detail.versions.length;
-      const current = detail.versions.find((v) => v.id === detail.project.currentVersionId) ?? detail.versions[detail.versions.length - 1];
+      const current =
+        detail.versions.find((v) => v.id === detail.project.currentVersionId) ??
+        detail.versions[detail.versions.length - 1];
       if (current) {
         rec.tokens = current.promptTokens + current.completionTokens;
         const html = await (await fetch(`${BASE}/api/versions/${current.id}/raw?bridge=0`)).text();
@@ -181,7 +209,9 @@ async function main() {
         rec.bytes = Buffer.byteLength(html, 'utf8');
       }
       if (token) {
-        const admin = await (await fetch(`${BASE}/api/admin/runs?limit=1000`, { headers: { 'x-admin-token': token } })).json();
+        const admin = await (
+          await fetch(`${BASE}/api/admin/runs?limit=1000`, { headers: { 'x-admin-token': token } })
+        ).json();
         const projRuns = (admin.runs ?? []).filter((r) => r.projectId === projectEv.project.id);
         rec.cost = Number(projRuns.reduce((n, r) => n + (r.costEst || 0), 0).toFixed(4));
         const buildRun = projRuns.find((r) => r.kind === 'build');
@@ -204,7 +234,11 @@ async function main() {
   const healedRows = rows.filter((r) => r.healed);
   const healOkRows = rows.filter((r) => r.healed && r.healOk);
   const retryRows = rows.filter((r) => r.staticRetries > 0);
-  const sorted = (key) => rows.map((r) => r[key]).filter((n) => n > 0).sort((a, b) => a - b);
+  const sorted = (key) =>
+    rows
+      .map((r) => r[key])
+      .filter((n) => n > 0)
+      .sort((a, b) => a - b);
   const totalSorted = sorted('totalMs');
   const buildSorted = sorted('buildMs');
   const ttftSorted = sorted('ttftMs');
@@ -213,7 +247,9 @@ async function main() {
   const md = [];
   md.push(`# Nucleus v1.0 评测报告（${today}）`);
   md.push('');
-  md.push(`- 目标实例：\`${BASE}\` · 存储 \`${health.db}\` · 模型模式 **${mode}** / \`${model}\` · 评测集 \`docs/eval/prompts.json\`（${selected.length} 条）`);
+  md.push(
+    `- 目标实例：\`${BASE}\` · 存储 \`${health.db}\` · 模型模式 **${mode}** / \`${model}\` · 评测集 \`docs/eval/prompts.json\`（${selected.length} 条）`,
+  );
   md.push(`- 运行方式：\`mode=fast\`（自动批准计划 → 构建 → 真实浏览器运行时探测 → 失败自愈 → 复验）`);
   md.push(`- 生成时间：${new Date().toISOString()}`);
   md.push('');
@@ -222,12 +258,18 @@ async function main() {
   md.push('| 指标 | 结果 |');
   md.push('|---|---|');
   md.push(`| 可运行率（最终 ready） | **${(passRate * 100).toFixed(1)}%**（${okRows.length}/${rows.length}） |`);
-  md.push(`| 静态校验重试率（≥1 次回灌修复） | ${((retryRows.length / rows.length) * 100).toFixed(1)}%（${retryRows.length}/${rows.length}） |`);
-  md.push(`| 自愈触发率 / 成功率 | ${((healedRows.length / rows.length) * 100).toFixed(1)}%（${healedRows.length}/${rows.length}） / ${healedRows.length ? ((healOkRows.length / healedRows.length) * 100).toFixed(0) + '%' : '—'} |`);
+  md.push(
+    `| 静态校验重试率（≥1 次回灌修复） | ${((retryRows.length / rows.length) * 100).toFixed(1)}%（${retryRows.length}/${rows.length}） |`,
+  );
+  md.push(
+    `| 自愈触发率 / 成功率 | ${((healedRows.length / rows.length) * 100).toFixed(1)}%（${healedRows.length}/${rows.length}） / ${healedRows.length ? ((healOkRows.length / healedRows.length) * 100).toFixed(0) + '%' : '—'} |`,
+  );
   md.push(`| 端到端时长 P50 / P95 | ${fmtSec(pct(totalSorted, 50))} / ${fmtSec(pct(totalSorted, 95))} |`);
   md.push(`| 构建阶段 P50 / P95 | ${fmtSec(pct(buildSorted, 50))} / ${fmtSec(pct(buildSorted, 95))} |`);
   md.push(`| 构建首 token（TTFT）P50 | ${fmtMs(pct(ttftSorted, 50))} |`);
-  md.push(`| 平均 tokens / 平均成本估算 | ${rows.length ? Math.round(sum('tokens') / rows.length) : 0} / ${rows.length ? (sum('cost') / rows.length).toFixed(4) : 0} |`);
+  md.push(
+    `| 平均 tokens / 平均成本估算 | ${rows.length ? Math.round(sum('tokens') / rows.length) : 0} / ${rows.length ? (sum('cost') / rows.length).toFixed(4) : 0} |`,
+  );
   md.push(`| 合计 tokens / 成本估算 | ${sum('tokens')} / ${sum('cost').toFixed(4)} |`);
   md.push('');
   md.push('## 逐条结果');
@@ -243,14 +285,18 @@ async function main() {
   md.push('');
   md.push('## 结论与调优');
   md.push('');
-  md.push(`- 可运行率 ${(passRate * 100).toFixed(1)}%（目标 ≥ 95%）；静态重试率 ${((retryRows.length / rows.length) * 100).toFixed(1)}%；自愈触发 ${healedRows.length} 次，成功 ${healOkRows.length} 次。`);
+  md.push(
+    `- 可运行率 ${(passRate * 100).toFixed(1)}%（目标 ≥ 95%）；静态重试率 ${((retryRows.length / rows.length) * 100).toFixed(1)}%；自愈触发 ${healedRows.length} 次，成功 ${healOkRows.length} 次。`,
+  );
   md.push('- 调优记录见本文件下方「调优对比」（NUC-124）。');
   md.push('');
 
   fs.mkdirSync(path.dirname(REPORT_PATH), { recursive: true });
   fs.writeFileSync(REPORT_PATH, md.join('\n'));
   console.log(`\nReport: ${REPORT_PATH}`);
-  console.log(`Pass rate: ${(passRate * 100).toFixed(1)}% (${okRows.length}/${rows.length}) · healed ${healedRows.length} (ok ${healOkRows.length}) · retries ${retryRows.length}`);
+  console.log(
+    `Pass rate: ${(passRate * 100).toFixed(1)}% (${okRows.length}/${rows.length}) · healed ${healedRows.length} (ok ${healOkRows.length}) · retries ${retryRows.length}`,
+  );
   if (passRate < 1) process.exitCode = 1;
 }
 

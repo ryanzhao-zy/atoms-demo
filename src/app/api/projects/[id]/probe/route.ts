@@ -1,9 +1,9 @@
 import { NextRequest } from 'next/server';
 import { getStore } from '@/lib/store';
 import { getOwner } from '@/lib/owner';
-import { sseResponse, sseStream } from '@/lib/sse';
+import { sseResponse } from '@/lib/sse';
 import { jsonError } from '@/lib/errors';
-import { getDeps, runProbeResult } from '@/lib/agents/orchestrator';
+import { enqueueAndStream } from '@/lib/jobs';
 import type { VerifyIssue } from '@/lib/types';
 
 export const runtime = 'nodejs';
@@ -36,7 +36,7 @@ function sanitizeIssues(raw: unknown): VerifyIssue[] {
 
 /** 探测结果回报：ok → ready；runtime-error → Healer 自愈 → 新版本再探测（SSE） */
 export async function POST(request: NextRequest, ctx: Ctx) {
-  const traceId = crypto.randomUUID();
+  let traceId = crypto.randomUUID();
   const { id } = await ctx.params;
   let body: { versionId?: unknown; ok?: unknown; issues?: unknown };
   try {
@@ -56,6 +56,8 @@ export async function POST(request: NextRequest, ctx: Ctx) {
   const ownerOk = Boolean(owner && project && project.owner === owner);
   const seedOk = Boolean(project && project.isSeed && project.owner === 'seed');
   if (!project || (!ownerOk && !seedOk)) return jsonError('NOT_FOUND', '项目不存在', { traceId });
+  // 探测回报归属到启动该轮构建 / 自愈的 traceId（= activeRunId）
+  if (project.activeRunId) traceId = project.activeRunId;
   if (project.status !== 'verifying' || !project.activeRunId) {
     return jsonError('STATE_CONFLICT', `当前状态不接受探测结果（status=${project.status}）`, { traceId });
   }
@@ -65,11 +67,15 @@ export async function POST(request: NextRequest, ctx: Ctx) {
     return jsonError('STATE_CONFLICT', '探测的版本不是当前候选版本', { traceId });
   }
 
-  const deps = getDeps();
   const runId = project.activeRunId;
   const ok = body.ok === true && !issues.some((i) => i.severity !== 'warning');
-  const stream = sseStream(async (emit, signal) => {
-    await runProbeResult(deps, { project, candidate, ok, issues, runId }, emit, signal);
-  }, request.signal);
+  const { stream } = await enqueueAndStream({
+    store,
+    projectId: id,
+    runId,
+    kind: 'probe',
+    payload: { candidateVersionId: candidate.id, ok, issues },
+    signal: request.signal,
+  });
   return sseResponse(stream);
 }

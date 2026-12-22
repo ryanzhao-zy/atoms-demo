@@ -97,7 +97,10 @@ const BLUEPRINT = JSON.stringify({
 
 function completionFor(body) {
   const messages = Array.isArray(body.messages) ? body.messages : [];
-  const system = messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n');
+  const system = messages
+    .filter((m) => m.role === 'system')
+    .map((m) => m.content)
+    .join('\n');
   const lastUser = [...messages].reverse().find((m) => m.role === 'user')?.content ?? '';
   if (system.includes('团队负责人') || system.includes('分诊')) return TRIAGE;
   if (system.includes('产品经理') || system.includes('最小可行方案')) return PLAN;
@@ -132,7 +135,12 @@ const server = http.createServer((req, res) => {
     }
     if (!body.stream) {
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: completionFor(body) }, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 100 } }));
+      res.end(
+        JSON.stringify({
+          choices: [{ message: { role: 'assistant', content: completionFor(body) }, finish_reason: 'stop' }],
+          usage: { prompt_tokens: 10, completion_tokens: 100 },
+        }),
+      );
       return;
     }
     res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache' });
@@ -147,7 +155,10 @@ const server = http.createServer((req, res) => {
       await new Promise((r) => setTimeout(r, 4));
     }
     if (body.stream_options && body.stream_options.include_usage) {
-      send({ choices: [], usage: { prompt_tokens: Math.ceil(promptChars / 3), completion_tokens: Math.ceil(out.length / 2.5) } });
+      send({
+        choices: [],
+        usage: { prompt_tokens: Math.ceil(promptChars / 3), completion_tokens: Math.ceil(out.length / 2.5) },
+      });
     }
     res.write('data: [DONE]\n\n');
     res.end();

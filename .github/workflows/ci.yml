@@ -15,6 +15,7 @@ jobs:
       ADMIN_TOKEN: ci-admin-token
       DATABASE_PATH: ./data/app.db
       NEXT_TELEMETRY_DISABLED: '1'
+      NEXT_PUBLIC_NUCLEUS_PERF: '1'
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -33,6 +34,12 @@ jobs:
 
       - name: Typecheck
         run: pnpm typecheck
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Format check
+        run: pnpm format:check
 
       - name: Unit tests
         run: pnpm test

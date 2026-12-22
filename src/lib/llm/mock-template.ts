@@ -12,11 +12,56 @@ interface Palette {
 }
 
 const PALETTES: Palette[] = [
-  { name: 'violet', accent: '#6d5efc', accentSoft: '#ecebff', bg: '#f5f5fb', card: '#ffffff', text: '#17171f', muted: '#6e6e80', border: '#e6e6f0' },
-  { name: 'teal', accent: '#0f9b8e', accentSoft: '#d5f5f0', bg: '#f3faf9', card: '#ffffff', text: '#10201e', muted: '#5f7370', border: '#dcecea' },
-  { name: 'amber', accent: '#d97706', accentSoft: '#fef0d6', bg: '#fbf8f1', card: '#ffffff', text: '#221a0f', muted: '#7a6a55', border: '#efe5d2' },
-  { name: 'rose', accent: '#e11d63', accentSoft: '#ffe3ec', bg: '#fbf5f7', card: '#ffffff', text: '#221218', muted: '#7c6470', border: '#f0dde4' },
-  { name: 'blue', accent: '#2563eb', accentSoft: '#e3ecff', bg: '#f4f7fc', card: '#ffffff', text: '#111827', muted: '#64748b', border: '#e2e8f0' },
+  {
+    name: 'violet',
+    accent: '#6d5efc',
+    accentSoft: '#ecebff',
+    bg: '#f5f5fb',
+    card: '#ffffff',
+    text: '#17171f',
+    muted: '#6e6e80',
+    border: '#e6e6f0',
+  },
+  {
+    name: 'teal',
+    accent: '#0f9b8e',
+    accentSoft: '#d5f5f0',
+    bg: '#f3faf9',
+    card: '#ffffff',
+    text: '#10201e',
+    muted: '#5f7370',
+    border: '#dcecea',
+  },
+  {
+    name: 'amber',
+    accent: '#d97706',
+    accentSoft: '#fef0d6',
+    bg: '#fbf8f1',
+    card: '#ffffff',
+    text: '#221a0f',
+    muted: '#7a6a55',
+    border: '#efe5d2',
+  },
+  {
+    name: 'rose',
+    accent: '#e11d63',
+    accentSoft: '#ffe3ec',
+    bg: '#fbf5f7',
+    card: '#ffffff',
+    text: '#221218',
+    muted: '#7c6470',
+    border: '#f0dde4',
+  },
+  {
+    name: 'blue',
+    accent: '#2563eb',
+    accentSoft: '#e3ecff',
+    bg: '#f4f7fc',
+    card: '#ffffff',
+    text: '#111827',
+    muted: '#64748b',
+    border: '#e2e8f0',
+  },
 ];
 
 export function hashString(s: string): number {

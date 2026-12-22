@@ -44,7 +44,9 @@ export async function POST(request: NextRequest) {
   const user = overridden.user ? userOverride : ctx.user;
 
   const requested =
-    typeof body.maxOutputTokens === 'number' && Number.isFinite(body.maxOutputTokens) ? Math.floor(body.maxOutputTokens) : ctx.maxOutputTokens;
+    typeof body.maxOutputTokens === 'number' && Number.isFinite(body.maxOutputTokens)
+      ? Math.floor(body.maxOutputTokens)
+      : ctx.maxOutputTokens;
   const maxOutputTokens = Math.min(8192, Math.max(64, requested));
 
   const spec = resolveModel(ctx.modelRole);

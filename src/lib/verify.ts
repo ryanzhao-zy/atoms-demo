@@ -16,7 +16,13 @@ export function validateHtmlStatic(raw: string): StaticValidation {
       report: {
         stage: 'static',
         ok: false,
-        issues: [{ code: 'INVALID_HTML', severity: 'blocker', message: '未找到完整的 HTML 文档（需要输出一个 ```html 代码块）' }],
+        issues: [
+          {
+            code: 'INVALID_HTML',
+            severity: 'blocker',
+            message: '未找到完整的 HTML 文档（需要输出一个 ```html 代码块）',
+          },
+        ],
       },
       html: null,
     };
@@ -27,7 +33,11 @@ export function validateHtmlStatic(raw: string): StaticValidation {
     issues.push({ code: 'INCOMPLETE_DOC', severity: 'blocker', message: 'HTML 文档不完整（缺少 body / html 结构）' });
   }
   if (/<script[^>]+\bsrc\s*=/i.test(normalized)) {
-    issues.push({ code: 'EXTERNAL_SCRIPT', severity: 'blocker', message: '包含外部脚本（<script src>），禁止引用外部网络资源' });
+    issues.push({
+      code: 'EXTERNAL_SCRIPT',
+      severity: 'blocker',
+      message: '包含外部脚本（<script src>），禁止引用外部网络资源',
+    });
   }
   if (/<link[^>]+href\s*=\s*["']https?:/i.test(normalized)) {
     issues.push({ code: 'EXTERNAL_STYLE', severity: 'blocker', message: '包含外部样式资源（<link href="http…">）' });
@@ -39,7 +49,11 @@ export function validateHtmlStatic(raw: string): StaticValidation {
   const buttons = (normalized.match(/<button\b/gi) ?? []).length;
   const controls = (normalized.match(/<(input|select|textarea)\b/gi) ?? []).length;
   if (buttons < 2 || controls < 1) {
-    issues.push({ code: 'FEW_CONTROLS', severity: 'warning', message: `交互控件偏少（button ${buttons}，input/select/textarea ${controls}）` });
+    issues.push({
+      code: 'FEW_CONTROLS',
+      severity: 'warning',
+      message: `交互控件偏少（button ${buttons}，input/select/textarea ${controls}）`,
+    });
   }
   if (/TODO|FIXME|占位/.test(normalized)) {
     issues.push({ code: 'PLACEHOLDER', severity: 'warning', message: '包含 TODO / 占位文案' });

@@ -1,4 +1,4 @@
-@import "tailwindcss";
+@import 'tailwindcss';
 
 @theme {
   --color-bg: #07070a;
@@ -16,8 +16,32 @@
   --color-warn: #fbbf24;
   --color-err: #f87171;
 
-  --font-sans: "Inter", "PingFang SC", "Noto Sans SC", "Microsoft YaHei", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-mono: "JetBrains Mono", "Cascadia Code", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  /* Agent 人格色 */
+  --color-agent-mike: #22d3ee;
+  --color-agent-emma: #a78bfa;
+  --color-agent-bob: #60a5fa;
+  --color-agent-alex: #8b6cff;
+  --color-agent-editor: #38bdf8;
+  --color-agent-healer: #34d399;
+
+  /* 动效 token（CSS-first：不引入动画库） */
+  --dur-micro: 140ms;
+  --dur-base: 220ms;
+  --dur-slow: 420ms;
+  --dur-hero: 700ms;
+  --ease-out-expo: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-pop: cubic-bezier(0.34, 1.56, 0.64, 1);
+
+  /* 圆角 / 阴影 */
+  --radius-card: 14px;
+  --radius-panel: 18px;
+  --radius-stage: 24px;
+  --shadow-card: 0 12px 32px -18px rgba(0, 0, 0, 0.8);
+  --shadow-pop: 0 24px 60px -30px rgba(0, 0, 0, 0.85);
+
+  --font-sans:
+    'Inter', 'PingFang SC', 'Noto Sans SC', 'Microsoft YaHei', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', 'Cascadia Code', 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
 }
 
 :root {
@@ -39,7 +63,7 @@ body {
 
 @layer base {
   button:not(:disabled),
-  [role="button"]:not([aria-disabled="true"]) {
+  [role='button']:not([aria-disabled='true']) {
     cursor: pointer;
   }
   ::selection {
@@ -73,8 +97,12 @@ body {
 }
 
 .bg-hero-glow {
-  background:
-    radial-gradient(60% 50% at 50% 0%, rgba(139, 108, 255, 0.22) 0%, rgba(34, 211, 238, 0.08) 40%, transparent 72%);
+  background: radial-gradient(
+    60% 50% at 50% 0%,
+    rgba(139, 108, 255, 0.22) 0%,
+    rgba(34, 211, 238, 0.08) 40%,
+    transparent 72%
+  );
 }
 
 .bg-dots {
@@ -90,6 +118,7 @@ body {
   filter: brightness(1.08);
 }
 
+/* ─── 基础动效（保留原有类名）────────────────────────────── */
 @keyframes fade-up {
   from {
     opacity: 0;
@@ -101,7 +130,7 @@ body {
   }
 }
 .animate-fade-up {
-  animation: fade-up 0.28s ease both;
+  animation: fade-up 0.28s var(--ease-out-expo) both;
 }
 
 @keyframes pulse-soft {
@@ -129,4 +158,304 @@ body {
   background: linear-gradient(90deg, #1a1a24 25%, #262635 37%, #1a1a24 63%);
   background-size: 200% 100%;
   animation: shimmer 1.4s linear infinite;
+}
+
+/* ─── 体验层动效（S12）：全部只动 transform / opacity / color ── */
+@keyframes motion-page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.motion-page-enter {
+  animation: motion-page-enter 260ms var(--ease-out-expo) both;
+}
+
+@keyframes motion-msg-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.motion-msg-in {
+  animation: motion-msg-in 240ms var(--ease-out-expo) both;
+}
+
+@keyframes motion-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+.motion-pop {
+  animation: motion-pop-in 220ms var(--ease-out-expo) both;
+}
+
+@keyframes motion-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.motion-toast-in {
+  animation: motion-toast-in 200ms var(--ease-out-expo) both;
+}
+
+@keyframes motion-milestone-in {
+  from {
+    opacity: 0;
+    transform: scale(0.94) translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.motion-milestone {
+  animation: motion-milestone-in 220ms var(--ease-out-expo) both;
+}
+
+/* 思考文字扫光（对齐参考工程 thinking-text-shimmer） */
+@keyframes motion-text-shimmer {
+  0% {
+    background-position: 150% 0;
+  }
+  100% {
+    background-position: -150% 0;
+  }
+}
+.motion-shimmer-text {
+  background: linear-gradient(90deg, #9b9bad 0%, #9b9bad 35%, #f2f2f5 50%, #9b9bad 65%, #9b9bad 100%);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+  animation: motion-text-shimmer 2s linear infinite;
+}
+
+/* Nucleus Core 轨道旋转 / 核心呼吸 / 头像思考环 */
+@keyframes motion-orbit-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+.motion-orbit {
+  animation: motion-orbit-spin 0.8s linear infinite;
+  transform-origin: center;
+}
+.motion-orbit-ring {
+  animation: motion-orbit-spin 0.8s linear infinite;
+}
+
+@keyframes motion-core-pulse {
+  0%,
+  100% {
+    opacity: 0.75;
+    transform: scale(0.94);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+}
+.motion-core-pulse {
+  animation: motion-core-pulse 1.6s ease-in-out infinite;
+  transform-origin: center;
+  transform-box: fill-box;
+}
+
+/* 输入卡流光描边（对齐参考工程 border-spin 6.4s） */
+@keyframes motion-border-spin {
+  from {
+    transform: translate(-50%, -50%) rotate(0deg);
+  }
+  to {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
+}
+.composer-glow-ring {
+  pointer-events: none;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 160%;
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg,
+    rgba(139, 108, 255, 0.9) 70deg,
+    rgba(34, 211, 238, 0.85) 120deg,
+    transparent 210deg
+  );
+  opacity: 0;
+  transition: opacity var(--dur-base) var(--ease-out-expo);
+  animation: motion-border-spin 6.4s linear infinite;
+  will-change: transform;
+}
+.composer-glow:focus-within .composer-glow-ring,
+.composer-glow[data-active='true'] .composer-glow-ring {
+  opacity: 0.9;
+}
+
+/* 预览揭晓：径向暗角 + 自上而下扫描线 */
+@keyframes motion-scan {
+  0% {
+    transform: translateY(-120%);
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(520%);
+    opacity: 0;
+  }
+}
+.motion-scan-line {
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  height: 22%;
+  background: linear-gradient(
+    to bottom,
+    transparent,
+    rgba(139, 108, 255, 0.28) 45%,
+    rgba(34, 211, 238, 0.4) 52%,
+    transparent
+  );
+  filter: blur(1px);
+  animation: motion-scan 520ms var(--ease-out-expo) both;
+  will-change: transform, opacity;
+}
+
+@keyframes motion-veil-in {
+  from {
+    opacity: 0;
+  }
+  25% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+.motion-reveal-veil {
+  animation: motion-veil-in 520ms var(--ease-out-expo) both;
+}
+
+/* 运行时自检雷达 */
+@keyframes motion-radar-sweep {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+.motion-radar-sweep {
+  background: conic-gradient(from 0deg, rgba(34, 211, 238, 0.65), rgba(34, 211, 238, 0.08) 70deg, transparent 110deg);
+  border-radius: 9999px;
+  animation: motion-radar-sweep 1.25s linear infinite;
+  will-change: transform;
+}
+
+/* 步骤胶囊展开 / 收起的 grid 过渡 */
+.stage-rail-body {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--dur-base) var(--ease-out-expo);
+}
+.stage-rail-body[data-open='true'] {
+  grid-template-rows: 1fr;
+}
+.stage-rail-body > div {
+  overflow: hidden;
+}
+
+/* 生成中徽标 / 流式光标 */
+@keyframes motion-cursor-blink {
+  0%,
+  49% {
+    opacity: 1;
+  }
+  50%,
+  100% {
+    opacity: 0;
+  }
+}
+.motion-cursor {
+  animation: motion-cursor-blink 1s steps(1, end) infinite;
+}
+
+/* 跨页视图过渡（View Transitions API 渐进增强；不支持时静默回退） */
+@keyframes motion-vt-out {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.992);
+  }
+}
+@keyframes motion-vt-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.996);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+::view-transition-old(root) {
+  animation: motion-vt-out 220ms var(--ease-out-expo) both;
+}
+::view-transition-new(root) {
+  animation: motion-vt-in 280ms var(--ease-out-expo) both;
+}
+
+/* 减少动态：所有循环 / 粒子 / 揭晓退化为瞬时，状态与功能保持完整 */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .composer-glow-ring {
+    opacity: 0 !important;
+  }
+  .motion-shimmer-text {
+    background: none !important;
+    -webkit-text-fill-color: #9b9bad !important;
+    color: #9b9bad !important;
+  }
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation: none !important;
+  }
 }

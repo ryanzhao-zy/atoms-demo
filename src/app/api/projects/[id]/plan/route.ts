@@ -3,10 +3,16 @@ import { getStore } from '@/lib/store';
 import { getOwner } from '@/lib/owner';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { getClientIp } from '@/lib/owner';
-import { sseResponse, sseStream } from '@/lib/sse';
+import { sseResponse } from '@/lib/sse';
 import { errorResponseFrom, jsonError } from '@/lib/errors';
-import { beginIdempotent, hashRequest, idempotencyKeyFrom } from '@/lib/idempotency';
-import { getDeps, runBuild, runReplan, send } from '@/lib/agents/orchestrator';
+import {
+  hashRequest,
+  idempotencyKeyFrom,
+  lookupIdempotent,
+  releaseIdempotent,
+  reserveIdempotent,
+} from '@/lib/idempotency';
+import { enqueueAndStream } from '@/lib/jobs';
 import { validatePlanInput } from '@/lib/contracts/validate';
 import type { Plan } from '@/lib/types';
 
@@ -21,7 +27,7 @@ type Ctx = { params: Promise<{ id: string }> };
  * 仅 awaiting_approval 状态可调用；缺省（无 Idempotency-Key）不做重放。
  */
 export async function POST(request: NextRequest, ctx: Ctx) {
-  const traceId = crypto.randomUUID();
+  let traceId = crypto.randomUUID();
   const { id } = await ctx.params;
   let body: { action?: unknown; plan?: unknown };
   try {
@@ -44,23 +50,22 @@ export async function POST(request: NextRequest, ctx: Ctx) {
   const owner = getOwner(request);
   if (!project || !owner || project.owner !== owner) return jsonError('NOT_FOUND', '项目不存在', { traceId });
 
-  for (const key of [idempotencyKeyFrom(request)]) {
-    if (key) {
-      const begin = await beginIdempotent(store, {
-        owner,
-        key,
-        endpoint: 'POST /api/projects/:id/plan',
-        requestHash: hashRequest({ action, plan: editedPlan ?? null }),
-        resourceId: project.id,
-        responseBody: JSON.stringify({ projectId: project.id, replayed: false }),
-      });
-      if (begin.kind === 'replay') return begin.response;
-      if (begin.kind === 'conflict') return jsonError('IDEMPOTENCY_CONFLICT', '相同的 Idempotency-Key 被用于不同的请求体', { traceId });
-    }
+  const idemKey = idempotencyKeyFrom(request);
+  const requestHash = hashRequest({ action, plan: editedPlan ?? null });
+
+  // 1) 只读检查已有幂等记录：重放 / 冲突在限流与状态校验之前短路，不产生副作用
+  if (idemKey) {
+    const found = await lookupIdempotent(store, { owner, key: idemKey, requestHash });
+    if (found.kind === 'replay') return found.response;
+    if (found.kind === 'conflict')
+      return jsonError('IDEMPOTENCY_CONFLICT', '相同的 Idempotency-Key 被用于不同的请求体', { traceId });
   }
 
-  const rl = checkRateLimit(getClientIp(request));
-  if (!rl.ok) return jsonError('RATE_LIMITED', rl.message, { traceId, headers: { 'Retry-After': '60' } });
+  // 2) 准入与状态检查：任何失败都不占用幂等键
+  const rl = await checkRateLimit(store, getClientIp(request));
+  if (!rl.ok) {
+    return jsonError('RATE_LIMITED', rl.message, { traceId, headers: { 'Retry-After': String(rl.retryAfterSec) } });
+  }
 
   if (project.status !== 'awaiting_approval') {
     return jsonError('STATE_CONFLICT', `当前状态不可审批（status=${project.status}）`, { traceId });
@@ -71,20 +76,54 @@ export async function POST(request: NextRequest, ctx: Ctx) {
   }
   if (latest.expiresAt <= Date.now()) {
     await store.updatePlan(latest.id, { status: 'expired' }).catch(() => {});
-    const moved = await store.casUpdateProject(id, { status: 'awaiting_approval', activeRunId: null }, { status: 'error', activeRunId: null }).catch(() => false);
+    const moved = await store
+      .casUpdateProject(id, { status: 'awaiting_approval', activeRunId: null }, { status: 'error', activeRunId: null })
+      .catch(() => false);
     if (moved) await store.refundQuota(project.owner).catch(() => {});
     return jsonError('CONFIRM_EXPIRED', '计划已过期，请重新发起', { traceId });
   }
 
   const runId = crypto.randomUUID();
-  const deps = getDeps();
+
+  // 3) 原子占位幂等键（CAS 之前：并发同键只有一个请求能继续）；CAS 失败则回滚占位
+  let idemReserved = false;
+  if (idemKey) {
+    const reserved = await reserveIdempotent(store, {
+      owner,
+      key: idemKey,
+      endpoint: 'POST /api/projects/:id/plan',
+      requestHash,
+      resourceId: project.id,
+      responseBody: JSON.stringify({ projectId: project.id, slug: project.slug, replayed: true }),
+    });
+    if (reserved.kind === 'replay') return reserved.response;
+    if (reserved.kind === 'conflict')
+      return jsonError('IDEMPOTENCY_CONFLICT', '相同的 Idempotency-Key 被用于不同的请求体', { traceId });
+    idemReserved = true;
+  }
+  const releaseReservation = async () => {
+    if (idemReserved && idemKey) await releaseIdempotent(store, owner, idemKey);
+  };
 
   if (action === 'replan') {
-    const moved = await store.casUpdateProject(id, { status: 'awaiting_approval', activeRunId: null }, { status: 'planning', activeRunId: runId });
-    if (!moved) return jsonError('STATE_CONFLICT', '状态冲突：项目状态已变化', { traceId });
-    const stream = sseStream(async (emit, signal) => {
-      await runReplan(deps, { project: { ...project, status: 'planning', activeRunId: runId }, prompt: project.initialPrompt, runId }, emit, signal);
-    }, request.signal);
+    const moved = await store.casUpdateProject(
+      id,
+      { status: 'awaiting_approval', activeRunId: null },
+      { status: 'planning', activeRunId: runId },
+    );
+    if (!moved) {
+      await releaseReservation();
+      return jsonError('STATE_CONFLICT', '状态冲突：项目状态已变化', { traceId });
+    }
+    traceId = runId;
+    const { stream } = await enqueueAndStream({
+      store,
+      projectId: id,
+      runId,
+      kind: 'replan',
+      payload: { prompt: project.initialPrompt },
+      signal: request.signal,
+    });
     return sseResponse(stream);
   }
 
@@ -96,7 +135,11 @@ export async function POST(request: NextRequest, ctx: Ctx) {
     { status: 'awaiting_approval', activeRunId: null },
     { status: 'building', activeRunId: runId, title: plan.title || project.title },
   );
-  if (!moved) return jsonError('STATE_CONFLICT', '状态冲突：项目状态已变化', { traceId });
+  if (!moved) {
+    await releaseReservation();
+    return jsonError('STATE_CONFLICT', '状态冲突：项目状态已变化', { traceId });
+  }
+  traceId = runId;
 
   try {
     if (edited) {
@@ -105,12 +148,18 @@ export async function POST(request: NextRequest, ctx: Ctx) {
       await store.updatePlan(latest.id, { status: 'approved', approvedAt: Date.now() });
     }
   } catch (err) {
+    await releaseReservation();
     return errorResponseFrom(err, traceId);
   }
 
-  const stream = sseStream(async (emit, signal) => {
-    send(emit, { type: 'plan_approved', planId: latest.id, edited, auto: false });
-    await runBuild(deps, { project: { ...project, status: 'building', activeRunId: runId, title: plan.title || project.title }, prompt: project.initialPrompt, plan, planId: latest.id, runId }, emit, signal);
-  }, request.signal);
+  const { stream } = await enqueueAndStream({
+    store,
+    projectId: id,
+    runId,
+    kind: 'build',
+    payload: { prompt: project.initialPrompt, plan, planId: latest.id },
+    preEvents: [{ type: 'plan_approved', planId: latest.id, edited, auto: false }],
+    signal: request.signal,
+  });
   return sseResponse(stream);
 }

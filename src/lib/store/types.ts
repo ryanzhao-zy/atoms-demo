@@ -1,5 +1,8 @@
 import type {
   AgentId,
+  JobDTO,
+  JobKind,
+  JobStatus,
   MessageDTO,
   MessageKind,
   MessageRole,
@@ -10,6 +13,7 @@ import type {
   ProjectStatus,
   PublishMode,
   RunDTO,
+  RunEventDTO,
   RunKind,
   RunStatus,
   ToolName,
@@ -121,6 +125,31 @@ export interface QuotaResult {
   limit: number;
 }
 
+export interface EnqueueJobInput {
+  id?: string;
+  projectId: string;
+  runId: string;
+  kind: JobKind;
+  payload?: Record<string, unknown>;
+  maxAttempts?: number;
+  availableAt?: number;
+  now?: number;
+}
+
+export interface ClaimJobInput {
+  workerId: string;
+  leaseMs: number;
+  now?: number;
+}
+
+export interface AppendRunEventInput {
+  projectId: string;
+  runId?: string | null;
+  type: string;
+  payload: string;
+  now?: number;
+}
+
 /**
  * 持久化仓储的统一接口（全部异步）。
  * SQLite（本地/单机）与 PostgreSQL（云端/容器）两套实现，同一份契约测试。
@@ -168,6 +197,45 @@ export interface Store {
   getIdempotency(owner: string, key: string): Promise<IdempotencyRecord | null>;
   /** 原子插入（唯一约束 owner+key）：插入成功返回 true；已存在返回 false */
   insertIdempotency(record: IdempotencyRecord): Promise<boolean>;
+  /** 删除幂等记录（占位后请求失败时回滚，避免失败请求留下可重放的 200 响应） */
+  deleteIdempotency(owner: string, key: string): Promise<void>;
+
+  // ─── 基础设施：持久化任务队列 / 事件日志 / 限流计数 ──────────────────────────────
+  /** 入队一个可持久化的运行任务（默认 status=queued、maxAttempts=2） */
+  enqueueJob(input: EnqueueJobInput): Promise<JobDTO>;
+  /** 原子领取下一个可执行任务（queued 到期 或 running 租约过期的可重试任务）；无任务返回 null */
+  claimJob(input: ClaimJobInput): Promise<JobDTO | null>;
+  /** 续租；返回 ok=false 表示租约已被接管/任务已终止，cancelRequested 通知 worker 主动中止 */
+  heartbeatJob(
+    id: string,
+    workerId: string,
+    leaseMs: number,
+    now?: number,
+  ): Promise<{ ok: boolean; cancelRequested: boolean }>;
+  /** 完成任务（仅当仍由该 worker 持有时生效），释放租约 */
+  completeJob(
+    id: string,
+    workerId: string,
+    status: 'succeeded' | 'failed' | 'cancelled',
+    lastError?: string | null,
+    now?: number,
+  ): Promise<boolean>;
+  getJob(id: string): Promise<JobDTO | null>;
+  listJobs(opts?: { projectId?: string; runId?: string; status?: JobStatus; limit?: number }): Promise<JobDTO[]>;
+  /** 请求取消某 project+run 下的 queued/running 任务（置 cancel_requested=1，由 worker 中止并收口）；返回命中数 */
+  requestCancelJob(projectId: string, runId: string, now?: number): Promise<number>;
+
+  /** 追加一条可回放的 SSE 事件（payload 为完整事件 JSON），返回带全局递增 id 的事件 */
+  appendRunEvent(input: AppendRunEventInput): Promise<RunEventDTO>;
+  /** 按项目（可选 runId）与游标 id 读取事件（升序），用于 SSE 首播 / Last-Event-ID 续传 */
+  listRunEvents(opts: { projectId: string; runId?: string; afterId?: number; limit?: number }): Promise<RunEventDTO[]>;
+  getLatestRunEventId(projectId: string): Promise<number>;
+  getFirstRunEventId(projectId: string, runId: string): Promise<number | null>;
+  pruneRunEvents(before: number): Promise<number>;
+
+  /** 原子累加一个固定窗口限流桶（首次写入 count=1，之后 count+1）；返回最新计数与窗口重置时间 */
+  hitRateLimit(bucket: string, resetAt: number, now?: number): Promise<{ count: number; resetAt: number }>;
+  pruneRateLimits(before: number): Promise<number>;
 
   ping(): Promise<void>;
 }

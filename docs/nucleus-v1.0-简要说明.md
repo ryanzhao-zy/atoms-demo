@@ -7,6 +7,8 @@ Nucleus 是 Atoms 风格的 AI 应用生成原型：一句话需求 → AI 团�
 
 v1.0 只做一条「可信主链路」：证明的不只是能生成，而是**每一步可解释、可恢复、可度量**。
 
+**边界声明**：不是 Atoms 的功能平替，而是「可信交付链路」的垂直切片——主动放弃功能广度，换取确定性、可验证与可演示（取舍与升级触发见下方「关键取舍」及 [立项文档 §5 关键取舍](nucleus-v1.0-立项文档.md)）。
+
 ---
 
 ## 一、实现思路与关键取舍
@@ -35,9 +37,19 @@ v1.0 只做一条「可信主链路」：证明的不只是能生成，而是**�
 | 校验与修复 | 确定性校验 + 客户端真实 iframe 探测 + 模型修复（≤1 次，harness 封顶） | 只拦「不可运行」：截断 / 外链 / 缺脚本 / 运行时错误；Serverless 无 Chromium，所以探测放客户端；质量评分（Judge / 相似度）本期不做，避免不可复现 |
 | 状态一致性 | 7 状态机 + CAS 唯一写者（`status + active_run_id`，rowcount=1 才生效）+ reaper 回收超时与过期计划 | 并发 / 超时 / 刷新都可解释、可恢复；代价是无队列，靠两段请求落在 300s 内，断线续传放 v1.2 |
 | 服务端可靠性 | 统一错误信封、`Idempotency-Key` + 唯一约束 + 响应重放、owner 每日配额落库（准入 hold → 终态返还）、显式 migration（生产不自动建表）、对象级授权 | 只做「不改架构即可落地」的确定性机制；IP 限流仍是进程内计数，多实例下只作尽力而为，精确限流放 v1.4 |
-| 存储 | SQLite / Postgres 双驱动平权，同一份契约测试（PGlite 跑真实 PG 引擎） | 本地零依赖、线上一个 `DATABASE_URL` 切换；新表 / 新列在两边 + migration + 契约测试同步改 |
+| 存储 | 本地默认 SQLite（`node:sqlite`，零依赖 / 可离线），线上 `DATABASE_URL` 切 PostgreSQL（`pg` Pool，Neon）；同一 `Store` 接口 + 共享契约测试（SQLite 与 PGlite 真实 PG 引擎跑同一份断言） | 为什么不全用 Postgres：本地免装服务 / 免网络、评审开箱即跑，单机卷与 CI 轻量；为什么线上不用 SQLite：Serverless / 多实例文件不持久、无法共享；代价：每条查询与迁移双实现 + 契约对齐，不依赖单库独有特性；新表 / 新列两边 + migration + 契约测试同步改 |
 | 可观测 | `runs` 是一等公民：每次 LLM / 工具调用记 agent、model、tokens、cost_est、duration、ttft、error_code；`/admin` 与 `eval` 同源 | 口径一致，能回答「慢在哪、贵在哪、错在哪」；代价是少量写入放大，可忽略 |
 | 范围 | v1.0 只做可信主链路；Race / Visual Editor / Cloud / Credits / 社区不在默认路径 | 对照 Atoms：Atoms 用 Race Mode 在生成前并行择优提高一次成功率；本版用「确定性校验 + 探测 + 有界自愈」在生成后兜底——同一命题（可靠性 / 成本）的另一种解法。Race 留作 v1.1 |
+
+**焦点取舍：为什么一期是单文件 HTML（与 Atoms 的边界）**
+
+- **定位**：不是 Atoms 的功能平替，而是「可信交付链路」的垂直切片；Atoms 用广度覆盖 0→1（Race / Cloud / Visual Editor / 增长），本期只保留能证明「可解释、可恢复、可度量」的最小闭环。
+- **约束**：同步 SSE 需落在 Serverless 300s 内；无服务端 Chromium / 容器沙箱；周期约 27h；核心要证明可信交付，而非生成广度。
+- **选择单文件的收益**：产物即契约——HTML 可静态校验 9 项、可塞进隐藏 iframe 做 2.5s 运行时探测、整文件快照/回滚/发布语义清晰；Mock 与真实模型同构，离线也能跑全流程并可稳定复现。
+- **明确代价**：无真实后端与共享数据（localStorage）；复杂多页面工程做不了；迭代为整页重写，token 随 HTML 增长；`/p/[slug]` 是应用内展示，不是独立生产环境。
+- **与 Atoms 的取舍映射**：Race（生成前择优）→ 9 项校验 + 运行时探测 + ≤1 次自愈（生成后兜底）；Atoms Cloud → 本地持久化 + `/p/[slug]`，Cloud Lite 列 v1.2；Visual Editor → 对话整页重写 + 版本时间线 / 回滚；21+ 模型 → 注册表 + 可选 fast/coder 路由；Credits → 配额 + `runs.cost_est`。
+- **升级触发**：真实数据库 / 登录 / 支付 / 多人协作 / 复杂多文件工程成为主需求，或整页重写 token 成本成瓶颈 → v2.0 多文件 + 真实沙箱 + 后端生成；v1.0 的 `AppArtifact` / 工具白名单 / SSE 信封 / `Store` 契约不写死在单文件上。
+- **数据层（库表设计）**：8 张表 `projects / plans / messages / versions / runs / quotas / idempotency_keys / schema_migrations`；本地默认 SQLite、线上 `DATABASE_URL` 切 Postgres，同一 `Store` 接口 + 共享契约测试保证两端行为一致；字段 / 索引 / 迁移纪律见 [立项文档 §5「数据模型与库表设计」](nucleus-v1.0-立项文档.md)。
 
 ---
 
@@ -61,19 +73,19 @@ v1.0 只做一条「可信主链路」：证明的不只是能生成，而是**�
 
 | 检查 | 结果 |
 |---|---|
-| `pnpm typecheck` / `pnpm test` | ✅ 通过 / 38 项全过（本次重跑） |
-| `pnpm smoke`（mock） | ✅ 17 项（README 记录：SQLite 与 Postgres 后端各 17 项） |
-| `pnpm e2e` | ✅ 11 项：计划编辑批准 → 构建 → 探测 → 沙箱 / 交互 → 刷新持久化 → 注入 bug → 自愈 → 回滚 → 发布 pinned → 源码 → `/admin` → 移动端 |
+| `pnpm typecheck` / `pnpm test` | ✅ 通过 / 123 项全过（含黄金集 36 项 + 基础设施单测 10 项） |
+| `pnpm smoke`（mock） | ✅ 22 项（SQLite 与 Postgres 后端各 22 项；含手动修复闭环与 SSE 事件回放） |
+| `pnpm e2e` | ✅ 22 项：计划编辑批准 → 构建 → 探测 → 沙箱 / 交互 → 刷新持久化 → 注入 bug → 自愈 → 回滚 → 发布 pinned → 源码 → `/admin` → 移动端 + 体验链路 / 取消链路 / diff / 移动端双视图 / reduced-motion |
 | `pnpm check:live --edit`（qwen3.8-flash） | ✅ 规划 3.2s；构建 45.0s / 6,417 tokens / 436 行；迭代 44.0s |
 | `pnpm eval` 首轮基线（live，10 条 prompts） | ✅ 可运行率 10/10；自愈触发 1/10、成功 1/1；端到端 P50 61.7s / P95 149.2s；构建 TTFT P50 611ms；平均 9,430 tokens |
 | 调试工具台 `/debug`（mock 走查 + live 试跑） | ✅ 6 角色上下文装配（Alex：system 1,233 / user 157 字符 ≈ 464 tokens）+ 真实试跑 Alex：`qwen3.8-flash` 50.4s / TTFT 825ms / 739+6,472 tokens / 契约校验通过；不写 runs；390px 无溢出 |
 
 **明确没做（v1.0 之外 / 已知限制）**
 
-- 平台能力（P1）：Race Mode、Visual Editor、Cloud Lite、Credits 账本、Discover / Remix、版本 diff、长任务恢复；
-- 基础设施：任务队列 + worker + SSE 断线续传、Redis / DB 限流、外部 APM、缓存与读副本；
+- 平台能力（P1）：Race Mode、Visual Editor、Cloud Lite、Credits 账本、Discover / Remix、版本 diff、长任务恢复（步骤账本 / `job_resumed` 续跑；`jobs` + worker + SSE 续传已提前落地）；
+- 基础设施：任务队列 + worker + SSE 断线续传、DB 限流、OTLP APM、不可变版本缓存、可选只读副本已提前落地（[ADR-003](adr/ADR-003-infrastructure-hardening.md)）；仍待补：Redis 限流（替换边界 `Store.hitRateLimit`）、worker 池 / 步骤账本 / exactly-once、分布式缓存、多版本迁移回滚；
 - 账号与商业化：OIDC / 多租户 / 协作、自定义域名、GitHub 同步导出、对象存储、Stripe、增长 Agent（SEO / Ads / 数据）、多模态（视频 / 图像 / PPT / 3D）、多文件工程 + 真实沙箱 + 后端生成；
-- 已知边界：同步 SSE 两段请求（无断点续传）；IP 限流为进程内内存；匿名 cookie 归属（题设无需注册）。
+- 已知边界：执行侧已切持久化任务队列 / worker + SSE 断线续传 + DB 限流 + OTLP APM + 不可变版本缓存 + 可选读副本（ADR-003）；仍是 at-least-once 租约重领、进程内缓存、读副本仅报表 / Gallery 弱一致读；匿名 cookie 归属（题设无需注册）。
 
 ---
 
