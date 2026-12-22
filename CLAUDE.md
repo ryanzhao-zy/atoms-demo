@@ -32,6 +32,7 @@ pnpm seed          # Gallery 种子项目（--force 追加）
 pnpm pg:test-server  # PGlite socket 服务（5433），验证 Postgres 驱动链路
 pnpm fake:openai     # 假 OpenAI 流式端点（4010），验证 live HTTP 链路
 pnpm db:migrate      # 显式迁移（读 .env.local/.env；有 DATABASE_URL/POSTGRES_URL → Postgres，否则 SQLite；生产禁止自动建表）
+pnpm docs:feishu     # 导出带内嵌图片（PNG 截图 / SVG 示意图）的 Word(.docx) 到 docs/export/，供飞书「导入 Word」保留图片（相对路径 md 图片在飞书会丢）
 ```
 
 ## 目录职责

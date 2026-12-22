@@ -2,7 +2,7 @@
 
 > Atoms 风格 AI 应用生成原型：一句话想法 → Mike 分诊 → Emma/Bob 计划 → **人工确认计划** → Alex 构建 → 确定性校验 + 运行时探测 → 失败自愈 → 预览 / 迭代 / 回滚 → 发布 → 可观测闭环。
 >
-> 线上地址：<https://nucleus-atoms-demo.onrender.com>（Render 免费版 · Singapore · Neon Postgres；当前 `llm=mock`，15 分钟无访问休眠，首次访问需等 30–60s 唤醒）
+> 线上地址：<https://nucleus-atoms-demo.onrender.com>（Render 免费版 · Singapore · Neon Postgres；当前 `llm=mock`；免费实例 15 分钟无访问会休眠，已配 GitHub Actions keep-alive 每 10 分钟探活 `/api/health/live`，偶发冷启动仍需 30–60s 唤醒）
 
 ## 文档入口
 
@@ -80,6 +80,7 @@ SSE 事件封套 `{v:1, ts, type, …}`：`project` `stage` `triage` `plan_draft
 ## 部署与 CI
 
 - **线上**：Render Web Service（Blueprint [`render.yaml`](render.yaml) · Singapore free）+ Neon Postgres；启动先 `scripts/migrate.ts` 再 `next start`；健康检查 `/api/health/ready`；`DATABASE_URL` / `ADMIN_TOKEN` / `LLM_API_KEY` 在控制台配置。当前 `llm=mock` 且 `NEXT_PUBLIC_PREVIEW_ORIGIN` 为空（预览退化为同源），补齐后重新部署即可恢复 live 与跨 origin 隔离。
+- **Render 免费版休眠与保活**：免费 Web Service 15 分钟无入站请求会被休眠回收，下次访问冷启动约 30–60s（数据在 Neon 不受影响；进行中的 SSE 长连接算入站流量，异常中断由 jobs 租约 + reaper 兜底）。仓库内置 [`.github/workflows/keepalive.yml`](.github/workflows/keepalive.yml)，每 10 分钟请求 `/api/health/live` 保活：public 仓库定时 Actions 免费；可在仓库 Settings → Variables 配 `KEEPALIVE_URL` 覆盖地址，或手动 `workflow_dispatch` 演示前预热。只打 liveness 不查库，避免唤醒 Neon 消耗免费计算额度。GitHub `schedule` 为 best-effort 且 60 天无仓库活动会停用，需要严格在线可用 UptimeRobot / cron-job.org 5 分钟监控兜底，或升级 Render Starter / 用 `Dockerfile` 自托管。免费额度为 750 实例小时/月/workspace，单服务 24h 常驻约 730–744h，同一 workspace 不要再跑其他常驻免费服务。
 - **自托管 / 备选**：`Dockerfile` + `docker-compose.yml`（app + Postgres）或单机 SQLite 卷；`NEXT_PUBLIC_PREVIEW_ORIGIN` 为构建期 build arg（需第二域名）。
 - **CI**：`.github/workflows/ci.yml`：install → `db:migrate` → typecheck → lint → format:check → test → build → mock 服务 → smoke + perf:api + perf:web + e2e。
 

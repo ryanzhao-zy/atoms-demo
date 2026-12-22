@@ -21,6 +21,9 @@ data/
 # e2e screenshots
 .screenshots/
 
+# Feishu/Word exports (generate with pnpm docs:feishu)
+docs/export/
+
 # logs / os
 *.log
 .DS_Store
