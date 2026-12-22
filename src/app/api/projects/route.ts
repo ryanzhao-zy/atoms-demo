@@ -15,6 +15,7 @@ import {
 import { errorResponseFrom, jsonError } from '@/lib/errors';
 import { enqueueAndStream } from '@/lib/jobs';
 import { holdCredits, refundRunCredits } from '@/lib/billing';
+import { recordTokenAction } from '@/lib/analytics';
 import { reapStale } from '@/lib/reaper';
 import type { ProjectDTO } from '@/lib/types';
 
@@ -150,6 +151,7 @@ export async function POST(request: NextRequest) {
     createdProject = project;
     // 运行启动后：traceId = runId（一次用户动作 = 一条可追踪链路）
     traceId = runId;
+    await recordTokenAction(store, { action: 'planning', owner });
 
     const { stream } = await enqueueAndStream({
       store,

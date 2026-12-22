@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server';
 import { getReadStore, getStore } from '@/lib/store';
 import { jsonError } from '@/lib/errors';
 import { reapStale } from '@/lib/reaper';
+import { verifyAdminRequest } from '@/lib/admin';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -15,10 +16,11 @@ function percentile(sorted: number[], p: number): number {
 /** 线上运维台数据：runs 汇总 + 最近明细（x-admin-token 或 ?token=，对照 ADMIN_TOKEN） */
 export async function GET(request: NextRequest) {
   const traceId = crypto.randomUUID();
-  const expected = (process.env.ADMIN_TOKEN || '').trim();
-  if (!expected) return jsonError('INTERNAL', 'ADMIN_TOKEN 未配置', { traceId, status: 503 });
-  const token = request.headers.get('x-admin-token') || request.nextUrl.searchParams.get('token') || '';
-  if (token !== expected) return jsonError('UNAUTHENTICATED', '需要管理员 Token', { traceId });
+  const auth = verifyAdminRequest(request);
+  if (!auth.ok) {
+    if (auth.reason === 'unconfigured') return jsonError('INTERNAL', 'ADMIN_TOKEN 未配置', { traceId, status: 503 });
+    return jsonError('UNAUTHENTICATED', '需要管理员 Token', { traceId });
+  }
 
   const store = getStore();
   await reapStale(store).catch(() => {});

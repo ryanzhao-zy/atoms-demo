@@ -10,9 +10,11 @@ import {
   Layers,
   ListTodo,
   LoaderCircle,
+  Pencil,
   Sparkles,
   Square,
   Timer,
+  Trash2,
   UserRound,
   Vote,
   Wallet,
@@ -90,6 +92,13 @@ export default function HomeClient({ llmMode }: { llmMode: LlmInfo }) {
   const [mine, setMine] = useState<ProjectDTO[]>([]);
   const [seeds, setSeeds] = useState<ProjectDTO[]>([]);
   const [loading, setLoading] = useState(true);
+  const [renameTarget, setRenameTarget] = useState<ProjectDTO | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
+  const [renameError, setRenameError] = useState<string | null>(null);
+  const [renameBusy, setRenameBusy] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<ProjectDTO | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
 
   const abortRef = useRef<AbortController | null>(null);
   const startedAtRef = useRef(0);
@@ -119,6 +128,18 @@ export default function HomeClient({ llmMode }: { llmMode: LlmInfo }) {
     const id = window.setInterval(() => setElapsed(Date.now() - startedAtRef.current), 150);
     return () => window.clearInterval(id);
   }, [creating]);
+
+  useEffect(() => {
+    if (!renameTarget && !deleteTarget) return;
+    function onKey(event: KeyboardEvent) {
+      if (event.key !== 'Escape') return;
+      if (renameBusy || deleteBusy) return;
+      setRenameTarget(null);
+      setDeleteTarget(null);
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [renameTarget, deleteTarget, renameBusy, deleteBusy]);
 
   async function submit(raw?: string) {
     const text = (raw ?? prompt).trim();
@@ -233,6 +254,85 @@ export default function HomeClient({ llmMode }: { llmMode: LlmInfo }) {
       }).catch(() => {});
     }
     abortRef.current?.abort();
+  }
+
+  function openRename(project: ProjectDTO) {
+    setRenameTarget(project);
+    setRenameDraft(project.title);
+    setRenameError(null);
+  }
+
+  async function submitRename() {
+    if (!renameTarget || renameBusy) return;
+    const title = renameDraft.replace(/\s+/g, ' ').trim();
+    if (!title) {
+      setRenameError('项目名称不能为空');
+      return;
+    }
+    if (title.length > 60) {
+      setRenameError('项目名称最多 60 个字符');
+      return;
+    }
+    if (title === renameTarget.title) {
+      setRenameTarget(null);
+      return;
+    }
+    setRenameBusy(true);
+    setRenameError(null);
+    try {
+      const res = await fetch(`/api/projects/${renameTarget.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title }),
+      });
+      const data = (await res.json().catch(() => null)) as {
+        error?: { message?: string };
+        project?: ProjectDTO;
+      } | null;
+      if (!res.ok) {
+        setRenameError(data?.error?.message ?? `重命名失败（${res.status}）`);
+        return;
+      }
+      const updated = data?.project;
+      const targetId = renameTarget.id;
+      setMine((prev) =>
+        prev.map((p) =>
+          p.id === targetId
+            ? updated && updated.id === targetId
+              ? updated
+              : { ...p, title, updatedAt: Date.now() }
+            : p,
+        ),
+      );
+      setRenameTarget(null);
+      toast.success('项目已重命名');
+    } catch {
+      setRenameError('重命名失败，请检查网络');
+    } finally {
+      setRenameBusy(false);
+    }
+  }
+
+  async function submitDelete() {
+    if (!deleteTarget || deleteBusy) return;
+    setDeleteBusy(true);
+    setDeleteError(null);
+    const targetId = deleteTarget.id;
+    try {
+      const res = await fetch(`/api/projects/${targetId}`, { method: 'DELETE' });
+      if (!res.ok && res.status !== 404) {
+        const data = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
+        setDeleteError(data?.error?.message ?? `删除失败（${res.status}）`);
+        return;
+      }
+      setMine((prev) => prev.filter((p) => p.id !== targetId));
+      setDeleteTarget(null);
+      toast.success('项目已删除');
+    } catch {
+      setDeleteError('删除失败，请检查网络');
+    } finally {
+      setDeleteBusy(false);
+    }
   }
 
   return (
@@ -472,7 +572,15 @@ export default function HomeClient({ llmMode }: { llmMode: LlmInfo }) {
           ) : (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {mine.map((p) => (
-                <ProjectCard key={p.id} project={p} />
+                <ProjectCard
+                  key={p.id}
+                  project={p}
+                  onRename={openRename}
+                  onDelete={(item) => {
+                    setDeleteTarget(item);
+                    setDeleteError(null);
+                  }}
+                />
               ))}
             </div>
           )}
@@ -482,56 +590,194 @@ export default function HomeClient({ llmMode }: { llmMode: LlmInfo }) {
       <footer className="relative z-10 border-t border-line/70 py-6 text-center text-xs text-dim">
         Nucleus v1.0 · 受约束的多 Agent · 计划审批 · 运行自检 · 可观测闭环
       </footer>
+
+      {renameTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+          onClick={() => {
+            if (!renameBusy) setRenameTarget(null);
+          }}
+        >
+          <form
+            role="dialog"
+            aria-modal="true"
+            aria-label="重命名项目"
+            className="motion-pop w-full max-w-sm rounded-2xl border border-line-2 bg-panel p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={(e) => {
+              e.preventDefault();
+              void submitRename();
+            }}
+          >
+            <h2 className="text-sm font-semibold">重命名项目</h2>
+            <p className="mt-1 text-xs text-dim">只修改展示名称，不影响已发布链接与历史版本。</p>
+            <input
+              value={renameDraft}
+              onChange={(e) => {
+                setRenameDraft(e.target.value);
+                if (renameError) setRenameError(null);
+              }}
+              maxLength={60}
+              autoFocus
+              onFocus={(e) => e.currentTarget.select()}
+              aria-label="项目名称"
+              placeholder="输入项目名称"
+              className="mt-3 w-full rounded-lg border border-line bg-panel-2 px-3 py-2 text-sm text-ink outline-none placeholder:text-dim focus:border-accent/60"
+            />
+            <div className="mt-1 flex min-h-[16px] items-center justify-between gap-2 text-[11px]">
+              <span className="text-err">{renameError ?? ''}</span>
+              <span className="shrink-0 font-mono text-dim">{renameDraft.trim().length}/60</span>
+            </div>
+            <div className="mt-3 flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={renameBusy}
+                onClick={() => setRenameTarget(null)}
+                className="rounded-lg border border-line-2 bg-panel-2 px-3 py-1.5 text-xs text-muted transition hover:text-ink disabled:opacity-40"
+              >
+                取消
+              </button>
+              <button
+                type="submit"
+                disabled={renameBusy || !renameDraft.trim()}
+                className="btn-gradient inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-40"
+              >
+                {renameBusy && <LoaderCircle className="size-3.5 animate-spin" />}
+                保存
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {deleteTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+          onClick={() => {
+            if (!deleteBusy) setDeleteTarget(null);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="删除项目"
+            className="motion-pop w-full max-w-sm rounded-2xl border border-line-2 bg-panel p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-2 text-sm font-semibold text-err">
+              <CircleAlert className="size-4" />
+              删除项目？
+            </div>
+            <p className="mt-2 text-xs leading-relaxed text-muted">
+              将永久删除「<span className="text-ink">{deleteTarget.title}</span>
+              」及其全部版本、对话与运行记录，删除后不可恢复。
+            </p>
+            {deleteError && <div className="mt-2 text-xs text-err">{deleteError}</div>}
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                autoFocus
+                disabled={deleteBusy}
+                onClick={() => setDeleteTarget(null)}
+                className="rounded-lg border border-line-2 bg-panel-2 px-3 py-1.5 text-xs text-muted transition hover:text-ink disabled:opacity-40"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                disabled={deleteBusy}
+                onClick={() => void submitDelete()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-err/90 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-err disabled:opacity-40"
+              >
+                {deleteBusy && <LoaderCircle className="size-3.5 animate-spin" />}
+                永久删除
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
 
-function ProjectCard({ project, badge }: { project: ProjectDTO; badge?: string }) {
+function ProjectCard({
+  project,
+  badge,
+  onRename,
+  onDelete,
+}: {
+  project: ProjectDTO;
+  badge?: string;
+  onRename?: (project: ProjectDTO) => void;
+  onDelete?: (project: ProjectDTO) => void;
+}) {
   const status = STATUS_BADGE[project.status];
+  const manageable = Boolean(onRename && onDelete);
   return (
-    <Link
-      href={`/project/${project.id}`}
-      className="group flex flex-col overflow-hidden rounded-2xl border border-line bg-panel transition-all duration-200 hover:-translate-y-0.5 hover:border-line-2 hover:bg-panel-2 hover:shadow-[0_16px_40px_-24px_rgba(139,108,255,.5)]"
-    >
-      <div className="relative aspect-[16/10] overflow-hidden border-b border-line bg-white">
-        {project.currentVersionId ? (
-          <iframe
-            src={versionRawUrl(project.currentVersionId, { bridge: false })}
-            title={`${project.title} 预览`}
-            sandbox="allow-scripts allow-same-origin"
-            loading="lazy"
-            tabIndex={-1}
-            className="pointer-events-none origin-top-left scale-[0.26] border-0"
-            style={{ width: 1280, height: 800 }}
-          />
-        ) : (
-          <div className="grid h-full w-full place-items-center bg-panel-2 text-xs text-dim">
-            {project.status === 'error' ? '暂无预览' : '生成中…'}
-          </div>
-        )}
-        {badge ? (
-          <span className="absolute top-2.5 left-2.5 rounded-full border border-white/20 bg-black/55 px-2 py-0.5 text-[10px] font-medium text-white backdrop-blur">
-            {badge}
-          </span>
-        ) : null}
-      </div>
-      <div className="flex flex-1 flex-col gap-1.5 p-3.5">
-        <div className="flex items-center gap-2">
-          <h3 className="truncate text-sm font-semibold text-ink">{project.title}</h3>
-          {status && (
-            <span className={cn('ml-auto shrink-0 rounded-full px-2 py-0.5 text-[10px]', status.cls)}>
-              {status.label}
-            </span>
+    <div className="group relative flex flex-col overflow-hidden rounded-2xl border border-line bg-panel transition-all duration-200 hover:-translate-y-0.5 hover:border-line-2 hover:bg-panel-2 hover:shadow-[0_16px_40px_-24px_rgba(139,108,255,.5)]">
+      {manageable && (
+        <div className="absolute top-2 right-2 z-10 flex items-center gap-1">
+          <button
+            type="button"
+            aria-label={`重命名 ${project.title}`}
+            title="重命名"
+            onClick={() => onRename?.(project)}
+            className="grid size-7 place-items-center rounded-lg border border-white/15 bg-black/55 text-white opacity-85 backdrop-blur transition hover:bg-black/80 hover:opacity-100"
+          >
+            <Pencil className="size-3.5" />
+          </button>
+          <button
+            type="button"
+            aria-label={`删除 ${project.title}`}
+            title="删除"
+            onClick={() => onDelete?.(project)}
+            className="grid size-7 place-items-center rounded-lg border border-white/15 bg-black/55 text-white opacity-85 backdrop-blur transition hover:bg-err/90 hover:opacity-100"
+          >
+            <Trash2 className="size-3.5" />
+          </button>
+        </div>
+      )}
+      <Link href={`/project/${project.id}`} className="flex flex-1 flex-col">
+        <div className="relative aspect-[16/10] overflow-hidden border-b border-line bg-white">
+          {project.currentVersionId ? (
+            <iframe
+              src={versionRawUrl(project.currentVersionId, { bridge: false })}
+              title={`${project.title} 预览`}
+              sandbox="allow-scripts allow-same-origin"
+              loading="lazy"
+              tabIndex={-1}
+              className="pointer-events-none origin-top-left scale-[0.26] border-0"
+              style={{ width: 1280, height: 800 }}
+            />
+          ) : (
+            <div className="grid h-full w-full place-items-center bg-panel-2 text-xs text-dim">
+              {project.status === 'error' ? '暂无预览' : '生成中…'}
+            </div>
           )}
+          {badge ? (
+            <span className="absolute top-2.5 left-2.5 rounded-full border border-white/20 bg-black/55 px-2 py-0.5 text-[10px] font-medium text-white backdrop-blur">
+              {badge}
+            </span>
+          ) : null}
         </div>
-        <p className="line-clamp-2 text-xs leading-relaxed text-muted">{project.initialPrompt}</p>
-        <div className="mt-auto flex items-center justify-between pt-1.5 text-[11px] text-dim">
-          <span className="inline-flex items-center gap-1">
-            <Layers className="size-3" /> {project.versionCount} 个版本
-          </span>
-          <span suppressHydrationWarning>{timeAgo(project.updatedAt)}</span>
+        <div className="flex flex-1 flex-col gap-1.5 p-3.5">
+          <div className="flex items-center gap-2">
+            <h3 className="truncate text-sm font-semibold text-ink">{project.title}</h3>
+            {status && (
+              <span className={cn('ml-auto shrink-0 rounded-full px-2 py-0.5 text-[10px]', status.cls)}>
+                {status.label}
+              </span>
+            )}
+          </div>
+          <p className="line-clamp-2 text-xs leading-relaxed text-muted">{project.initialPrompt}</p>
+          <div className="mt-auto flex items-center justify-between pt-1.5 text-[11px] text-dim">
+            <span className="inline-flex items-center gap-1">
+              <Layers className="size-3" /> {project.versionCount} 个版本
+            </span>
+            <span suppressHydrationWarning>{timeAgo(project.updatedAt)}</span>
+          </div>
         </div>
-      </div>
-    </Link>
+      </Link>
+    </div>
   );
 }

@@ -14,6 +14,7 @@ import {
 } from '@/lib/idempotency';
 import { enqueueAndStream } from '@/lib/jobs';
 import { holdCredits, refundRunCredits } from '@/lib/billing';
+import { recordTokenAction } from '@/lib/analytics';
 import { validatePlanInput } from '@/lib/contracts/validate';
 import type { Plan } from '@/lib/types';
 
@@ -140,6 +141,7 @@ export async function POST(request: NextRequest, ctx: Ctx) {
       return jsonError('STATE_CONFLICT', '状态冲突：项目状态已变化', { traceId });
     }
     traceId = runId;
+    await recordTokenAction(store, { action: 'replan', owner });
     const { stream } = await enqueueAndStream({
       store,
       projectId: id,
@@ -178,6 +180,7 @@ export async function POST(request: NextRequest, ctx: Ctx) {
     return errorResponseFrom(err, traceId);
   }
 
+  await recordTokenAction(store, { action: 'build', owner });
   const { stream } = await enqueueAndStream({
     store,
     projectId: id,

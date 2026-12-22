@@ -1,5 +1,6 @@
 import type {
   AgentId,
+  AnalyticsEventDTO,
   CreditLedgerDTO,
   CreditLedgerType,
   JobDTO,
@@ -174,6 +175,32 @@ export interface ApplyCreditEntryResult {
   balance: number;
 }
 
+export interface AnalyticsEventInput {
+  id?: string;
+  name: string;
+  owner: string;
+  /** 分析时区自然日（缺省按 UTC dayKey(now)） */
+  day?: string;
+  now?: number;
+}
+
+/** 单个消费 token 动作的 PV / UV（按 今日 / 区间 / 累计 三个时间窗） */
+export interface ActionAnalyticsRow {
+  action: string;
+  todayPv: number;
+  todayUv: number;
+  rangePv: number;
+  rangeUv: number;
+  totalPv: number;
+  totalUv: number;
+}
+
+export interface ActionAnalyticsResult {
+  rows: ActionAnalyticsRow[];
+  /** 跨动作去重后的合计（UV 是去重 owner 数，不是各行 UV 相加） */
+  overall: Omit<ActionAnalyticsRow, 'action'>;
+}
+
 /**
  * 持久化仓储的统一接口（全部异步）。
  * SQLite（本地/单机）与 PostgreSQL（云端/容器）两套实现，同一份契约测试。
@@ -273,6 +300,21 @@ export interface Store {
   applyCreditEntry(input: ApplyCreditEntryInput): Promise<ApplyCreditEntryResult>;
   /** 积分流水（按时间倒序，默认最近 50 条） */
   listCreditLedger(owner: string, limit?: number): Promise<CreditLedgerDTO[]>;
+
+  // ─── 产品埋点：消费 token 动作的 PV / UV（ADR-005）──────────────────────────────
+  /** 写入一条消费 token 动作事件（名称与 owner 由上层 analytics 模块传入） */
+  insertAnalyticsEvent(input: AnalyticsEventInput): Promise<AnalyticsEventDTO>;
+  /**
+   * 按动作聚合 PV（次数）与 UV（去重 owner）：今日 / 区间（day >= sinceDay）/ 累计；
+   * 仅统计 actions 内的事件名，overall 为跨动作去重后的合计。
+   */
+  getActionAnalytics(opts: {
+    today: string;
+    sinceDay: string;
+    actions: readonly string[];
+  }): Promise<ActionAnalyticsResult>;
+  /** 清理早于 before 的埋点事件（retention，由 reaper 惰性调用） */
+  pruneAnalyticsEvents(before: number): Promise<number>;
 
   ping(): Promise<void>;
 }

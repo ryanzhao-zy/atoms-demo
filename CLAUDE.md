@@ -1,8 +1,8 @@
-# Nucleus（Atoms 风格笔试 Demo）工程约定
+# Nucleus（Atoms 风格 AI 应用生成原型）工程约定
 
 ## 项目定位
 v1.0（可信主链路）：Mike 分诊 → Emma/Bob 计划 → 计划审批门 → Alex 构建 → 确定性校验 + 客户端运行时探测 → Healer 自愈 → 预览 / 迭代 / 回滚 / 发布 → runs 可观测。
-契约与架构见 `docs/nucleus-v1.0-立项文档.md`、`docs/agent-architecture.md`、`docs/adr/ADR-001/002`。
+契约与架构见 `docs/04-立项文档.md`、`docs/05-agent-architecture.md`、`docs/adr/ADR-001/002`。
 
 ## 技术栈（与本地参考工程对齐）
 - Next.js 16.2.4（App Router, Turbopack）+ React 19 + TypeScript strict
@@ -20,10 +20,10 @@ pnpm build && pnpm start
 pnpm typecheck
 pnpm lint          # ESLint（Next core-web-vitals + TypeScript + React Hooks）
 pnpm format:check  # Prettier 格式校验（pnpm format 自动修复）
-pnpm golden        # 黄金集 36 项（契约 fixtures 25 + 编排场景 7 + 幂等 4；确定性、无需服务；用例表见 docs/golden-test-cases.md）
-pnpm test          # 单测 129 项（含黄金集 36 项 + 基础设施单测 10 项 + 商业化计费 6 项；契约 / 校验 / SQLite+Postgres 仓储 / orchestrator / 调试工具台含 trace / Web 性能调试 / Agent 体验视图层 / 队列 worker / billing）
-pnpm smoke         # HTTP 冒烟 24 项（v1.0 主链路：计费准入 402 / 充值码 / 审批门 / 幂等 / probe / 自愈 / 手动修复 / 发布 / 权限 / SSE 事件回放）
-pnpm e2e           # 浏览器 E2E 23 项（需 mock 模式服务在跑；含 /billing 充值、体验链路 / P1：再编辑 / diff / hover 预览 / 取消链路 / 分享卡 / 移动端双视图 / reduced-motion）
+pnpm golden        # 黄金集 36 项（契约 fixtures 25 + 编排场景 7 + 幂等 4；确定性、无需服务；用例表见 docs/06-golden-test-cases.md）
+pnpm test          # 单测 132 项（含黄金集 36 项 + 基础设施单测 10 项 + 商业化计费 6 项 + 埋点 3 项；契约 / 校验 / SQLite+Postgres 仓储 / orchestrator / 调试工具台含 trace / Web 性能调试 / Agent 体验视图层 / 队列 worker / billing / analytics）
+pnpm smoke         # HTTP 冒烟 26 项（v1.0 主链路：计费准入 402 / 充值码 / 审批门 / 幂等 / probe / 自愈 / 手动修复 / 发布 / 权限 / 消费 token 动作 PV·UV 报告 / 项目重命名与删除 / SSE 事件回放）
+pnpm e2e           # 浏览器 E2E 24 项（需 mock 模式服务在跑；含 /billing 充值、/admin 消费 token 动作 PV/UV 表（规划 / 构建 / 迭代 / 修复）、体验链路 / P1：再编辑 / diff / hover 预览 / 取消链路 / 分享卡 / 移动端双视图 / reduced-motion）
 pnpm worker        # 独立 worker 进程（与 Web 共用 Store；队列/租约/心跳/取消逻辑同内联 worker）
 pnpm check:live    # 真实模型自检（--edit 加测迭代）
 pnpm seed          # Gallery 种子项目（--force 追加）
@@ -35,8 +35,9 @@ pnpm db:migrate      # 显式迁移（读 .env.local/.env；有 DATABASE_URL/POS
 ## 目录职责
 - `src/app/api/**`：Route Handler，只做参数校验 / 幂等与授权 / 限流与配额 / 取依赖 / 调 orchestrator / 返回 SSE，不写业务逻辑
 - `src/lib/agents/orchestrator.ts`：唯一编排层（runPlanning / runBuild / runReplan / runEdit / runProbeResult / runManualHeal / finalizeFailure）；`src/lib/agents/registry.ts` 角色规格与工具白名单（`canUseTool`）；`src/lib/agents/runs.ts` 模型调用与 runs 落库（`callLLM` / `recordToolRun`）；`src/lib/contracts/` 契约解析与策略 + 黄金集 fixtures（`golden-fixtures.ts` / `golden.test.ts`）；`src/lib/verify.ts` 静态校验；`src/lib/reaper.ts` 超时回收；`src/lib/idempotency.ts` 幂等准入
-- `src/lib/store/*`：唯一写 SQL 的地方（projects / plans / messages / versions / runs / quotas / idempotency_keys + 基础设施表 jobs / run_events / rate_limits + 商业化表 wallets / credit_ledger；迁移版本 `003_billing`）。新增查询必须同时在 `sqlite.ts` 与 `pg.ts` 实现，并在 `store.test.ts` 的共享契约里覆盖；schema 变更走 `scripts/migrate.ts`（生产禁止自动建表）。运行时以 `autoSchema: false` 打开并校验 `schema_migrations` 版本，未迁移会直接报错。`getReadStore()` 只在配置 `DATABASE_READ_URL` 时返回只读副本（仅用于 `/api/admin/runs` 报表与 Gallery 种子列表，异常回退主库）；权威读写一律走 `getStore()`
+- `src/lib/store/*`：唯一写 SQL 的地方（projects / plans / messages / versions / runs / quotas / idempotency_keys + 基础设施表 jobs / run_events / rate_limits + 商业化表 wallets / credit_ledger + 分析表 analytics_events；迁移版本 `004_analytics`）。新增查询必须同时在 `sqlite.ts` 与 `pg.ts` 实现，并在 `store.test.ts` 的共享契约里覆盖；schema 变更走 `scripts/migrate.ts`（生产禁止自动建表）。运行时以 `autoSchema: false` 打开并校验 `schema_migrations` 版本，未迁移会直接报错。`getReadStore()` 只在配置 `DATABASE_READ_URL` 时返回只读副本（仅用于 `/api/admin/runs`、`/api/admin/analytics` 报表与 Gallery 种子列表，异常回退主库）；权威读写一律走 `getStore()`
 - `src/lib/billing/*`：商业化 Phase 1（ADR-004）——`pricing.ts`（套餐 / token→积分换算 / 各类 hold 预估，env 可覆盖）、`providers.ts`（`PaymentProvider` 抽象 + Mock：`ADMIN_TOKEN` 作为充值码 timingSafeEqual 校验；Phase 2 接 Stripe）、`index.ts`（`holdCredits` / `settleRunCredits` / `refundRunCredits` / `rechargeAccount`，按 `runId` 幂等）。路由在准入时冻结 hold，worker 在 run 收口时结算/退回；reaper 回收超时也退回 hold。`/api/billing/summary` 与 `/api/billing/recharge` 及 `/billing` 页面（`BillingClient`）提供余额 / 充值 / 流水
+- `src/lib/analytics/*`：消费 token 动作的 PV / UV 埋点（ADR-005 · 精简版）——`core.ts` 纯函数（`TOKEN_ACTIONS = planning / build / replan / edit / heal`、分析时区自然日默认 UTC+8、`buildActionReport`）；`index.ts` 服务端装配（`recordTokenAction` best-effort 写入；`getAnalyticsReport` 按动作聚合今日 / 区间 / 累计 PV·UV 与跨动作去重合计）。**纯服务端**：路由在准入成功后记录（`POST /projects` → planning，`/plan` approve/edit → build，`/plan` replan → replan，`/messages` → edit，`/heal` → heal），探测失败触发的自动自愈在 `orchestrator.runProbeResult` 开始 healing 时记 heal；无前端 SDK / 公开上报接口 / 页面浏览 / 漏斗事件，UV 复用匿名 owner cookie，种子项目（`owner='seed'`）跳过。`GET /api/admin/analytics?days=7`（`x-admin-token`）→ `/admin` 的 `AdminAnalytics` 只展示 5 类动作 PV/UV 表
 - `src/lib/jobs/*`：持久化任务队列与 worker（ADR-003）——`worker.ts`（`claimJob` + 租约/心跳/取消 + 调 orchestrator；内联 worker `ensureWorkerStarted` / 独立进程 `scripts/worker.ts`）、`stream.ts`（`run_events` 持久化事件 → SSE 帧 `id:`/`data:`、心跳、job 终态收流）、`event-bus.ts`（进程内唤醒，跨实例轮询 DB 兜底）、`index.ts`（`enqueueAndStream` / `appendRunEvent` / `requestCancelRun`）。路由完成校验/幂等/准入/CAS 后一律入队任务并订阅事件流；SSE 断流只停止订阅，取消走 `POST /api/projects/:id/cancel`。改 SSE 协议需同步 ADR-002 / ADR-003 / 客户端
 - `src/lib/apm.ts`：可选外部 APM（OTLP/HTTP JSON，`APM_OTLP_ENDPOINT` 未配置即 no-op）——`job.execute` / `llm.chat` / `tool.*` spans，`traceId = runId`，只放摘要不放 prompt 全文与密钥
 - `src/lib/cache.ts`：进程内 TTL + LRU 缓存（`TtlCache`，`getOrSet` 合并并发 miss）——当前只缓存不可变版本 HTML（`/api/versions/:id/raw` + ETag/304）；权威状态不缓存
@@ -51,10 +52,11 @@ pnpm db:migrate      # 显式迁移（读 .env.local/.env；有 DATABASE_URL/POS
 1. **密钥只在服务端**：`LLM_API_KEY` / `DATABASE_URL` 等只在服务端读取，绝不进 `NEXT_PUBLIC_*`，绝不提交 `.env.local`。禁止借用其他项目的凭据（包括参考工程里的任何 Key）。环境里已有的 `ANTHROPIC_AUTH_TOKEN` 等会话凭据禁止用于本项目。
 2. **预览隔离**：iframe 必须使用第二 origin（`src/lib/client/preview.ts` 的 `getPreviewOrigin()`）+ `sandbox`；不要改回同源 `srcdoc`。线上必须配 `NEXT_PUBLIC_PREVIEW_ORIGIN`（构建期内联，改后要重新构建/部署）。
 3. **自愈熔断**：每个版本最多自动修复 1 次（`hasHealChild` 权威校验在服务端）；heal 版本不再触发自愈；忽略 `ResizeObserver loop` 类噪音。
-4. **状态一致性（v1.0 状态机）**：`projects.status` 为 7 状态机 `planning → awaiting_approval → building → verifying → healing → ready | error`（`racing` 预留 v1.1，见 `src/lib/types.ts`）；任何非终态出口（成功 / 失败 / 校验失败 / 取消 / 超时 / 自愈熔断跳过）都必须收敛到 `ready` 或 `error`。所有迁移只经 CAS（`casUpdateProject`：同时匹配 `status` 与 `active_run_id`，rowcount=1 才生效；非法迁移 409）；非终态超时与审批过期由 `src/lib/reaper.ts` 回收（`error(INTERRUPTED)` / 计划过期）。约定见 `docs/nucleus-v1.0-立项文档.md` §5。
+4. **状态一致性（v1.0 状态机）**：`projects.status` 为 7 状态机 `planning → awaiting_approval → building → verifying → healing → ready | error`（`racing` 预留 v1.1，见 `src/lib/types.ts`）；任何非终态出口（成功 / 失败 / 校验失败 / 取消 / 超时 / 自愈熔断跳过）都必须收敛到 `ready` 或 `error`。所有迁移只经 CAS（`casUpdateProject`：同时匹配 `status` 与 `active_run_id`，rowcount=1 才生效；非法迁移 409）；非终态超时与审批过期由 `src/lib/reaper.ts` 回收（`error(INTERRUPTED)` / 计划过期）。约定见 `docs/04-立项文档.md` §2 关键设计。
 5. **存储双驱动平权**：Postgres 与 SQLite 行为必须一致（时间戳统一为 `number` ms；版本号原子自增；`UNIQUE(project_id, number)`）。改 schema 时两边 + `scripts/migrate.ts`（`MIGRATION_VERSION`）+ 契约测试一起改。
 6. **SSE 事件协议（封套 `{ v: 1, ts, type, … }`，由 `sseEvent()` 补齐）**：`SSEEvent` 定义在 `src/lib/types.ts`，发起方在 `src/lib/agents/orchestrator.ts`（经 worker 落 `run_events` 后由事件流下发），消费方在 `src/lib/view/workspace.ts`（reducer）/ `WorkspaceClient.tsx` / `HomeClient.tsx`——改动需同步。`done` 永远最后一帧、`error` 可出现在 `done` 之前；消费端必须忽略未知事件 / 字段 / 枚举值（只加不改，见 ADR-002）；`probe_request → POST /api/projects/:id/probe` 握手属于协议的一部分。事件帧使用 SSE 标准 `id: <eventId>` + `data: <json>`，`GET /api/projects/:id/events` 支持 `Last-Event-ID` / `after` 断线续传（ADR-003）；断流≠取消，取消只经 `/cancel`。
 7. **验证门槛**：提交前 `pnpm typecheck && pnpm lint && pnpm format:check && pnpm test && pnpm build` 必须通过；改动涉及 UI/沙箱/自愈时再跑 `pnpm smoke` 与 `pnpm e2e`；改存储层或 schema 时先 `pnpm db:migrate`（SQLite 与 `DATABASE_URL` 各一遍），再用 `pnpm pg:test-server` + `DATABASE_URL` 跑一遍 `pnpm smoke`。换行符统一 LF（`.gitattributes` + `.editorconfig`）。
 8. **相对导入**：`src/lib` 内部互相引用带 `.ts` 扩展名（Node 直接运行测试需要）；组件/路由使用 `@/lib/...` 别名。
 9. **基础设施边界（ADR-003）**：长动作（planning / build / replan / edit / probe / heal）只经 `jobs` 队列 + worker 执行（Web 内联或 `pnpm worker` 独立进程；`claimJob` 原子领取 + 租约/心跳 + 取消标记）；`run_events` 是 SSE 的持久化事实源，事件保留 7 天由 reaper 惰性清理；限流计数落 `rate_limits`（固定窗口，多实例一致；Redis 替换边界为 `Store.hitRateLimit`）；缓存只允许不可变/可重建读视图，权威状态绝不缓存；只读副本仅用于报表 / Gallery 弱一致读。
 10. **商业化计费边界（ADR-004）**：余额为 0 / 不足以冻结 hold 时，任何会调用 Agent 的入口（`POST /projects`、`/plan`、`/messages`、`/heal`、`/probe` 兜底）一律返回 `402 INSUFFICIENT_CREDITS`，不得先迁移状态；积分只能通过 `Store.applyCreditEntry` 原子写 `wallets + credit_ledger`（`(owner,type,ref_id)` 唯一即幂等）；hold 在准入时冻结、worker 在 `done(ready/awaiting_approval)` 结算（按 `runs` 实际 tokens，上限 hold）、失败 / 取消 / 中断 / 熔断 / reaper 回收全额退回；种子项目（`owner='seed'`）跳过计费；充值码 = `ADMIN_TOKEN`（**严禁落库、日志或回显**；timingSafeEqual + 充值尝试限流）；Phase 1 为 Mock 支付，不得对外宣称真实收款。
+11. **埋点边界（ADR-005 · 精简版）**：只统计会消费 token 的 5 类动作（`planning / build / replan / edit / heal`）的 PV / UV，禁止扩展成页面浏览 / 点击漏斗 / 前端 SDK / 公开上报接口；只能在动作被服务端接受后经 `recordTokenAction` best-effort 记录（未通过准入 / 幂等重放 / 种子项目不计入；自动自愈在 `runProbeResult` 记录）；`analytics_events` 仅存 `id / name / owner / day / created_at`，不存 IP / UA / props / prompt；UV 复用匿名 owner cookie；自然日按 `ANALYTICS_TZ_OFFSET_MINUTES`（默认 UTC+8）；默认保留 180 天由 reaper 清理；埋点失败不得影响主流程。

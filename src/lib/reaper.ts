@@ -1,6 +1,7 @@
 import type { Store } from './store/types.ts';
 import { AGENT_POLICY } from './contracts/policy.ts';
 import { refundRunCredits } from './billing/index.ts';
+import { analyticsRetentionMs } from './analytics/index.ts';
 
 export interface ReapResult {
   interrupted: number;
@@ -30,5 +31,7 @@ export async function reapStale(store: Store, now = Date.now()): Promise<ReapRes
   })();
   await store.pruneRateLimits(now - 2 * 24 * 3600 * 1000).catch(() => {});
   await store.pruneRunEvents(now - eventRetention).catch(() => {});
+  // 埋点事件惰性清理（默认保留 180 天，ANALYTICS_RETENTION_DAYS 可调）
+  await store.pruneAnalyticsEvents(now - analyticsRetentionMs()).catch(() => {});
   return { interrupted: interrupted.length, expired: expired.length };
 }

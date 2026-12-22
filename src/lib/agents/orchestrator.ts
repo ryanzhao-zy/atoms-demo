@@ -15,6 +15,7 @@ import { getProvider } from '../llm/models.ts';
 import { AGENT_POLICY, llmMaxOutputTokens } from '../contracts/policy.ts';
 import { fallbackTriage, parseBlueprint, parsePlan, parseTriage } from '../contracts/validate.ts';
 import { callLLM, recordToolRun, type Deps } from './runs.ts';
+import { recordTokenAction } from '../analytics/index.ts';
 import { validateHtmlStatic, issuesToMessage } from '../verify.ts';
 import { AppError, isRetryable, toErrorCode, toErrorMessage, truncate } from '../errors.ts';
 import {
@@ -595,6 +596,8 @@ export async function runProbeResult(
     );
     if (!moved) throw new AppError('状态冲突：项目状态已变化', 'STATE_CONFLICT');
     healingStarted = true;
+    // 探测失败触发的自动自愈同样消费 token，计入 heal 动作（手动修复在 POST /heal 路由记录）
+    await recordTokenAction(deps.store, { action: 'heal', owner: project.owner });
     await deps.store
       .addMessage({ projectId, role: 'user', kind: 'heal', content: `运行时错误：${truncate(errorsText, 300)}` })
       .catch(() => {});

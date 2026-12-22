@@ -406,8 +406,27 @@ try {
   const adminText = await page.locator('body').innerText();
   assert.ok(adminText.includes('P50 / P95 / P99') || adminText.includes('TTFT'), '线上运维台应显示延迟指标');
   assert.ok(adminText.includes('probe'), '线上运维台应出现 probe runs');
-  await page.screenshot({ path: path.join(SHOTS, '06-admin.png') });
+  await page.waitForSelector('[data-testid="analytics-actions-table"]', { timeout: 8000 });
+  const num = (s) => Number(s.replace(/[^\d]/g, ''));
+  await waitUntil(
+    async () => {
+      for (const action of ['planning', 'build', 'edit', 'heal']) {
+        const pv = num(await page.locator(`[data-testid="analytics-${action}-today-pv"]`).innerText());
+        const uv = num(await page.locator(`[data-testid="analytics-${action}-today-uv"]`).innerText());
+        if (pv <= 0 || uv <= 0) return false;
+      }
+      return true;
+    },
+    { timeout: 8000, label: 'token action PV/UV rendered' },
+  );
+  const analyticsText = await page.locator('[data-testid="analytics-section"]').innerText();
+  assert.ok(analyticsText.includes('Token 消耗动作'), '应展示消费 Token 动作 PV/UV 区块');
+  for (const label of ['创建 / 规划', '批准计划并构建', '对话迭代', '修复（手动 / 自动）', '合计']) {
+    assert.ok(analyticsText.includes(label), `应展示动作行：${label}`);
+  }
+  await page.screenshot({ path: path.join(SHOTS, '06-admin.png'), fullPage: true });
   ok('线上运维台 /admin：ADMIN_TOKEN 鉴权 + summary + runs 明细');
+  ok('线上运维台 /admin：仅 5 类消费 token 动作的 PV / UV 统计（今日 / 近 7 天 / 累计）');
 
   // ── 10. 移动端视口无横向溢出 ───────────────────────────────────────────────
   await page.setViewportSize({ width: 390, height: 844 });

@@ -6,6 +6,7 @@ import { sseResponse } from '@/lib/sse';
 import { jsonError } from '@/lib/errors';
 import { enqueueAndStream } from '@/lib/jobs';
 import { holdCredits, refundRunCredits } from '@/lib/billing';
+import { recordTokenAction } from '@/lib/analytics';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -64,6 +65,7 @@ export async function POST(request: NextRequest, ctx: Ctx) {
     return jsonError('STATE_CONFLICT', '状态冲突：项目正在处理中', { traceId });
   }
   traceId = runId;
+  await recordTokenAction(store, { action: 'heal', owner });
 
   const { stream } = await enqueueAndStream({
     store,

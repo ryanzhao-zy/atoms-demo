@@ -2,9 +2,12 @@ import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 import type {
+  ActionAnalyticsResult,
+  ActionAnalyticsRow,
   AddMessageInput,
   AddRunInput,
   AddVersionInput,
+  AnalyticsEventInput,
   AppendRunEventInput,
   ApplyCreditEntryInput,
   ApplyCreditEntryResult,
@@ -22,6 +25,7 @@ import type {
 import { dayKey } from './types.ts';
 import type {
   AgentId,
+  AnalyticsEventDTO,
   CreditLedgerDTO,
   CreditLedgerType,
   JobDTO,
@@ -46,7 +50,7 @@ import type {
 } from '../types.ts';
 
 export type SqliteDb = DatabaseSync;
-export const MIGRATION_VERSION = '003_billing';
+export const MIGRATION_VERSION = '004_analytics';
 
 const FRESH_SCHEMA = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -202,6 +206,16 @@ CREATE TABLE IF NOT EXISTS credit_ledger (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_credit_ledger_ref ON credit_ledger(owner, type, ref_id);
 CREATE INDEX IF NOT EXISTS idx_credit_ledger_owner ON credit_ledger(owner, created_at);
+CREATE TABLE IF NOT EXISTS analytics_events (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  owner TEXT NOT NULL,
+  day TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_analytics_events_name_day ON analytics_events(name, day);
+CREATE INDEX IF NOT EXISTS idx_analytics_events_day_owner ON analytics_events(day, owner);
+CREATE INDEX IF NOT EXISTS idx_analytics_events_created ON analytics_events(created_at);
 `;
 
 /** 显式迁移（幂等）：新库建全套；旧库按 expand 方式补列/补表；最后登记 schema_migrations */
@@ -366,6 +380,13 @@ interface CreditLedgerRow {
   meta_json: string | null;
   created_at: number;
 }
+interface AnalyticsEventRow {
+  id: string;
+  name: string;
+  owner: string;
+  day: string;
+  created_at: number;
+}
 
 const PROJECT_SELECT = `
   SELECT p.*, (SELECT COUNT(*) FROM versions v WHERE v.project_id = p.id) AS version_count
@@ -521,6 +542,16 @@ function toCreditLedger(row: CreditLedgerRow): CreditLedgerDTO {
     balanceAfter: Number(row.balance_after),
     refId: row.ref_id,
     metaJson: row.meta_json ?? null,
+    createdAt: Number(row.created_at),
+  };
+}
+
+function toAnalyticsEvent(row: AnalyticsEventRow): AnalyticsEventDTO {
+  return {
+    id: row.id,
+    name: row.name,
+    owner: row.owner,
+    day: row.day,
     createdAt: Number(row.created_at),
   };
 }
@@ -1235,6 +1266,78 @@ export function createSqliteStore(db: SqliteDb): Store {
         .prepare('SELECT * FROM credit_ledger WHERE owner = ? ORDER BY created_at DESC, id DESC LIMIT ?')
         .all(owner, Math.min(500, Math.max(1, limit))) as unknown as CreditLedgerRow[];
       return rows.map(toCreditLedger);
+    },
+
+    // ─── 产品埋点：消费 token 动作的 PV / UV（ADR-005）────────────────────────────
+    async insertAnalyticsEvent(input: AnalyticsEventInput): Promise<AnalyticsEventDTO> {
+      const now = input.now ?? Date.now();
+      const id = input.id ?? crypto.randomUUID();
+      const day = input.day ?? dayKey(now);
+      const row: AnalyticsEventRow = { id, name: input.name, owner: input.owner, day, created_at: now };
+      db.prepare('INSERT INTO analytics_events (id, name, owner, day, created_at) VALUES (?, ?, ?, ?, ?)').run(
+        row.id,
+        row.name,
+        row.owner,
+        row.day,
+        row.created_at,
+      );
+      return toAnalyticsEvent(row);
+    },
+
+    async getActionAnalytics(opts: {
+      today: string;
+      sinceDay: string;
+      actions: readonly string[];
+    }): Promise<ActionAnalyticsResult> {
+      const actions = [...new Set(opts.actions)].filter(Boolean);
+      const zero = { todayPv: 0, todayUv: 0, rangePv: 0, rangeUv: 0, totalPv: 0, totalUv: 0 };
+      if (actions.length === 0) return { rows: [], overall: zero };
+      const placeholders = actions.map(() => '?').join(',');
+      const metrics = `
+        SUM(CASE WHEN day = ? THEN 1 ELSE 0 END) AS today_pv,
+        COUNT(DISTINCT CASE WHEN day = ? THEN owner END) AS today_uv,
+        SUM(CASE WHEN day >= ? THEN 1 ELSE 0 END) AS range_pv,
+        COUNT(DISTINCT CASE WHEN day >= ? THEN owner END) AS range_uv,
+        COUNT(*) AS total_pv,
+        COUNT(DISTINCT owner) AS total_uv`;
+      const params = [opts.today, opts.today, opts.sinceDay, opts.sinceDay, ...actions];
+      type Raw = {
+        action?: string;
+        today_pv: number | null;
+        today_uv: number | null;
+        range_pv: number | null;
+        range_uv: number | null;
+        total_pv: number | null;
+        total_uv: number | null;
+      };
+      const mapMetrics = (r: Raw | undefined) => ({
+        todayPv: Number(r?.today_pv ?? 0),
+        todayUv: Number(r?.today_uv ?? 0),
+        rangePv: Number(r?.range_pv ?? 0),
+        rangeUv: Number(r?.range_uv ?? 0),
+        totalPv: Number(r?.total_pv ?? 0),
+        totalUv: Number(r?.total_uv ?? 0),
+      });
+      const grouped = db
+        .prepare(
+          `SELECT name AS action, ${metrics}
+           FROM analytics_events WHERE name IN (${placeholders})
+           GROUP BY name ORDER BY name ASC`,
+        )
+        .all(...params) as unknown as Raw[];
+      const rows: ActionAnalyticsRow[] = grouped.map((r) => ({
+        action: String(r.action ?? ''),
+        ...mapMetrics(r),
+      }));
+      const overallRow = db
+        .prepare(`SELECT ${metrics} FROM analytics_events WHERE name IN (${placeholders})`)
+        .get(...params) as unknown as Raw | undefined;
+      return { rows, overall: mapMetrics(overallRow) };
+    },
+
+    async pruneAnalyticsEvents(before: number): Promise<number> {
+      const res = db.prepare('DELETE FROM analytics_events WHERE created_at < ?').run(before);
+      return Number(res.changes);
     },
 
     async ping(): Promise<void> {

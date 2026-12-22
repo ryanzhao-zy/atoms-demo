@@ -24,6 +24,45 @@ export async function GET(_request: NextRequest, ctx: Ctx) {
   return Response.json({ project, messages, versions, plans });
 }
 
+/** 重命名：校验 owner 归属与名称长度；处理中的项目暂不允许改名（避免被计划标题回写覆盖） */
+export async function PATCH(request: NextRequest, ctx: Ctx) {
+  const traceId = crypto.randomUUID();
+  const { id } = await ctx.params;
+  let body: { title?: unknown };
+  try {
+    body = await request.json();
+  } catch {
+    return jsonError('INVALID_ARGUMENT', '请求格式错误', { traceId });
+  }
+  if (typeof body.title !== 'string') {
+    return jsonError('INVALID_ARGUMENT', '缺少项目名称', { traceId });
+  }
+  const title = body.title.replace(/\s+/g, ' ').trim();
+  if (title.length < 1 || title.length > 60) {
+    return jsonError('INVALID_ARGUMENT', '项目名称需为 1–60 个字符', { traceId });
+  }
+
+  const store = getStore();
+  const project = await store.getProject(id);
+  const owner = getOwner(request);
+  if (!project || !owner || project.owner !== owner) {
+    return jsonError('NOT_FOUND', '项目不存在', { traceId });
+  }
+  if (
+    project.status === 'planning' ||
+    project.status === 'building' ||
+    project.status === 'verifying' ||
+    project.status === 'healing'
+  ) {
+    return jsonError('STATE_CONFLICT', '项目正在处理中，请稍后再重命名', { traceId });
+  }
+
+  const updated = await store.casUpdateProject(id, {}, { title }, Date.now());
+  if (!updated) return jsonError('NOT_FOUND', '项目不存在', { traceId });
+  const fresh = await store.getProject(id);
+  return Response.json({ ok: true, project: fresh ?? { ...project, title } });
+}
+
 export async function DELETE(request: NextRequest, ctx: Ctx) {
   const traceId = crypto.randomUUID();
   const { id } = await ctx.params;

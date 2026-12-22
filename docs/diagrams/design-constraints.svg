@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="356" viewBox="0 0 1200 356" role="img">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b"/></marker>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#2563eb"/></marker>
+  </defs>
+  <rect x="1" y="1" width="1198" height="354" rx="18" fill="#ffffff" stroke="#e2e8f0" stroke-width="2"/>
+  <g font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, system-ui, sans-serif" fill="#1e293b">
+    <text x="36" y="42" font-size="18" fill="#0f172a" font-weight="700" text-anchor="start">约束怎么影响方案</text>
+    <text x="36" y="66" font-size="12" fill="#64748b" font-weight="400" text-anchor="start">每条选择都伴随代价；代价与升级触发条件见立项文档。</text>
+    <rect x="30" y="92" width="270" height="238" rx="14" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
+    <rect x="44" y="108" width="242" height="46" rx="10" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.5"/>
+    <text x="165.0" y="136" font-size="13.5" fill="#0f172a" font-weight="600" text-anchor="middle">单文件 HTML</text>
+    <line x1="165.0" y1="156" x2="165.0" y2="172" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+    <text x="46" y="192" font-size="11" fill="#64748b" font-weight="600" text-anchor="start">方案</text>
+    <text x="46" y="212" font-size="11.8" fill="#1e293b" font-weight="400" text-anchor="start">静态校验 9 项 · 整文件快照</text>
+    <text x="46" y="231" font-size="11.8" fill="#1e293b" font-weight="400" text-anchor="start">iframe 探测 · 发布 / 回滚简单</text>
+    <text x="46" y="282" font-size="11" fill="#64748b" font-weight="600" text-anchor="start">代价</text>
+    <text x="46" y="301" font-size="11.5" fill="#9a3412" font-weight="400" text-anchor="start">做不了复杂工程与真实后端</text>
+    <rect x="316" y="92" width="270" height="238" rx="14" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
+    <rect x="330" y="108" width="242" height="46" rx="10" fill="#ecfdf5" stroke="#86efac" stroke-width="1.5"/>
+    <text x="451.0" y="136" font-size="13.5" fill="#0f172a" font-weight="600" text-anchor="middle">Serverless 无 Chromium</text>
+    <line x1="451.0" y1="156" x2="451.0" y2="172" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+    <text x="332" y="192" font-size="11" fill="#64748b" font-weight="600" text-anchor="start">方案</text>
+    <text x="332" y="212" font-size="11.8" fill="#1e293b" font-weight="400" text-anchor="start">运行时探测放在浏览器：</text>
+    <text x="332" y="231" font-size="11.8" fill="#1e293b" font-weight="400" text-anchor="start">隐藏 iframe + bridge，服务端收回报</text>
+    <text x="332" y="282" font-size="11" fill="#64748b" font-weight="600" text-anchor="start">代价</text>
+    <text x="332" y="301" font-size="11.5" fill="#9a3412" font-weight="400" text-anchor="start">依赖工作台在线；2.5s 只认</text>
+    <text x="332" y="319" font-size="11.5" fill="#9a3412" font-weight="400" text-anchor="start">runtime-error</text>
+    <rect x="602" y="92" width="270" height="238" rx="14" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
+    <rect x="616" y="108" width="242" height="46" rx="10" fill="#f5f3ff" stroke="#c4b5fd" stroke-width="1.5"/>
+    <text x="737.0" y="136" font-size="13.5" fill="#0f172a" font-weight="600" text-anchor="middle">周期有限 · 可能无 Key</text>
+    <line x1="737.0" y1="156" x2="737.0" y2="172" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+    <text x="618" y="192" font-size="11" fill="#64748b" font-weight="600" text-anchor="start">方案</text>
+    <text x="618" y="212" font-size="11.8" fill="#1e293b" font-weight="400" text-anchor="start">Mock 输出与真实模型同构，</text>
+    <text x="618" y="231" font-size="11.8" fill="#1e293b" font-weight="400" text-anchor="start">解析 / 校验 / 自愈离线可运行</text>
+    <text x="618" y="282" font-size="11" fill="#64748b" font-weight="600" text-anchor="start">代价</text>
+    <text x="618" y="301" font-size="11.5" fill="#9a3412" font-weight="400" text-anchor="start">Mock 需持续跟随真实输出格式</text>
+    <rect x="888" y="92" width="270" height="238" rx="14" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
+    <rect x="902" y="108" width="242" height="46" rx="10" fill="#fffbeb" stroke="#fcd34d" stroke-width="1.5"/>
+    <text x="1023.0" y="136" font-size="13.5" fill="#0f172a" font-weight="600" text-anchor="middle">单请求 300s 预算</text>
+    <line x1="1023.0" y1="156" x2="1023.0" y2="172" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+    <text x="904" y="192" font-size="11" fill="#64748b" font-weight="600" text-anchor="start">方案</text>
+    <text x="904" y="212" font-size="11.8" fill="#1e293b" font-weight="400" text-anchor="start">审批门拆成两段请求：</text>
+    <text x="904" y="231" font-size="11.8" fill="#1e293b" font-weight="400" text-anchor="start">「规划」与「构建」</text>
+    <text x="904" y="250" font-size="11.8" fill="#1e293b" font-weight="400" text-anchor="start">最坏只含 1 次重试或自愈</text>
+    <text x="904" y="282" font-size="11" fill="#64748b" font-weight="600" text-anchor="start">代价</text>
+    <text x="904" y="301" font-size="11.5" fill="#9a3412" font-weight="400" text-anchor="start">多一次确认交互与状态迁移</text>
+  </g>
+</svg>

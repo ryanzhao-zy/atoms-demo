@@ -473,6 +473,118 @@ async function runContract(label: string, store: Store) {
   assert.equal(ledger[ledger.length - 1]?.refId, 'order-1');
   assert.equal(await store.listCreditLedger('owner-credit', 2).then((rows) => rows.length), 2);
 
+  // 14) 产品埋点：消费 token 动作的 PV / UV（今日 / 区间 / 累计 + 跨动作去重合计）+ 清理
+  const evA = await store.insertAnalyticsEvent({
+    name: 'planning',
+    owner: 'u1',
+    day: '2026-01-03',
+    now: 1000,
+  });
+  assert.equal(evA.name, 'planning');
+  assert.equal(evA.owner, 'u1');
+  assert.equal(evA.day, '2026-01-03');
+  assert.equal(evA.createdAt, 1000);
+  await store.insertAnalyticsEvent({ name: 'planning', owner: 'u1', day: '2026-01-03', now: 1100 });
+  await store.insertAnalyticsEvent({ name: 'planning', owner: 'u2', day: '2026-01-02', now: 1200 });
+  await store.insertAnalyticsEvent({ name: 'planning', owner: 'u2', day: '2025-12-31', now: 1300 });
+  await store.insertAnalyticsEvent({ name: 'build', owner: 'u1', day: '2026-01-03', now: 1400 });
+  await store.insertAnalyticsEvent({ name: 'edit', owner: 'u1', day: '2026-01-02', now: 1500 });
+  await store.insertAnalyticsEvent({ name: 'heal', owner: 'u3', day: '2026-01-03', now: 1600 });
+  await store.insertAnalyticsEvent({ name: 'page_view', owner: 'u1', day: '2026-01-03', now: 1700 });
+  await store.insertAnalyticsEvent({ name: 'publish', owner: 'u4', day: '2026-01-03', now: 1800 });
+
+  const tokenActions = ['planning', 'build', 'replan', 'edit', 'heal'] as const;
+  const stats = await store.getActionAnalytics({
+    today: '2026-01-03',
+    sinceDay: '2026-01-01',
+    actions: tokenActions,
+  });
+  assert.deepEqual(
+    stats.rows.map((r) => r.action),
+    ['build', 'edit', 'heal', 'planning'],
+  );
+  const byAction = Object.fromEntries(stats.rows.map((r) => [r.action, r]));
+  assert.deepEqual(byAction.build, {
+    action: 'build',
+    todayPv: 1,
+    todayUv: 1,
+    rangePv: 1,
+    rangeUv: 1,
+    totalPv: 1,
+    totalUv: 1,
+  });
+  assert.deepEqual(byAction.edit, {
+    action: 'edit',
+    todayPv: 0,
+    todayUv: 0,
+    rangePv: 1,
+    rangeUv: 1,
+    totalPv: 1,
+    totalUv: 1,
+  });
+  assert.deepEqual(byAction.planning, {
+    action: 'planning',
+    todayPv: 2,
+    todayUv: 1,
+    rangePv: 3,
+    rangeUv: 2,
+    totalPv: 4,
+    totalUv: 2,
+  });
+  assert.equal(byAction.heal.todayPv, 1);
+  assert.equal(byAction.replan, undefined, '无数据的动作不返回行');
+  // overall：仅统计 actions 内事件；UV 跨动作按 owner 去重（u1/u2/u3）；page_view / publish 不计入
+  assert.deepEqual(stats.overall, {
+    todayPv: 4,
+    todayUv: 2,
+    rangePv: 6,
+    rangeUv: 3,
+    totalPv: 7,
+    totalUv: 3,
+  });
+  const subset = await store.getActionAnalytics({
+    today: '2026-01-03',
+    sinceDay: '2026-01-01',
+    actions: ['planning'],
+  });
+  assert.equal(subset.rows.length, 1);
+  assert.deepEqual(subset.overall, {
+    todayPv: 2,
+    todayUv: 1,
+    rangePv: 3,
+    rangeUv: 2,
+    totalPv: 4,
+    totalUv: 2,
+  });
+  const empty = await store.getActionAnalytics({ today: '2026-01-03', sinceDay: '2026-01-01', actions: [] });
+  assert.deepEqual(empty, {
+    rows: [],
+    overall: { todayPv: 0, todayUv: 0, rangePv: 0, rangeUv: 0, totalPv: 0, totalUv: 0 },
+  });
+
+  assert.equal(await store.pruneAnalyticsEvents(1250), 3, '清理 3 条早于 1250 的事件');
+  const afterPrune = await store.getActionAnalytics({
+    today: '2026-01-03',
+    sinceDay: '2026-01-01',
+    actions: ['planning'],
+  });
+  assert.deepEqual(afterPrune.rows[0], {
+    action: 'planning',
+    todayPv: 0,
+    todayUv: 0,
+    rangePv: 0,
+    rangeUv: 0,
+    totalPv: 1,
+    totalUv: 1,
+  });
+  // 默认 day = UTC dayKey(now)
+  const evDefaultDay = await store.insertAnalyticsEvent({
+    name: 'build',
+    owner: 'u9',
+    now: Date.UTC(2026, 0, 1, 4, 0, 0),
+  });
+  assert.equal(evDefaultDay.day, '2026-01-01');
+
   await store.ping();
 }
 

@@ -466,6 +466,33 @@ async function main() {
   assert.ok(projectRuns.some((r) => r.kind === 'heal'));
   ok('GET /api/admin/runs：无 token 401；有 token 返回 summary（P50/P95/P99/TTFT/成本）+ runs');
 
+  // 13b. 消费 token 动作埋点：服务端在动作被接受时记一条 → 管理端只返回 5 类动作的 PV / UV
+  const noAdminAnalytics = await fetch(`${BASE}/api/admin/analytics`);
+  assert.equal(noAdminAnalytics.status, 401);
+  assert.equal((await noAdminAnalytics.json()).error.code, 'UNAUTHENTICATED');
+  const analyticsRes = await fetch(`${BASE}/api/admin/analytics?days=7`, {
+    headers: { 'x-admin-token': adminToken() },
+  });
+  assert.equal(analyticsRes.status, 200);
+  const report = await analyticsRes.json();
+  assert.equal(report.days, 7);
+  assert.ok(report.today >= report.sinceDay);
+  assert.deepEqual(
+    report.actions.map((a) => a.action),
+    ['planning', 'build', 'replan', 'edit', 'heal'],
+  );
+  const byAction = Object.fromEntries(report.actions.map((a) => [a.action, a]));
+  for (const action of ['planning', 'build', 'edit', 'heal']) {
+    assert.ok(byAction[action].range.pv >= 1, `${action} 应被记录 PV`);
+    assert.ok(byAction[action].range.uv >= 1, `${action} 应被记录 UV`);
+    assert.ok(byAction[action].today.pv >= 1, `${action} 今日 PV 应 >= 1`);
+    assert.ok(byAction[action].total.pv >= byAction[action].range.pv);
+  }
+  assert.ok(report.total.range.pv >= 4, '合计 PV 应覆盖 4 类已触发动作');
+  assert.ok(report.total.range.uv >= 1);
+  assert.ok(report.total.total.pv >= report.total.range.pv);
+  ok('GET /api/admin/analytics：401 鉴权 / 仅统计 5 类消费 token 动作的 PV·UV（规划·构建·迭代·修复）');
+
   // 14. 入参校验 / 404 信封
   const bad = await fetch(`${BASE}/api/projects`, {
     method: 'POST',
@@ -520,6 +547,37 @@ async function main() {
   assert.equal((await delSeed.json()).error.code, 'NOT_FOUND');
   assert.equal((await fetch(`${BASE}/api/projects/${seedId}`)).status, 200, '种子项目应仍存在');
   ok('DELETE /api/projects/:id：种子项目非 owner 不可删除（404，项目保留）');
+
+  // 17. 我的项目列表管理：重命名（PATCH，owner / 长度校验 / 空白归一）与删除（DELETE，列表移除）
+  const renamed = await fetch(`${BASE}/api/projects/${pid}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', cookie },
+    body: JSON.stringify({ title: '  我的   待办  ' }),
+  });
+  assert.equal(renamed.status, 200);
+  const renamedBody = await renamed.json();
+  assert.equal(renamedBody.project.title, '我的 待办');
+  const patchSeed = await fetch(`${BASE}/api/projects/${seedId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', cookie },
+    body: JSON.stringify({ title: '越权改名' }),
+  });
+  assert.equal(patchSeed.status, 404);
+  const patchTooLong = await fetch(`${BASE}/api/projects/${pid}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', cookie },
+    body: JSON.stringify({ title: 'x'.repeat(61) }),
+  });
+  assert.equal(patchTooLong.status, 400);
+  assert.equal((await patchTooLong.json()).error.code, 'INVALID_ARGUMENT');
+  const afterPatch = await (await fetch(`${BASE}/api/projects/${pid}`)).json();
+  assert.equal(afterPatch.project.title, '我的 待办');
+  const delMine = await fetch(`${BASE}/api/projects/${pid}`, { method: 'DELETE', headers: { cookie } });
+  assert.equal(delMine.status, 200);
+  assert.equal((await fetch(`${BASE}/api/projects/${pid}`)).status, 404);
+  const listEnd = await (await fetch(`${BASE}/api/projects`, { headers: { cookie } })).json();
+  assert.ok(!listEnd.mine.some((p) => p.id === pid));
+  ok('项目重命名 PATCH（owner / 长度校验 / 空白归一）与 DELETE 删除（列表移除）');
 
   console.log(`\n✅ Smoke passed: ${passed} checks (${live ? 'live' : 'mock'} mode, db=${health.db})\n`);
 }

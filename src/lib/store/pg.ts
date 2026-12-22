@@ -1,7 +1,10 @@
 import type {
+  ActionAnalyticsResult,
+  ActionAnalyticsRow,
   AddMessageInput,
   AddRunInput,
   AddVersionInput,
+  AnalyticsEventInput,
   AppendRunEventInput,
   ApplyCreditEntryInput,
   ApplyCreditEntryResult,
@@ -19,6 +22,7 @@ import type {
 import { dayKey } from './types.ts';
 import type {
   AgentId,
+  AnalyticsEventDTO,
   CreditLedgerDTO,
   CreditLedgerType,
   JobDTO,
@@ -47,7 +51,7 @@ export interface PgQueryable {
   query(text: string, params?: unknown[]): Promise<{ rows: Record<string, unknown>[]; rowCount?: number | null }>;
 }
 
-export const MIGRATION_VERSION = '003_billing';
+export const MIGRATION_VERSION = '004_analytics';
 
 const CREATE_STATEMENTS: string[] = [
   `CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, applied_at BIGINT NOT NULL)`,
@@ -203,6 +207,16 @@ const CREATE_STATEMENTS: string[] = [
   )`,
   `CREATE UNIQUE INDEX IF NOT EXISTS idx_credit_ledger_ref ON credit_ledger(owner, type, ref_id)`,
   `CREATE INDEX IF NOT EXISTS idx_credit_ledger_owner ON credit_ledger(owner, created_at)`,
+  `CREATE TABLE IF NOT EXISTS analytics_events (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    owner TEXT NOT NULL,
+    day TEXT NOT NULL,
+    created_at BIGINT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_analytics_events_name_day ON analytics_events(name, day)`,
+  `CREATE INDEX IF NOT EXISTS idx_analytics_events_day_owner ON analytics_events(day, owner)`,
+  `CREATE INDEX IF NOT EXISTS idx_analytics_events_created ON analytics_events(created_at)`,
 ];
 
 /** 显式迁移（幂等）：建表 / 补列 + 登记 schema_migrations */
@@ -376,6 +390,16 @@ function toCreditLedger(row: Record<string, unknown>): CreditLedgerDTO {
     balanceAfter: num(row.balance_after),
     refId: str(row.ref_id),
     metaJson: strOrNull(row.meta_json),
+    createdAt: num(row.created_at),
+  };
+}
+
+function toAnalyticsEvent(row: Record<string, unknown>): AnalyticsEventDTO {
+  return {
+    id: str(row.id),
+    name: str(row.name),
+    owner: str(row.owner),
+    day: str(row.day),
     createdAt: num(row.created_at),
   };
 }
@@ -1132,6 +1156,69 @@ export function createPgStore(client: PgQueryable, options: { autoSchema?: boole
         [owner, Math.min(500, Math.max(1, limit))],
       );
       return res.rows.map(toCreditLedger);
+    },
+
+    // ─── 产品埋点：消费 token 动作的 PV / UV（ADR-005）────────────────────────────
+    async insertAnalyticsEvent(input: AnalyticsEventInput): Promise<AnalyticsEventDTO> {
+      await ready();
+      const now = input.now ?? Date.now();
+      const id = input.id ?? crypto.randomUUID();
+      const day = input.day ?? dayKey(now);
+      const res = await client.query(
+        `INSERT INTO analytics_events (id, name, owner, day, created_at)
+         VALUES ($1,$2,$3,$4,$5) RETURNING *`,
+        [id, input.name, input.owner, day, now],
+      );
+      return toAnalyticsEvent(res.rows[0]);
+    },
+
+    async getActionAnalytics(opts: {
+      today: string;
+      sinceDay: string;
+      actions: readonly string[];
+    }): Promise<ActionAnalyticsResult> {
+      await ready();
+      const actions = [...new Set(opts.actions)].filter(Boolean);
+      const zero = { todayPv: 0, todayUv: 0, rangePv: 0, rangeUv: 0, totalPv: 0, totalUv: 0 };
+      if (actions.length === 0) return { rows: [], overall: zero };
+      const placeholders = actions.map((_, i) => `$${i + 3}`).join(',');
+      const metrics = `
+        SUM(CASE WHEN day = $1 THEN 1 ELSE 0 END) AS today_pv,
+        COUNT(DISTINCT CASE WHEN day = $1 THEN owner END) AS today_uv,
+        SUM(CASE WHEN day >= $2 THEN 1 ELSE 0 END) AS range_pv,
+        COUNT(DISTINCT CASE WHEN day >= $2 THEN owner END) AS range_uv,
+        COUNT(*) AS total_pv,
+        COUNT(DISTINCT owner) AS total_uv`;
+      const params = [opts.today, opts.sinceDay, ...actions];
+      const mapMetrics = (r: Record<string, unknown> | undefined) => ({
+        todayPv: num(r?.today_pv ?? 0),
+        todayUv: num(r?.today_uv ?? 0),
+        rangePv: num(r?.range_pv ?? 0),
+        rangeUv: num(r?.range_uv ?? 0),
+        totalPv: num(r?.total_pv ?? 0),
+        totalUv: num(r?.total_uv ?? 0),
+      });
+      const grouped = await client.query(
+        `SELECT name AS action, ${metrics}
+         FROM analytics_events WHERE name IN (${placeholders})
+         GROUP BY name ORDER BY name ASC`,
+        params,
+      );
+      const rows: ActionAnalyticsRow[] = grouped.rows.map((r) => ({
+        action: str(r.action),
+        ...mapMetrics(r),
+      }));
+      const overallRes = await client.query(
+        `SELECT ${metrics} FROM analytics_events WHERE name IN (${placeholders})`,
+        params,
+      );
+      return { rows, overall: mapMetrics(overallRes.rows[0]) };
+    },
+
+    async pruneAnalyticsEvents(before: number): Promise<number> {
+      await ready();
+      const res = await client.query('DELETE FROM analytics_events WHERE created_at < $1', [before]);
+      return Number(res.rowCount ?? 0);
     },
 
     async ping(): Promise<void> {

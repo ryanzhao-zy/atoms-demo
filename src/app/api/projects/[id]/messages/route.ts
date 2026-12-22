@@ -6,6 +6,7 @@ import { sseResponse } from '@/lib/sse';
 import { jsonError } from '@/lib/errors';
 import { enqueueAndStream } from '@/lib/jobs';
 import { holdCredits, refundRunCredits } from '@/lib/billing';
+import { recordTokenAction } from '@/lib/analytics';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -63,6 +64,7 @@ export async function POST(request: NextRequest, ctx: Ctx) {
   traceId = runId;
 
   await store.addMessage({ projectId: id, role: 'user', kind: 'edit', content }).catch(() => {});
+  await recordTokenAction(store, { action: 'edit', owner });
 
   const { stream } = await enqueueAndStream({
     store,

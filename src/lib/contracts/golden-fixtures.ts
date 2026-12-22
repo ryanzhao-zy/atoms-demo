@@ -1,7 +1,7 @@
 /**
  * 契约黄金集 fixtures（ADR-002「golden fixtures 收敛在 src/lib/contracts/」）。
  * 固定输入 + 期望输出，作为解析 / 校验 / 编排回归的金标准；用例编号只增不改，
- * 破坏性契约变更需同步 ADR-002 与 `docs/golden-test-cases.md`。
+ * 破坏性契约变更需同步 ADR-002 与 `docs/06-golden-test-cases.md`。
  */
 export const GOLDEN_FIXTURES_VERSION = 1;
 

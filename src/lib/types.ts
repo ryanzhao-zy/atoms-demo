@@ -274,6 +274,19 @@ export interface CreditLedgerDTO {
   createdAt: number;
 }
 
+// ─── 产品埋点（ADR-005 · 精简版）：只统计消费 token 的动作 PV / UV ──────────────
+
+export interface AnalyticsEventDTO {
+  id: string;
+  /** 消费 token 的动作：planning | build | replan | edit | heal */
+  name: string;
+  /** 动作发起者（匿名 owner cookie；UV 去重口径） */
+  owner: string;
+  /** 分析时区自然日 YYYY-MM-DD */
+  day: string;
+  createdAt: number;
+}
+
 // ─── 标签 ─────────────────────────────────────────────────────────────────────
 
 export const AGENT_LABELS: Record<AgentId, string> = {

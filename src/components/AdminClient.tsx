@@ -4,8 +4,10 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ChevronLeft, LoaderCircle, RefreshCw } from 'lucide-react';
 import type { RunDTO } from '@/lib/types';
+import type { AnalyticsReport } from '@/lib/analytics/core';
 import { cn } from '@/lib/client-utils';
 import { LogoMark } from '@/components/Brand';
+import AdminAnalytics from '@/components/AdminAnalytics';
 
 interface Summary {
   total: number;
@@ -30,6 +32,15 @@ function ms(n: number): string {
   return n >= 1000 ? `${(n / 1000).toFixed(1)}s` : `${n}ms`;
 }
 
+function tzLabel(offsetMinutes: number): string {
+  if (offsetMinutes === 0) return 'UTC';
+  const sign = offsetMinutes > 0 ? '+' : '-';
+  const abs = Math.abs(offsetMinutes);
+  const h = Math.floor(abs / 60);
+  const m = abs % 60;
+  return `UTC${sign}${h}${m ? `:${String(m).padStart(2, '0')}` : ''}`;
+}
+
 export default function AdminClient() {
   const [token, setToken] = useState('');
   const [summary, setSummary] = useState<Summary | null>(null);
@@ -37,40 +48,70 @@ export default function AdminClient() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [traceQuery, setTraceQuery] = useState('');
+  const [analytics, setAnalytics] = useState<AnalyticsReport | null>(null);
+  const [analyticsLoading, setAnalyticsLoading] = useState(false);
+  const [analyticsError, setAnalyticsError] = useState<string | null>(null);
 
-  const load = useCallback(async (tk: string) => {
+  const loadAnalytics = useCallback(async (tk: string) => {
     if (!tk.trim()) return;
-    setLoading(true);
-    setError(null);
+    setAnalyticsLoading(true);
+    setAnalyticsError(null);
     try {
-      const res = await fetch(`/api/admin/runs?limit=300`, {
+      const res = await fetch('/api/admin/analytics?days=7', {
         headers: { 'x-admin-token': tk.trim() },
         cache: 'no-store',
       });
-      const data = (await res.json().catch(() => null)) as {
-        summary?: Summary;
-        runs?: RunDTO[];
-        error?: { message?: string };
-      } | null;
-      if (!res.ok) {
-        setError(data?.error?.message ?? `请求失败（${res.status}）`);
-        setSummary(null);
-        setRuns([]);
+      const data = (await res.json().catch(() => null)) as (AnalyticsReport & { error?: { message?: string } }) | null;
+      if (!res.ok || !data) {
+        setAnalyticsError(data?.error?.message ?? `分析数据请求失败（${res.status}）`);
         return;
       }
-      setSummary(data?.summary ?? null);
-      setRuns(data?.runs ?? []);
-      try {
-        sessionStorage.setItem(TOKEN_KEY, tk.trim());
-      } catch {
-        /* ignore */
-      }
+      setAnalytics(data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : '请求失败');
+      setAnalyticsError(err instanceof Error ? err.message : '分析数据请求失败');
     } finally {
-      setLoading(false);
+      setAnalyticsLoading(false);
     }
   }, []);
+
+  const load = useCallback(
+    async (tk: string) => {
+      if (!tk.trim()) return;
+      const trimmed = tk.trim();
+      setLoading(true);
+      setError(null);
+      try {
+        const res = await fetch('/api/admin/runs?limit=300', {
+          headers: { 'x-admin-token': trimmed },
+          cache: 'no-store',
+        });
+        const data = (await res.json().catch(() => null)) as {
+          summary?: Summary;
+          runs?: RunDTO[];
+          error?: { message?: string };
+        } | null;
+        if (!res.ok) {
+          setError(data?.error?.message ?? `请求失败（${res.status}）`);
+          setSummary(null);
+          setRuns([]);
+          return;
+        }
+        setSummary(data?.summary ?? null);
+        setRuns(data?.runs ?? []);
+        try {
+          sessionStorage.setItem(TOKEN_KEY, trimmed);
+        } catch {
+          /* ignore */
+        }
+      } catch (err) {
+        setError(err instanceof Error ? err.message : '请求失败');
+      } finally {
+        setLoading(false);
+      }
+      void loadAnalytics(trimmed);
+    },
+    [loadAnalytics],
+  );
 
   useEffect(() => {
     try {
@@ -203,7 +244,34 @@ export default function AdminClient() {
               </section>
             )}
 
-            <section className="mt-5 overflow-x-auto rounded-2xl border border-line bg-panel">
+            <section className="mt-8" data-testid="analytics-section">
+              <div>
+                <h2 className="text-sm font-semibold text-ink">Token 消耗动作（PV / UV）</h2>
+                <p className="mt-0.5 text-[11px] text-dim">
+                  只统计会消费 token 的动作（创建规划 / 构建 / 重新规划 / 迭代 / 修复）
+                  {analytics
+                    ? ` · 自然日 ${tzLabel(analytics.tzOffsetMinutes)}（${analytics.sinceDay} ~ ${analytics.today}）`
+                    : ''}{' '}
+                  · UV 按匿名 owner 去重 · 种子项目不计入
+                </p>
+              </div>
+              {analyticsError && (
+                <div className="mt-3 rounded-xl border border-err/30 bg-err/10 px-3 py-2 text-sm text-err">
+                  {analyticsError}
+                </div>
+              )}
+              <div className="mt-4">
+                {analytics ? (
+                  <AdminAnalytics report={analytics} dimmed={analyticsLoading} />
+                ) : !analyticsError ? (
+                  <div className="rounded-2xl border border-line bg-panel px-3 py-8 text-center text-xs text-dim">
+                    {analyticsLoading ? '加载埋点数据…' : '暂无埋点数据'}
+                  </div>
+                ) : null}
+              </div>
+            </section>
+
+            <section className="mt-8 overflow-x-auto rounded-2xl border border-line bg-panel">
               <table className="w-full min-w-[960px] text-left text-xs">
                 <thead className="border-b border-line text-[10px] uppercase tracking-wider text-dim">
                   <tr>
