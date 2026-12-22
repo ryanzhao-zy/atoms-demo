@@ -89,4 +89,4 @@ SSE 事件封套 `{v:1, ts, type, …}`：`project` `stage` `triage` `plan_draft
 - 计费仅 Phase 1 Mock 充值（无真实支付 / 订阅 / 发票 / 订单表）；每日次数配额与积分余额并存。
 - 埋点精简为服务端动作统计：只记录 5 类消费 token 动作的 PV / UV（无页面浏览 / 漏斗 / 第三方分析）；UV 为匿名 owner cookie 口径；种子项目不计入，动作被接受即计数（取消 / 失败不扣回）。
 - 执行侧为 at-least-once 租约重领；缺步骤账本 / exactly-once / worker 池 / Redis 限流；缓存为进程内，只读副本仅报表与 Gallery 弱一致读。
-- 线上 `NEXT_PUBLIC_PREVIEW_ORIGIN` 未配、`LLM_API_KEY` 未填；CI 已接入核心接口压测与 Web 端性能验收基线（`pnpm perf:api` / `pnpm perf:web`），更大负载压测与完整端侧验收待上线收尾阶段执行（方案见 [上线收尾与性能专项](docs/09-上线收尾与性能专项.md)）；Race Mode、Visual Editor、Cloud Lite、Discover / Remix 留待后续。
+- 线上 `NEXT_PUBLIC_PREVIEW_ORIGIN` 未配、`LLM_API_KEY` 未填；CI 已接入核心接口压测与 Web 端性能验收基线（`pnpm perf:api` / `pnpm perf:web`），更大负载压测与完整端侧验收待上线收尾阶段执行（方案见 [上线收尾与性能专项](docs/09-上线收尾与性能专项.md)）；产品体验专项（任务走查 / 异常边界态 / 小样本可用性测试）待上线前执行（方案见 [产品体验专项](docs/11-产品体验专项.md)）；Race Mode、Visual Editor、Cloud Lite、Discover / Remix 留待后续。

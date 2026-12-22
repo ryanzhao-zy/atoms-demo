@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="390" viewBox="0 0 1160 390" role="img">
+  <rect x="1" y="1" width="1158" height="388" rx="18" fill="#ffffff" stroke="#e2e8f0" stroke-width="2"/>
+  <g font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, system-ui, sans-serif" fill="#1e293b">
+    <text x="32" y="42" font-size="18" fill="#0f172a" font-weight="700" text-anchor="start">产品体验专项：从真实用户任务出发验收</text>
+    <text x="32" y="66" font-size="12" fill="#64748b" font-weight="400" text-anchor="start">功能验收证明“能跑”，性能验收证明“够快”，体验专项检查“看得懂、走得通、错了能恢复”。</text>
+    <rect x="30" y="88" width="360" height="214" rx="14" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
+    <rect x="44" y="102" width="332" height="40" rx="10" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.5"/>
+    <text x="210" y="128" font-size="14" fill="#1d4ed8" font-weight="600" text-anchor="middle">关键任务走查</text>
+    <text x="50" y="164" font-size="11.2" fill="#475569" font-weight="400" text-anchor="start">· 首次理解：10 秒说出产品能做什么</text>
+    <text x="50" y="194" font-size="11.2" fill="#475569" font-weight="400" text-anchor="start">· 创建：输入 → LaunchSequence → 审批 → 构建 → 预览</text>
+    <text x="50" y="224" font-size="11.2" fill="#475569" font-weight="400" text-anchor="start">· 迭代 / 提问 / 取消 / 失败重试</text>
+    <text x="50" y="254" font-size="11.2" fill="#475569" font-weight="400" text-anchor="start">· 发布分享与手机打开；我的项目重命名 / 删除</text>
+    <rect x="400" y="88" width="360" height="214" rx="14" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
+    <rect x="414" y="102" width="332" height="40" rx="10" fill="#ecfdf5" stroke="#86efac" stroke-width="1.5"/>
+    <text x="580" y="128" font-size="14" fill="#047857" font-weight="600" text-anchor="middle">异常与边界态</text>
+    <text x="420" y="164" font-size="11.2" fill="#475569" font-weight="400" text-anchor="start">· 积分不足 402 / 限流 429 / 计划过期</text>
+    <text x="420" y="194" font-size="11.2" fill="#475569" font-weight="400" text-anchor="start">· LLM 失败 / 超时 / 非法输出 / 截断</text>
+    <text x="420" y="224" font-size="11.2" fill="#475569" font-weight="400" text-anchor="start">· 探测失败自愈 / 熔断保留旧版本</text>
+    <text x="420" y="254" font-size="11.2" fill="#475569" font-weight="400" text-anchor="start">· 空态 / 断网 / 取消 / 刷新恢复 / 移动端 390px</text>
+    <rect x="770" y="88" width="360" height="214" rx="14" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
+    <rect x="784" y="102" width="332" height="40" rx="10" fill="#f5f3ff" stroke="#c4b5fd" stroke-width="1.5"/>
+    <text x="950" y="128" font-size="14" fill="#6d28d9" font-weight="600" text-anchor="middle">小样本可用性测试</text>
+    <text x="790" y="164" font-size="11.2" fill="#475569" font-weight="400" text-anchor="start">· 3–5 名非项目成员，只给任务目标</text>
+    <text x="790" y="194" font-size="11.2" fill="#475569" font-weight="400" text-anchor="start">· 观察：完成率 / 首次点击 / 卡点 / 口头反馈</text>
+    <text x="790" y="224" font-size="11.2" fill="#475569" font-weight="400" text-anchor="start">· 目标：核心任务一次完成率 ≥ 80%</text>
+    <text x="790" y="254" font-size="11.2" fill="#475569" font-weight="400" text-anchor="start">· 小样本用于定性发现，不替代自动化</text>
+    <rect x="30" y="320" width="1100" height="46" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="580" y="348" font-size="11.5" fill="#475569" font-weight="500" text-anchor="middle">产出：P0 阻断问题清零 → P1 摩擦修复 / 记录 → 回归记录与体验问题清单归档；上线前完成。</text>
+  </g>
+</svg>
