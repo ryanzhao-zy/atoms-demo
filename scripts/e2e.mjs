@@ -127,8 +127,8 @@ try {
   await page.waitForSelector('h1');
 
   // ── 2. 生成（review）→ 计划审批卡 ───────────────────────────────────────────
-  await page.getByRole('button', { name: '待办清单' }).click();
-  assert.ok((await page.locator('textarea').first().inputValue()).includes('待办清单'));
+  await page.getByRole('button', { name: '财务看板' }).click();
+  assert.ok((await page.locator('textarea').first().inputValue()).includes('财务看板'));
   await page.evaluate(() => {
     window.__sawLaunch = false;
     const scanLaunch = () => {
@@ -142,7 +142,7 @@ try {
   await page.waitForSelector('text=待你确认', { timeout: 15000 });
   const titleInput = page.locator('input[aria-label="计划标题"]');
   await titleInput.waitFor({ timeout: 10000 });
-  assert.equal(await titleInput.inputValue(), '极简待办清单');
+  assert.equal(await titleInput.inputValue(), '个人财务看板');
   const sawLaunch = await page.evaluate(() => window.__sawLaunch === true);
   assert.equal(sawLaunch, true, '提交后应原地出现 LaunchSequence 再进入工作台');
   assert.equal(await page.locator('[data-testid="plan-card"]').getAttribute('data-mode'), 'editing');
@@ -193,7 +193,7 @@ try {
   ok('生成（review）：Mike 分诊 → Emma 计划 → 停留在计划审批卡');
 
   // ── 3. 编辑计划并批准 → 构建 → 客户端探测 → ready ───────────────────────────
-  await titleInput.fill('极简待办 Pro');
+  await titleInput.fill('个人财务看板 Pro');
   await page.getByRole('button', { name: '保存修改并生成' }).click();
   await page.waitForSelector('header:has-text("已保存")', { timeout: 30000 });
   await page.waitForSelector('header:has-text("1 个版本")', { timeout: 10000 });
@@ -247,7 +247,10 @@ try {
   await promptMsg.hover();
   await promptMsg.getByRole('button', { name: '再编辑' }).click();
   const composerEl = page.locator('textarea').last();
-  assert.equal(await composerEl.inputValue(), '做一个极简待办清单，支持分类、状态筛选和进度统计');
+  assert.equal(
+    await composerEl.inputValue(),
+    '做一个个人财务看板，支持多账户余额、收支流水录入、分类筛选与搜索、月度预算进度、月度收支趋势图和分类占比图，数据用 localStorage 持久化，支持导出 JSON 与重置示例数据',
+  );
   await composerEl.fill('');
   ok('P1 · 消息 hover 操作：再编辑回填输入框（复制按钮同步提供）');
 
@@ -353,7 +356,7 @@ try {
   const shareCard = page.locator('[data-testid="share-card"]');
   await shareCard.waitFor();
   const shareCardText = await shareCard.innerText();
-  assert.ok(shareCardText.includes('极简待办'), '分享卡应展示应用标题');
+  assert.ok(shareCardText.includes('个人财务看板'), '分享卡应展示应用标题');
   assert.ok(shareCardText.includes('/p/'), '分享卡应展示 slug 路径');
   assert.equal(await shareCard.locator('iframe').count(), 1, '分享卡应包含缩略 iframe');
   await page.getByRole('button', { name: '复制', exact: true }).click();
@@ -378,7 +381,7 @@ try {
     },
     { label: 'published frame' },
   );
-  assert.ok((await pubFrame.locator('h1').innerText()).includes('极简待办'));
+  assert.ok((await pubFrame.locator('h1').innerText()).includes('个人财务看板'));
   await pub.screenshot({ path: path.join(SHOTS, '04-published.png') });
   await pub.close();
   await page

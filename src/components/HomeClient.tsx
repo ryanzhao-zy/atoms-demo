@@ -5,18 +5,18 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import {
   ArrowRight,
+  BookOpen,
   CircleAlert,
   ExternalLink,
+  HeartPulse,
+  Kanban,
   Layers,
-  ListTodo,
   LoaderCircle,
   Pencil,
+  Plane,
   Sparkles,
   Square,
-  Timer,
   Trash2,
-  UserRound,
-  Vote,
   Wallet,
   Zap,
   type LucideIcon,
@@ -39,34 +39,39 @@ interface LlmInfo {
 
 const EXAMPLES: { icon: LucideIcon; label: string; promise: string; prompt: string }[] = [
   {
-    icon: ListTodo,
-    label: '待办清单',
-    promise: '分类 / 筛选 / 进度',
-    prompt: '做一个极简待办清单，支持分类、状态筛选和进度统计',
-  },
-  {
     icon: Wallet,
-    label: '记账本',
-    promise: '收支 / 月度统计',
-    prompt: '做一个极简记账本，记录每天的收支并按分类统计本月支出',
+    label: '财务看板',
+    promise: '账户 / 预算 / 图表',
+    prompt:
+      '做一个个人财务看板，支持多账户余额、收支流水录入、分类筛选与搜索、月度预算进度、月度收支趋势图和分类占比图，数据用 localStorage 持久化，支持导出 JSON 与重置示例数据',
   },
   {
-    icon: Timer,
-    label: '番茄钟',
-    promise: '25+5 / 今日统计',
-    prompt: '做一个番茄钟专注计时器，25 分钟专注加 5 分钟休息，记录今天完成了几个番茄',
+    icon: Kanban,
+    label: '项目看板',
+    promise: '三列 / 筛选 / 进度',
+    prompt:
+      '做一个团队项目看板，支持待办、进行中、完成三列任务流转，任务可编辑标题、优先级、负责人和截止日期，支持标签筛选与关键词搜索，顶部展示各列数量与完成率进度条，数据保存在浏览器本地',
   },
   {
-    icon: Vote,
-    label: '投票器',
-    promise: '选项 / 得票进度',
-    prompt: '做一个团队投票器，可以添加选项并实时查看每个选项的得票进度条',
+    icon: BookOpen,
+    label: '学习计划',
+    promise: '翻卡 / 复习 / 统计',
+    prompt:
+      '做一个间隔重复学习计划器，支持创建卡组和问答卡片，按今天到期队列复习（翻面看答案、标记记住或忘记），统计正确率与连续打卡天数，用热力图展示近 30 天学习记录，数据用 localStorage 保存',
   },
   {
-    icon: UserRound,
-    label: '个人主页',
-    promise: '简介 / 作品卡',
-    prompt: '做一个简约的个人作品集主页，展示个人简介、技能标签和 3 个项目卡片',
+    icon: HeartPulse,
+    label: '习惯打卡',
+    promise: '打卡 / 连续 / 趋势',
+    prompt:
+      '做一个习惯打卡与健康周报应用，支持添加喝水、运动和阅读等多个习惯，每日打卡并记录数值，展示连续天数、周目标完成进度环、近 7 天趋势柱状图和本月打卡热力图，数据保存在浏览器本地',
+  },
+  {
+    icon: Plane,
+    label: '旅行规划',
+    promise: '行程 / 预算 / 清单',
+    prompt:
+      '做一个旅行行程规划器，支持按天添加景点、交通和住宿安排，维护费用预算清单并自动汇总总花费，提供可勾选的打包清单和按类型筛选的行程时间轴，全部数据用 localStorage 持久化',
   },
 ];
 
@@ -397,7 +402,7 @@ export default function HomeClient({ llmMode }: { llmMode: LlmInfo }) {
                 }}
                 rows={3}
                 disabled={creating}
-                placeholder="描述你想做的应用，越具体越好；例如：一个支持分类和搜索的极简待办清单…"
+                placeholder="描述你想做的应用，越具体越好；例如：一个支持多账户、预算进度和分类图表的个人财务看板…"
                 className="w-full resize-none bg-transparent px-3 py-2.5 text-[15px] leading-relaxed text-ink outline-none placeholder:text-dim disabled:opacity-60"
               />
               <div className="flex items-center justify-between gap-2 px-1.5 pb-1">

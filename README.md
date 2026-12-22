@@ -71,6 +71,8 @@ SSE 事件封套 `{v:1, ts, type, …}`：`project` `stage` `triage` `plan_draft
 | `pnpm typecheck` / `pnpm lint` / `pnpm format:check` / `pnpm build` | ✅（lint 0 errors，保留既有 `set-state-in-effect` warnings） |
 | `pnpm golden`（36 项确定性黄金集） / `pnpm test`（132 项） | ✅ 全过（含仓储双驱动契约、基础设施 10、计费 6、埋点 3） |
 | `pnpm smoke`（26 项，SQLite 与 Postgres/PGlite 两端） / `pnpm e2e`（24 项，本机 Chrome/Edge） | ✅ 全过 |
+| `pnpm perf:api`（核心接口压测，9 场景 / 784 请求，mock 实例） | ✅ 全过（健康 / raw 缓存 / 详情 / 事件回放 / admin / debug / probe 409） |
+| `pnpm perf:web`（Web 端性能验收，8 项检查，本机 Chrome/Edge） | ✅ 全过（首页 / 工作台 TTFB·FCP·LCP·CLS、长任务、rAF、交互、390px、reduced-motion） |
 | `pnpm check:live --edit` / `pnpm eval`（live，10 条） | ✅ `qwen3.8-flash`：规划 3.2s、构建 45.0s / 6,417 tokens / 436 行；eval 可运行率 10/10，调优后 dashboard/todo/ledger 3/3 一次通过（[基线](docs/eval/report-2026-12-21-live-baseline.md) · [复测](docs/eval/report-2026-12-21-live-tuned.md)） |
 
 测试分层、门禁与评测命令见 [06 黄金集与验证](docs/06-golden-test-cases.md)；`pnpm eval --only dashboard` 可抽测单条，报告落 `docs/eval/`。
@@ -79,7 +81,7 @@ SSE 事件封套 `{v:1, ts, type, …}`：`project` `stage` `triage` `plan_draft
 
 - **线上**：Render Web Service（Blueprint [`render.yaml`](render.yaml) · Singapore free）+ Neon Postgres；启动先 `scripts/migrate.ts` 再 `next start`；健康检查 `/api/health/ready`；`DATABASE_URL` / `ADMIN_TOKEN` / `LLM_API_KEY` 在控制台配置。当前 `llm=mock` 且 `NEXT_PUBLIC_PREVIEW_ORIGIN` 为空（预览退化为同源），补齐后重新部署即可恢复 live 与跨 origin 隔离。
 - **自托管 / 备选**：`Dockerfile` + `docker-compose.yml`（app + Postgres）或单机 SQLite 卷；`NEXT_PUBLIC_PREVIEW_ORIGIN` 为构建期 build arg（需第二域名）。
-- **CI**：`.github/workflows/ci.yml`：install → `db:migrate` → typecheck → lint → format:check → test → build → mock 服务 → smoke + e2e。
+- **CI**：`.github/workflows/ci.yml`：install → `db:migrate` → typecheck → lint → format:check → test → build → mock 服务 → smoke + perf:api + perf:web + e2e。
 
 ## 已知限制
 
@@ -87,4 +89,4 @@ SSE 事件封套 `{v:1, ts, type, …}`：`project` `stage` `triage` `plan_draft
 - 计费仅 Phase 1 Mock 充值（无真实支付 / 订阅 / 发票 / 订单表）；每日次数配额与积分余额并存。
 - 埋点精简为服务端动作统计：只记录 5 类消费 token 动作的 PV / UV（无页面浏览 / 漏斗 / 第三方分析）；UV 为匿名 owner cookie 口径；种子项目不计入，动作被接受即计数（取消 / 失败不扣回）。
 - 执行侧为 at-least-once 租约重领；缺步骤账本 / exactly-once / worker 池 / Redis 限流；缓存为进程内，只读副本仅报表与 Gallery 弱一致读。
-- 线上 `NEXT_PUBLIC_PREVIEW_ORIGIN` 未配、`LLM_API_KEY` 未填；Race Mode、Visual Editor、Cloud Lite、Discover / Remix 留待后续。
+- 线上 `NEXT_PUBLIC_PREVIEW_ORIGIN` 未配、`LLM_API_KEY` 未填；CI 已接入核心接口压测与 Web 端性能验收基线（`pnpm perf:api` / `pnpm perf:web`），更大负载压测与完整端侧验收待上线收尾阶段执行（方案见 [上线收尾与性能专项](docs/09-上线收尾与性能专项.md)）；Race Mode、Visual Editor、Cloud Lite、Discover / Remix 留待后续。

@@ -1,0 +1,808 @@
+{
+  "kind": "nucleus-frontend-perf-incident",
+  "schemaVersion": 1,
+  "exportedAt": 1797927900045,
+  "runId": "perf_mxyfu8p8_ixefz3",
+  "summary": "Nucleus 前端性能事故包 · perf_mxyfu8p8_ixefz3 · 2026/12/22 16:25:00\n页面: http://localhost:3123/?perf=1 · visible/focused\n视口: 1427x882 @2.00 · CPU 16 核 · 内存 32 GiB\n实时采样: 58 fps · avg 16.7ms p95 16.8ms max 16.9ms · 掉帧 0 长帧 0 · 60fps 预算 101% · 心跳 0.0 ms\n内存/DOM: heap 87 MiB (total 110 / limit 4192) · 节点 389\n长任务: 4 次 / 294 ms · 最长 105 ms · 阻塞 94.0 ms\n核心指标: LCP 1.60 s · CLS 0.048 · INP≈ 112 ms · FCP 1.20 s · TTFB 40.6 ms · LCP 元素 div.rounded-lg.border\n加载: DCL 68.9 ms · load 222 ms · 文档传输 6.2 KB · 交互 3 次\n资源: 20 个 · 传输 217.0 KB · 解码 731.6 KB\n预览 iframe: 无\n上下文: {\"title\":\"Nucleus — 一句话，把想法变成可用的应用\",\"route\":\"/\",\"previewPath\":null}\n最近事件: 16:24:43 perf/slow-interaction(info) 584 ms | 16:24:43 perf/slow-interaction(info) 584 ms | 16:24:43 perf/slow-interaction(info) 584 ms | 16:24:43 perf/slow-interaction(info) 584 ms | 16:24:47 perf/longtask(info) 59.0 ms",
+  "environment": {
+    "url": "http://localhost:3123/?perf=1",
+    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+    "viewport": {
+      "width": 1427,
+      "height": 882,
+      "dpr": 2
+    },
+    "language": "zh-CN",
+    "visibility": "visible",
+    "focused": true,
+    "hardwareConcurrency": 16,
+    "deviceMemoryGiB": 32
+  },
+  "sample": {
+    "at": 1797927899884,
+    "visible": true,
+    "frames": 29,
+    "windowMs": 496.39999997615814,
+    "fps": 58,
+    "avgFrameMs": 16.66785714285717,
+    "p95FrameMs": 16.80000000000291,
+    "maxFrameMs": 16.899999999997817,
+    "droppedFrames": 0,
+    "jankFrames": 0,
+    "budgetPct": 100.80000000001745,
+    "heartbeatMs": 0,
+    "heartbeatAvgMs": 0,
+    "longTaskCount": 0,
+    "longTaskMs": 0,
+    "domNodes": 389,
+    "heapUsedMiB": 86.80165672302246,
+    "heapTotalMiB": 110.03803062438965,
+    "heapLimitMiB": 4192,
+    "dpr": 2,
+    "viewportWidth": 1427,
+    "viewportHeight": 882,
+    "text": "58 fps · frame avg 16.7ms p95 16.8ms max 16.9ms · budget 101% · drop 0 jank 0 · heartbeat 0.0ms · longtasks 0/0ms · dom 389 · heap 87MiB · dpr 2.00 · 1427x882"
+  },
+  "vitals": {
+    "ttfbMs": 40.60000002384186,
+    "fcpMs": 1200,
+    "lcpMs": 1600,
+    "lcpElement": "div.rounded-lg.border",
+    "cls": 0.04815914025834432,
+    "inpMs": 112,
+    "interactionCount": 3,
+    "domContentLoadedMs": 68.89999997615814,
+    "loadMs": 222.10000002384186,
+    "transferBytes": 6305
+  },
+  "longTasks": {
+    "count": 4,
+    "totalMs": 294,
+    "maxMs": 105,
+    "blockingMs": 94,
+    "recent": [
+      {
+        "startTime": 68.79999995231628,
+        "duration": 105,
+        "name": "self"
+      },
+      {
+        "startTime": 242.60000002384186,
+        "duration": 67,
+        "name": "self"
+      },
+      {
+        "startTime": 408.1999999284744,
+        "duration": 63,
+        "name": "self"
+      },
+      {
+        "startTime": 4995.5,
+        "duration": 59,
+        "name": "self"
+      }
+    ]
+  },
+  "resources": {
+    "count": 20,
+    "transferBytes": 222231,
+    "decodedBytes": 749132,
+    "byType": [
+      {
+        "type": "script",
+        "count": 10,
+        "transferBytes": 194066,
+        "durationMs": 547.1000000238419
+      },
+      {
+        "type": "link",
+        "count": 2,
+        "transferBytes": 21699,
+        "durationMs": 48.5
+      },
+      {
+        "type": "fetch",
+        "count": 7,
+        "transferBytes": 5449,
+        "durationMs": 79.10000002384186
+      },
+      {
+        "type": "other",
+        "count": 1,
+        "transferBytes": 1017,
+        "durationMs": 5.399999976158142
+      }
+    ],
+    "slowest": [
+      {
+        "name": "/_next/static/chunks/0xrub3x0wrn1b.js",
+        "initiatorType": "script",
+        "startTime": 49.199999928474426,
+        "durationMs": 70.70000004768372,
+        "transferBytes": 22345,
+        "decodedBytes": 62541
+      },
+      {
+        "name": "/_next/static/chunks/17grnxwyw_s-5.js",
+        "initiatorType": "script",
+        "startTime": 49,
+        "durationMs": 63.299999952316284,
+        "transferBytes": 13169,
+        "decodedBytes": 54641
+      },
+      {
+        "name": "/_next/static/chunks/15daqcrvpiw1l.js",
+        "initiatorType": "script",
+        "startTime": 49,
+        "durationMs": 62.299999952316284,
+        "transferBytes": 17516,
+        "decodedBytes": 54887
+      },
+      {
+        "name": "/_next/static/chunks/16b-cpwl0meg8.js",
+        "initiatorType": "script",
+        "startTime": 49.10000002384186,
+        "durationMs": 61.799999952316284,
+        "transferBytes": 2805,
+        "decodedBytes": 5829
+      },
+      {
+        "name": "/_next/static/chunks/0cwebbrh.5~5u.js",
+        "initiatorType": "script",
+        "startTime": 48.89999997615814,
+        "durationMs": 61.700000047683716,
+        "transferBytes": 10283,
+        "decodedBytes": 31538
+      }
+    ]
+  },
+  "preview": null,
+  "context": {
+    "title": "Nucleus — 一句话，把想法变成可用的应用",
+    "route": "/",
+    "previewPath": null
+  },
+  "events": [
+    {
+      "channel": "debug",
+      "name": "run-start",
+      "status": "info",
+      "data": {
+        "label": "nucleus"
+      },
+      "id": "perf_mxyfu8p8_ixefz3:0",
+      "runId": "perf_mxyfu8p8_ixefz3",
+      "at": 1797927882380
+    },
+    {
+      "channel": "nav",
+      "name": "navigation",
+      "status": "ok",
+      "data": {
+        "ttfbMs": 41,
+        "domContentLoadedMs": 69,
+        "loadMs": 222,
+        "transferBytes": 6305
+      },
+      "id": "perf_mxyfu8p8_ixefz3:1",
+      "runId": "perf_mxyfu8p8_ixefz3",
+      "at": 1797927882381
+    },
+    {
+      "channel": "perf",
+      "name": "longtask",
+      "status": "info",
+      "durMs": 105,
+      "data": {
+        "startTime": 69,
+        "name": "self"
+      },
+      "id": "perf_mxyfu8p8_ixefz3:2",
+      "runId": "perf_mxyfu8p8_ixefz3",
+      "at": 1797927882385
+    },
+    {
+      "channel": "perf",
+      "name": "longtask",
+      "status": "info",
+      "durMs": 67,
+      "data": {
+        "startTime": 243,
+        "name": "self"
+      },
+      "id": "perf_mxyfu8p8_ixefz3:3",
+      "runId": "perf_mxyfu8p8_ixefz3",
+      "at": 1797927882385
+    },
+    {
+      "channel": "network",
+      "name": "fetch",
+      "status": "start",
+      "data": {
+        "method": "GET",
+        "url": "/admin?_rsc=1r34m"
+      },
+      "id": "perf_mxyfu8p8_ixefz3:4",
+      "runId": "perf_mxyfu8p8_ixefz3",
+      "at": 1797927882546
+    },
+    {
+      "channel": "network",
+      "name": "fetch",
+      "status": "start",
+      "data": {
+        "method": "GET",
+        "url": "/billing?_rsc=1r34m"
+      },
+      "id": "perf_mxyfu8p8_ixefz3:5",
+      "runId": "perf_mxyfu8p8_ixefz3",
+      "at": 1797927882547
+    },
+    {
+      "channel": "network",
+      "name": "fetch",
+      "status": "start",
+      "data": {
+        "method": "GET",
+        "url": "/?_rsc=1r34m"
+      },
+      "id": "perf_mxyfu8p8_ixefz3:6",
+      "runId": "perf_mxyfu8p8_ixefz3",
+      "at": 1797927882547
+    },
+    {
+      "channel": "perf",
+      "name": "longtask",
+      "status": "info",
+      "durMs": 63,
+      "data": {
+        "startTime": 408,
+        "name": "self"
+      },
+      "id": "perf_mxyfu8p8_ixefz3:7",
+      "runId": "perf_mxyfu8p8_ixefz3",
+      "at": 1797927882548
+    },
+    {
+      "channel": "network",
+      "name": "fetch",
+      "status": "ok",
+      "durMs": 6,
+      "data": {
+        "method": "GET",
+        "url": "/admin?_rsc=1r34m",
+        "status": 200,
+        "ok": true,
+        "bytes": 0
+      },
+      "id": "perf_mxyfu8p8_ixefz3:8",
+      "runId": "perf_mxyfu8p8_ixefz3",
+      "at": 1797927882552
+    },
+    {
+      "channel": "network",
+      "name": "fetch",
+      "status": "ok",
+      "durMs": 8,
+      "data": {
+        "method": "GET",
+        "url": "/billing?_rsc=1r34m",
+        "status": 200,
+        "ok": true,
+        "bytes": 0
+      },
+      "id": "perf_mxyfu8p8_ixefz3:9",
+      "runId": "perf_mxyfu8p8_ixefz3",
+      "at": 1797927882555
+    },
+    {
+      "channel": "network",
+      "name": "fetch",
+      "status": "ok",
+      "durMs": 11,
+      "data": {
+        "method": "GET",
+        "url": "/?_rsc=1r34m",
+        "status": 200,
+        "ok": true,
+        "bytes": 0
+      },
+      "id": "perf_mxyfu8p8_ixefz3:10",
+      "runId": "perf_mxyfu8p8_ixefz3",
+      "at": 1797927882558
+    },
+    {
+      "channel": "network",
+      "name": "fetch",
+      "status": "start",
+      "data": {
+        "method": "GET",
+        "url": "/admin?_rsc=p37cr"
+      },
+      "id": "perf_mxyfu8p8_ixefz3:11",
+      "runId": "perf_mxyfu8p8_ixefz3",
+      "at": 1797927882561
+    },
+    {
+      "channel": "network",
+      "name": "fetch",
+      "status": "start",
+      "data": {
+        "method": "GET",
+        "url": "/billing?_rsc=p37cr"
+      },
+      "id": "perf_mxyfu8p8_ixefz3:12",
+      "runId": "perf_mxyfu8p8_ixefz3",
+      "at": 1797927882562
+    },
+    {
+      "channel": "network",
+      "name": "fetch",
+      "status": "start",
+      "data": {
+        "method": "GET",
+        "url": "/?_rsc=p37cr"
+      },
+      "id": "perf_mxyfu8p8_ixefz3:13",
+      "runId": "perf_mxyfu8p8_ixefz3",
+      "at": 1797927882563
+    },
+    {
+      "channel": "network",
+      "name": "fetch",
+      "status": "ok",
+      "durMs": 5,
+      "data": {
+        "method": "GET",
+        "url": "/admin?_rsc=p37cr",
+        "status": 200,
+        "ok": true,
+        "bytes": 0
+      },
+      "id": "perf_mxyfu8p8_ixefz3:14",
+      "runId": "perf_mxyfu8p8_ixefz3",
+      "at": 1797927882566
+    },
+    {
+      "channel": "network",
+      "name": "fetch",
+      "status": "ok",
+      "durMs": 8,
+      "data": {
+        "method": "GET",
+        "url": "/billing?_rsc=p37cr",
+        "status": 200,
+        "ok": true,
+        "bytes": 0
+      },
+      "id": "perf_mxyfu8p8_ixefz3:15",
+      "runId": "perf_mxyfu8p8_ixefz3",
+      "at": 1797927882570
+    },
+    {
+      "channel": "network",
+      "name": "fetch",
+      "status": "ok",
+      "durMs": 10,
+      "data": {
+        "method": "GET",
+        "url": "/?_rsc=p37cr",
+        "status": 200,
+        "ok": true,
+        "bytes": 0
+      },
+      "id": "perf_mxyfu8p8_ixefz3:16",
+      "runId": "perf_mxyfu8p8_ixefz3",
+      "at": 1797927882573
+    },
+    {
+      "channel": "perf",
+      "name": "slow-interaction",
+      "status": "info",
+      "durMs": 1136,
+      "data": {
+        "event": "pointerover",
+        "interactionId": 0
+      },
+      "id": "perf_mxyfu8p8_ixefz3:18",
+      "runId": "perf_mxyfu8p8_ixefz3",
+      "at": 1797927883662
+    },
+    {
+      "channel": "perf",
+      "name": "slow-interaction",
+      "status": "info",
+      "durMs": 1136,
+      "data": {
+        "event": "pointerenter",
+        "interactionId": 0
+      },
+      "id": "perf_mxyfu8p8_ixefz3:19",
+      "runId": "perf_mxyfu8p8_ixefz3",
+      "at": 1797927883662
+    },
+    {
+      "channel": "perf",
+      "name": "slow-interaction",
+      "status": "info",
+      "durMs": 1136,
+      "data": {
+        "event": "pointerenter",
+        "interactionId": 0
+      },
+      "id": "perf_mxyfu8p8_ixefz3:20",
+      "runId": "perf_mxyfu8p8_ixefz3",
+      "at": 1797927883662
+    },
+    {
+      "channel": "perf",
+      "name": "slow-interaction",
+      "status": "info",
+      "durMs": 1136,
+      "data": {
+        "event": "pointerenter",
+        "interactionId": 0
+      },
+      "id": "perf_mxyfu8p8_ixefz3:21",
+      "runId": "perf_mxyfu8p8_ixefz3",
+      "at": 1797927883662
+    },
+    {
+      "channel": "perf",
+      "name": "slow-interaction",
+      "status": "info",
+      "durMs": 1136,
+      "data": {
+        "event": "pointerenter",
+        "interactionId": 0
+      },
+      "id": "perf_mxyfu8p8_ixefz3:22",
+      "runId": "perf_mxyfu8p8_ixefz3",
+      "at": 1797927883662
+    },
+    {
+      "channel": "perf",
+      "name": "slow-interaction",
+      "status": "info",
+      "durMs": 1136,
+      "data": {
+        "event": "mouseover",
+        "interactionId": 0
+      },
+      "id": "perf_mxyfu8p8_ixefz3:23",
+      "runId": "perf_mxyfu8p8_ixefz3",
+      "at": 1797927883662
+    },
+    {
+      "channel": "perf",
+      "name": "slow-interaction",
+      "status": "info",
+      "durMs": 1192,
+      "data": {
+        "event": "pointerout",
+        "interactionId": 0
+      },
+      "id": "perf_mxyfu8p8_ixefz3:24",
+      "runId": "perf_mxyfu8p8_ixefz3",
+      "at": 1797927883689
+    },
+    {
+      "channel": "perf",
+      "name": "slow-interaction",
+      "status": "info",
+      "durMs": 1192,
+      "data": {
+        "event": "pointerleave",
+        "interactionId": 0
+      },
+      "id": "perf_mxyfu8p8_ixefz3:25",
+      "runId": "perf_mxyfu8p8_ixefz3",
+      "at": 1797927883689
+    },
+    {
+      "channel": "perf",
+      "name": "slow-interaction",
+      "status": "info",
+      "durMs": 1192,
+      "data": {
+        "event": "pointerover",
+        "interactionId": 0
+      },
+      "id": "perf_mxyfu8p8_ixefz3:26",
+      "runId": "perf_mxyfu8p8_ixefz3",
+      "at": 1797927883689
+    },
+    {
+      "channel": "perf",
+      "name": "slow-interaction",
+      "status": "info",
+      "durMs": 1192,
+      "data": {
+        "event": "pointerenter",
+        "interactionId": 0
+      },
+      "id": "perf_mxyfu8p8_ixefz3:27",
+      "runId": "perf_mxyfu8p8_ixefz3",
+      "at": 1797927883689
+    },
+    {
+      "channel": "perf",
+      "name": "slow-interaction",
+      "status": "info",
+      "durMs": 1192,
+      "data": {
+        "event": "pointerenter",
+        "interactionId": 0
+      },
+      "id": "perf_mxyfu8p8_ixefz3:28",
+      "runId": "perf_mxyfu8p8_ixefz3",
+      "at": 1797927883689
+    },
+    {
+      "channel": "perf",
+      "name": "slow-interaction",
+      "status": "info",
+      "durMs": 1192,
+      "data": {
+        "event": "mouseout",
+        "interactionId": 0
+      },
+      "id": "perf_mxyfu8p8_ixefz3:29",
+      "runId": "perf_mxyfu8p8_ixefz3",
+      "at": 1797927883689
+    },
+    {
+      "channel": "perf",
+      "name": "slow-interaction",
+      "status": "info",
+      "durMs": 1192,
+      "data": {
+        "event": "mouseover",
+        "interactionId": 0
+      },
+      "id": "perf_mxyfu8p8_ixefz3:30",
+      "runId": "perf_mxyfu8p8_ixefz3",
+      "at": 1797927883689
+    },
+    {
+      "channel": "perf",
+      "name": "slow-interaction",
+      "status": "info",
+      "durMs": 1032,
+      "data": {
+        "event": "pointerout",
+        "interactionId": 0
+      },
+      "id": "perf_mxyfu8p8_ixefz3:31",
+      "runId": "perf_mxyfu8p8_ixefz3",
+      "at": 1797927883757
+    },
+    {
+      "channel": "perf",
+      "name": "slow-interaction",
+      "status": "info",
+      "durMs": 1032,
+      "data": {
+        "event": "pointerleave",
+        "interactionId": 0
+      },
+      "id": "perf_mxyfu8p8_ixefz3:32",
+      "runId": "perf_mxyfu8p8_ixefz3",
+      "at": 1797927883757
+    },
+    {
+      "channel": "perf",
+      "name": "slow-interaction",
+      "status": "info",
+      "durMs": 1032,
+      "data": {
+        "event": "pointerover",
+        "interactionId": 0
+      },
+      "id": "perf_mxyfu8p8_ixefz3:33",
+      "runId": "perf_mxyfu8p8_ixefz3",
+      "at": 1797927883757
+    },
+    {
+      "channel": "perf",
+      "name": "slow-interaction",
+      "status": "info",
+      "durMs": 1032,
+      "data": {
+        "event": "pointerenter",
+        "interactionId": 0
+      },
+      "id": "perf_mxyfu8p8_ixefz3:34",
+      "runId": "perf_mxyfu8p8_ixefz3",
+      "at": 1797927883757
+    },
+    {
+      "channel": "perf",
+      "name": "slow-interaction",
+      "status": "info",
+      "durMs": 1032,
+      "data": {
+        "event": "mouseout",
+        "interactionId": 0
+      },
+      "id": "perf_mxyfu8p8_ixefz3:35",
+      "runId": "perf_mxyfu8p8_ixefz3",
+      "at": 1797927883757
+    },
+    {
+      "channel": "perf",
+      "name": "slow-interaction",
+      "status": "info",
+      "durMs": 1032,
+      "data": {
+        "event": "mouseover",
+        "interactionId": 0
+      },
+      "id": "perf_mxyfu8p8_ixefz3:36",
+      "runId": "perf_mxyfu8p8_ixefz3",
+      "at": 1797927883757
+    },
+    {
+      "channel": "perf",
+      "name": "slow-interaction",
+      "status": "info",
+      "durMs": 592,
+      "data": {
+        "event": "pointerout",
+        "interactionId": 0
+      },
+      "id": "perf_mxyfu8p8_ixefz3:37",
+      "runId": "perf_mxyfu8p8_ixefz3",
+      "at": 1797927883757
+    },
+    {
+      "channel": "perf",
+      "name": "slow-interaction",
+      "status": "info",
+      "durMs": 592,
+      "data": {
+        "event": "pointerleave",
+        "interactionId": 0
+      },
+      "id": "perf_mxyfu8p8_ixefz3:38",
+      "runId": "perf_mxyfu8p8_ixefz3",
+      "at": 1797927883757
+    },
+    {
+      "channel": "perf",
+      "name": "slow-interaction",
+      "status": "info",
+      "durMs": 592,
+      "data": {
+        "event": "pointerleave",
+        "interactionId": 0
+      },
+      "id": "perf_mxyfu8p8_ixefz3:39",
+      "runId": "perf_mxyfu8p8_ixefz3",
+      "at": 1797927883757
+    },
+    {
+      "channel": "perf",
+      "name": "slow-interaction",
+      "status": "info",
+      "durMs": 592,
+      "data": {
+        "event": "pointerleave",
+        "interactionId": 0
+      },
+      "id": "perf_mxyfu8p8_ixefz3:40",
+      "runId": "perf_mxyfu8p8_ixefz3",
+      "at": 1797927883757
+    },
+    {
+      "channel": "perf",
+      "name": "slow-interaction",
+      "status": "info",
+      "durMs": 592,
+      "data": {
+        "event": "pointerover",
+        "interactionId": 0
+      },
+      "id": "perf_mxyfu8p8_ixefz3:41",
+      "runId": "perf_mxyfu8p8_ixefz3",
+      "at": 1797927883757
+    },
+    {
+      "channel": "perf",
+      "name": "slow-interaction",
+      "status": "info",
+      "durMs": 592,
+      "data": {
+        "event": "mouseout",
+        "interactionId": 0
+      },
+      "id": "perf_mxyfu8p8_ixefz3:42",
+      "runId": "perf_mxyfu8p8_ixefz3",
+      "at": 1797927883757
+    },
+    {
+      "channel": "perf",
+      "name": "slow-interaction",
+      "status": "info",
+      "durMs": 592,
+      "data": {
+        "event": "mouseover",
+        "interactionId": 0
+      },
+      "id": "perf_mxyfu8p8_ixefz3:43",
+      "runId": "perf_mxyfu8p8_ixefz3",
+      "at": 1797927883757
+    },
+    {
+      "channel": "perf",
+      "name": "slow-interaction",
+      "status": "info",
+      "durMs": 584,
+      "data": {
+        "event": "pointerout",
+        "interactionId": 0
+      },
+      "id": "perf_mxyfu8p8_ixefz3:44",
+      "runId": "perf_mxyfu8p8_ixefz3",
+      "at": 1797927883757
+    },
+    {
+      "channel": "perf",
+      "name": "slow-interaction",
+      "status": "info",
+      "durMs": 584,
+      "data": {
+        "event": "pointerleave",
+        "interactionId": 0
+      },
+      "id": "perf_mxyfu8p8_ixefz3:45",
+      "runId": "perf_mxyfu8p8_ixefz3",
+      "at": 1797927883757
+    },
+    {
+      "channel": "perf",
+      "name": "slow-interaction",
+      "status": "info",
+      "durMs": 584,
+      "data": {
+        "event": "pointerleave",
+        "interactionId": 0
+      },
+      "id": "perf_mxyfu8p8_ixefz3:46",
+      "runId": "perf_mxyfu8p8_ixefz3",
+      "at": 1797927883757
+    },
+    {
+      "channel": "perf",
+      "name": "slow-interaction",
+      "status": "info",
+      "durMs": 584,
+      "data": {
+        "event": "mouseout",
+        "interactionId": 0
+      },
+      "id": "perf_mxyfu8p8_ixefz3:47",
+      "runId": "perf_mxyfu8p8_ixefz3",
+      "at": 1797927883757
+    },
+    {
+      "channel": "perf",
+      "name": "longtask",
+      "status": "info",
+      "durMs": 59,
+      "data": {
+        "startTime": 4996,
+        "name": "self"
+      },
+      "id": "perf_mxyfu8p8_ixefz3:51",
+      "runId": "perf_mxyfu8p8_ixefz3",
+      "at": 1797927887142
+    }
+  ],
+  "eventStats": {
+    "total": 63,
+    "included": 48,
+    "framesOmitted": 15,
+    "capped": false
+  }
+}

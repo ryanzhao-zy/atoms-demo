@@ -59,6 +59,8 @@ jobs:
           curl -sf http://localhost:3000/api/health/ready
           echo
           pnpm smoke
+          pnpm perf:api
+          pnpm perf:web
           pnpm e2e
 
       - name: Server log on failure

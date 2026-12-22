@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="400" viewBox="0 0 1160 400" role="img">
+  <rect x="1" y="1" width="1158" height="398" rx="18" fill="#ffffff" stroke="#e2e8f0" stroke-width="2"/>
+  <g font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, system-ui, sans-serif" fill="#1e293b">
+    <text x="32" y="42" font-size="18" fill="#0f172a" font-weight="700" text-anchor="start">上线收尾：配置收尾 + 性能专项</text>
+    <text x="32" y="66" font-size="12" fill="#64748b" font-weight="400" text-anchor="start">性能专项分两条线：核心接口压测看服务端容量与退化行为，Web 端性能验收看真实浏览体验。</text>
+    <rect x="30" y="88" width="360" height="238" rx="14" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
+    <rect x="44" y="102" width="332" height="40" rx="10" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.5"/>
+    <text x="210" y="128" font-size="14" fill="#1d4ed8" font-weight="600" text-anchor="middle">上线配置收尾</text>
+    <text x="50" y="166" font-size="11.2" fill="#475569" font-weight="400" text-anchor="start">· 第二域名预览 origin + 重新构建部署</text>
+    <text x="50" y="196" font-size="11.2" fill="#475569" font-weight="400" text-anchor="start">· 自有 LLM Key 切 live 并重跑 seed</text>
+    <text x="50" y="226" font-size="11.2" fill="#475569" font-weight="400" text-anchor="start">· /api/health/ready · 手机流量 / 无痕主链路</text>
+    <text x="50" y="256" font-size="11.2" fill="#475569" font-weight="400" text-anchor="start">· 发布版本、迁移版本与回滚方式记录</text>
+    <rect x="400" y="88" width="360" height="238" rx="14" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
+    <rect x="414" y="102" width="332" height="40" rx="10" fill="#ecfdf5" stroke="#86efac" stroke-width="1.5"/>
+    <text x="580" y="128" font-size="14" fill="#047857" font-weight="600" text-anchor="middle">核心接口压测</text>
+    <text x="420" y="166" font-size="11.2" fill="#475569" font-weight="400" text-anchor="start">· 隔离环境（mock + 独立 DB / worker）</text>
+    <text x="420" y="196" font-size="11.2" fill="#475569" font-weight="400" text-anchor="start">· 建流 / 审批 / 探测 / 续传 / raw 缓存 / 报表</text>
+    <text x="420" y="226" font-size="11.2" fill="#475569" font-weight="400" text-anchor="start">· 错误率、P95、队列积压、连接池、取消与收口</text>
+    <text x="420" y="256" font-size="11.2" fill="#475569" font-weight="400" text-anchor="start">· 通过线：无预期外 5xx、无悬挂、无泄漏</text>
+    <rect x="770" y="88" width="360" height="238" rx="14" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
+    <rect x="784" y="102" width="332" height="40" rx="10" fill="#f5f3ff" stroke="#c4b5fd" stroke-width="1.5"/>
+    <text x="950" y="128" font-size="14" fill="#6d28d9" font-weight="600" text-anchor="middle">Web 端性能验收</text>
+    <text x="790" y="166" font-size="11.2" fill="#475569" font-weight="400" text-anchor="start">· 首页 / LaunchSequence / 工作台 / 预览 / 移动端</text>
+    <text x="790" y="196" font-size="11.2" fill="#475569" font-weight="400" text-anchor="start">· LCP · INP · CLS · TTFB</text>
+    <text x="790" y="226" font-size="11.2" fill="#475569" font-weight="400" text-anchor="start">· rAF 帧率 · &gt;50ms 长任务 · 资源与内存</text>
+    <text x="790" y="256" font-size="11.2" fill="#475569" font-weight="400" text-anchor="start">· pnpm perf:web 基线 + PerfConsole(?perf=1) 详情</text>
+    <rect x="30" y="342" width="1100" height="40" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="580" y="367" font-size="11.5" fill="#475569" font-weight="500" text-anchor="middle">产出：压测报告（范围 / 负载 / 指标 / 瓶颈 / 结论）+ 端侧性能记录（环境 / commit / 指标 / 截图或事故包）。</text>
+  </g>
+</svg>

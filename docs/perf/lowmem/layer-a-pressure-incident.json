@@ -1,0 +1,738 @@
+{
+  "kind": "nucleus-frontend-perf-incident",
+  "schemaVersion": 1,
+  "exportedAt": 1797927939353,
+  "runId": "perf_mxyfv35n_vzvyqo",
+  "summary": "Nucleus 前端性能事故包 · perf_mxyfv35n_vzvyqo · 2026/12/22 16:25:39\n页面: http://localhost:3123/?perf=1 · visible/focused\n视口: 1427x882 @2.00 · CPU 16 核 · 内存 32 GiB\n实时采样: 61 fps · avg 16.7ms p95 16.8ms max 16.8ms · 掉帧 0 长帧 0 · 60fps 预算 101% · 心跳 0.0 ms\n内存/DOM: heap 93 MiB (total 109 / limit 224) · 节点 438\n长任务: 3 次 / 224 ms · 最长 94.0 ms · 阻塞 74.0 ms\n核心指标: LCP 1.61 s · CLS 0.048 · INP≈ 72.0 ms · FCP 1.23 s · TTFB 37.5 ms · LCP 元素 div.rounded-lg.border\n加载: DCL 89.6 ms · load 237 ms · 文档传输 6.2 KB · 交互 4 次\n资源: 20 个 · 传输 217.0 KB · 解码 731.6 KB\n预览 iframe: 无\n上下文: {\"title\":\"Nucleus — 一句话，把想法变成可用的应用\",\"route\":\"/\",\"previewPath\":null}\n最近事件: 16:25:23 perf/slow-interaction(info) 800 ms | 16:25:23 perf/slow-interaction(info) 800 ms | 16:25:23 perf/slow-interaction(info) 800 ms | 16:25:23 perf/slow-interaction(info) 800 ms | 16:25:23 perf/slow-interaction(info) 800 ms",
+  "environment": {
+    "url": "http://localhost:3123/?perf=1",
+    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+    "viewport": {
+      "width": 1427,
+      "height": 882,
+      "dpr": 2
+    },
+    "language": "zh-CN",
+    "visibility": "visible",
+    "focused": true,
+    "hardwareConcurrency": 16,
+    "deviceMemoryGiB": 32
+  },
+  "sample": {
+    "at": 1797927939352,
+    "visible": true,
+    "frames": 28,
+    "windowMs": 456.7000000476837,
+    "fps": 61,
+    "avgFrameMs": 16.659259259259233,
+    "p95FrameMs": 16.799999999999272,
+    "maxFrameMs": 16.80000000000291,
+    "droppedFrames": 0,
+    "jankFrames": 0,
+    "budgetPct": 100.79999999999562,
+    "heartbeatMs": 0,
+    "heartbeatAvgMs": 0,
+    "longTaskCount": 0,
+    "longTaskMs": 0,
+    "domNodes": 438,
+    "heapUsedMiB": 93.0547046661377,
+    "heapTotalMiB": 108.56968116760254,
+    "heapLimitMiB": 224,
+    "dpr": 2,
+    "viewportWidth": 1427,
+    "viewportHeight": 882,
+    "text": "61 fps · frame avg 16.7ms p95 16.8ms max 16.8ms · budget 101% · drop 0 jank 0 · heartbeat 0.0ms · longtasks 0/0ms · dom 438 · heap 93MiB · dpr 2.00 · 1427x882"
+  },
+  "vitals": {
+    "ttfbMs": 37.5,
+    "fcpMs": 1228,
+    "lcpMs": 1612,
+    "lcpElement": "div.rounded-lg.border",
+    "cls": 0.04826156623512879,
+    "inpMs": 72,
+    "interactionCount": 4,
+    "domContentLoadedMs": 89.59999990463257,
+    "loadMs": 236.5,
+    "transferBytes": 6305
+  },
+  "longTasks": {
+    "count": 3,
+    "totalMs": 224,
+    "maxMs": 94,
+    "blockingMs": 74,
+    "recent": [
+      {
+        "startTime": 89.39999997615814,
+        "duration": 94,
+        "name": "self"
+      },
+      {
+        "startTime": 256.5,
+        "duration": 69,
+        "name": "self"
+      },
+      {
+        "startTime": 425.7999999523163,
+        "duration": 61,
+        "name": "self"
+      }
+    ]
+  },
+  "resources": {
+    "count": 20,
+    "transferBytes": 222227,
+    "decodedBytes": 749132,
+    "byType": [
+      {
+        "type": "script",
+        "count": 10,
+        "transferBytes": 194066,
+        "durationMs": 454.0000001192093
+      },
+      {
+        "type": "link",
+        "count": 2,
+        "transferBytes": 21699,
+        "durationMs": 30.50000011920929
+      },
+      {
+        "type": "fetch",
+        "count": 7,
+        "transferBytes": 5445,
+        "durationMs": 83.00000011920929
+      },
+      {
+        "type": "other",
+        "count": 1,
+        "transferBytes": 1017,
+        "durationMs": 4.400000095367432
+      }
+    ],
+    "slowest": [
+      {
+        "name": "/_next/static/chunks/0xrub3x0wrn1b.js",
+        "initiatorType": "script",
+        "startTime": 65.19999992847443,
+        "durationMs": 61.700000047683716,
+        "transferBytes": 22345,
+        "decodedBytes": 62541
+      },
+      {
+        "name": "/_next/static/chunks/16b-cpwl0meg8.js",
+        "initiatorType": "script",
+        "startTime": 65.09999990463257,
+        "durationMs": 55.700000047683716,
+        "transferBytes": 2805,
+        "decodedBytes": 5829
+      },
+      {
+        "name": "/_next/static/chunks/17grnxwyw_s-5.js",
+        "initiatorType": "script",
+        "startTime": 65.09999990463257,
+        "durationMs": 53.800000071525574,
+        "transferBytes": 13169,
+        "decodedBytes": 54641
+      },
+      {
+        "name": "/_next/static/chunks/15daqcrvpiw1l.js",
+        "initiatorType": "script",
+        "startTime": 65,
+        "durationMs": 53.5,
+        "transferBytes": 17516,
+        "decodedBytes": 54887
+      },
+      {
+        "name": "/_next/static/chunks/0cwebbrh.5~5u.js",
+        "initiatorType": "script",
+        "startTime": 64.89999997615814,
+        "durationMs": 53,
+        "transferBytes": 10283,
+        "decodedBytes": 31538
+      }
+    ]
+  },
+  "preview": null,
+  "context": {
+    "title": "Nucleus — 一句话，把想法变成可用的应用",
+    "route": "/",
+    "previewPath": null
+  },
+  "events": [
+    {
+      "channel": "debug",
+      "name": "run-start",
+      "status": "info",
+      "data": {
+        "label": "nucleus"
+      },
+      "id": "perf_mxyfv35n_vzvyqo:0",
+      "runId": "perf_mxyfv35n_vzvyqo",
+      "at": 1797927921851
+    },
+    {
+      "channel": "nav",
+      "name": "navigation",
+      "status": "ok",
+      "data": {
+        "ttfbMs": 38,
+        "domContentLoadedMs": 90,
+        "loadMs": 237,
+        "transferBytes": 6305
+      },
+      "id": "perf_mxyfv35n_vzvyqo:1",
+      "runId": "perf_mxyfv35n_vzvyqo",
+      "at": 1797927921851
+    },
+    {
+      "channel": "perf",
+      "name": "longtask",
+      "status": "info",
+      "durMs": 94,
+      "data": {
+        "startTime": 89,
+        "name": "self"
+      },
+      "id": "perf_mxyfv35n_vzvyqo:2",
+      "runId": "perf_mxyfv35n_vzvyqo",
+      "at": 1797927921856
+    },
+    {
+      "channel": "perf",
+      "name": "longtask",
+      "status": "info",
+      "durMs": 69,
+      "data": {
+        "startTime": 257,
+        "name": "self"
+      },
+      "id": "perf_mxyfv35n_vzvyqo:3",
+      "runId": "perf_mxyfv35n_vzvyqo",
+      "at": 1797927921856
+    },
+    {
+      "channel": "network",
+      "name": "fetch",
+      "status": "start",
+      "data": {
+        "method": "GET",
+        "url": "/admin?_rsc=1r34m"
+      },
+      "id": "perf_mxyfv35n_vzvyqo:4",
+      "runId": "perf_mxyfv35n_vzvyqo",
+      "at": 1797927922015
+    },
+    {
+      "channel": "network",
+      "name": "fetch",
+      "status": "start",
+      "data": {
+        "method": "GET",
+        "url": "/billing?_rsc=1r34m"
+      },
+      "id": "perf_mxyfv35n_vzvyqo:5",
+      "runId": "perf_mxyfv35n_vzvyqo",
+      "at": 1797927922016
+    },
+    {
+      "channel": "network",
+      "name": "fetch",
+      "status": "start",
+      "data": {
+        "method": "GET",
+        "url": "/?_rsc=1r34m"
+      },
+      "id": "perf_mxyfv35n_vzvyqo:6",
+      "runId": "perf_mxyfv35n_vzvyqo",
+      "at": 1797927922016
+    },
+    {
+      "channel": "perf",
+      "name": "longtask",
+      "status": "info",
+      "durMs": 61,
+      "data": {
+        "startTime": 426,
+        "name": "self"
+      },
+      "id": "perf_mxyfv35n_vzvyqo:7",
+      "runId": "perf_mxyfv35n_vzvyqo",
+      "at": 1797927922017
+    },
+    {
+      "channel": "network",
+      "name": "fetch",
+      "status": "ok",
+      "durMs": 6,
+      "data": {
+        "method": "GET",
+        "url": "/admin?_rsc=1r34m",
+        "status": 200,
+        "ok": true,
+        "bytes": 0
+      },
+      "id": "perf_mxyfv35n_vzvyqo:8",
+      "runId": "perf_mxyfv35n_vzvyqo",
+      "at": 1797927922021
+    },
+    {
+      "channel": "network",
+      "name": "fetch",
+      "status": "ok",
+      "durMs": 8,
+      "data": {
+        "method": "GET",
+        "url": "/billing?_rsc=1r34m",
+        "status": 200,
+        "ok": true,
+        "bytes": 0
+      },
+      "id": "perf_mxyfv35n_vzvyqo:9",
+      "runId": "perf_mxyfv35n_vzvyqo",
+      "at": 1797927922024
+    },
+    {
+      "channel": "network",
+      "name": "fetch",
+      "status": "ok",
+      "durMs": 11,
+      "data": {
+        "method": "GET",
+        "url": "/?_rsc=1r34m",
+        "status": 200,
+        "ok": true,
+        "bytes": 0
+      },
+      "id": "perf_mxyfv35n_vzvyqo:10",
+      "runId": "perf_mxyfv35n_vzvyqo",
+      "at": 1797927922027
+    },
+    {
+      "channel": "network",
+      "name": "fetch",
+      "status": "start",
+      "data": {
+        "method": "GET",
+        "url": "/?_rsc=p37cr"
+      },
+      "id": "perf_mxyfv35n_vzvyqo:11",
+      "runId": "perf_mxyfv35n_vzvyqo",
+      "at": 1797927922030
+    },
+    {
+      "channel": "network",
+      "name": "fetch",
+      "status": "start",
+      "data": {
+        "method": "GET",
+        "url": "/admin?_rsc=p37cr"
+      },
+      "id": "perf_mxyfv35n_vzvyqo:12",
+      "runId": "perf_mxyfv35n_vzvyqo",
+      "at": 1797927922032
+    },
+    {
+      "channel": "network",
+      "name": "fetch",
+      "status": "start",
+      "data": {
+        "method": "GET",
+        "url": "/billing?_rsc=p37cr"
+      },
+      "id": "perf_mxyfv35n_vzvyqo:13",
+      "runId": "perf_mxyfv35n_vzvyqo",
+      "at": 1797927922033
+    },
+    {
+      "channel": "network",
+      "name": "fetch",
+      "status": "ok",
+      "durMs": 6,
+      "data": {
+        "method": "GET",
+        "url": "/?_rsc=p37cr",
+        "status": 200,
+        "ok": true,
+        "bytes": 0
+      },
+      "id": "perf_mxyfv35n_vzvyqo:14",
+      "runId": "perf_mxyfv35n_vzvyqo",
+      "at": 1797927922037
+    },
+    {
+      "channel": "network",
+      "name": "fetch",
+      "status": "ok",
+      "durMs": 8,
+      "data": {
+        "method": "GET",
+        "url": "/admin?_rsc=p37cr",
+        "status": 200,
+        "ok": true,
+        "bytes": 0
+      },
+      "id": "perf_mxyfv35n_vzvyqo:15",
+      "runId": "perf_mxyfv35n_vzvyqo",
+      "at": 1797927922039
+    },
+    {
+      "channel": "network",
+      "name": "fetch",
+      "status": "ok",
+      "durMs": 11,
+      "data": {
+        "method": "GET",
+        "url": "/billing?_rsc=p37cr",
+        "status": 200,
+        "ok": true,
+        "bytes": 0
+      },
+      "id": "perf_mxyfv35n_vzvyqo:16",
+      "runId": "perf_mxyfv35n_vzvyqo",
+      "at": 1797927922044
+    },
+    {
+      "channel": "perf",
+      "name": "slow-interaction",
+      "status": "info",
+      "durMs": 1144,
+      "data": {
+        "event": "pointerover",
+        "interactionId": 0
+      },
+      "id": "perf_mxyfv35n_vzvyqo:18",
+      "runId": "perf_mxyfv35n_vzvyqo",
+      "at": 1797927923131
+    },
+    {
+      "channel": "perf",
+      "name": "slow-interaction",
+      "status": "info",
+      "durMs": 1144,
+      "data": {
+        "event": "pointerenter",
+        "interactionId": 0
+      },
+      "id": "perf_mxyfv35n_vzvyqo:19",
+      "runId": "perf_mxyfv35n_vzvyqo",
+      "at": 1797927923131
+    },
+    {
+      "channel": "perf",
+      "name": "slow-interaction",
+      "status": "info",
+      "durMs": 1144,
+      "data": {
+        "event": "pointerenter",
+        "interactionId": 0
+      },
+      "id": "perf_mxyfv35n_vzvyqo:20",
+      "runId": "perf_mxyfv35n_vzvyqo",
+      "at": 1797927923131
+    },
+    {
+      "channel": "perf",
+      "name": "slow-interaction",
+      "status": "info",
+      "durMs": 1144,
+      "data": {
+        "event": "pointerenter",
+        "interactionId": 0
+      },
+      "id": "perf_mxyfv35n_vzvyqo:21",
+      "runId": "perf_mxyfv35n_vzvyqo",
+      "at": 1797927923131
+    },
+    {
+      "channel": "perf",
+      "name": "slow-interaction",
+      "status": "info",
+      "durMs": 1144,
+      "data": {
+        "event": "pointerenter",
+        "interactionId": 0
+      },
+      "id": "perf_mxyfv35n_vzvyqo:22",
+      "runId": "perf_mxyfv35n_vzvyqo",
+      "at": 1797927923131
+    },
+    {
+      "channel": "perf",
+      "name": "slow-interaction",
+      "status": "info",
+      "durMs": 1144,
+      "data": {
+        "event": "mouseover",
+        "interactionId": 0
+      },
+      "id": "perf_mxyfv35n_vzvyqo:23",
+      "runId": "perf_mxyfv35n_vzvyqo",
+      "at": 1797927923131
+    },
+    {
+      "channel": "perf",
+      "name": "slow-interaction",
+      "status": "info",
+      "durMs": 1192,
+      "data": {
+        "event": "pointerout",
+        "interactionId": 0
+      },
+      "id": "perf_mxyfv35n_vzvyqo:24",
+      "runId": "perf_mxyfv35n_vzvyqo",
+      "at": 1797927923182
+    },
+    {
+      "channel": "perf",
+      "name": "slow-interaction",
+      "status": "info",
+      "durMs": 1192,
+      "data": {
+        "event": "pointerleave",
+        "interactionId": 0
+      },
+      "id": "perf_mxyfv35n_vzvyqo:25",
+      "runId": "perf_mxyfv35n_vzvyqo",
+      "at": 1797927923182
+    },
+    {
+      "channel": "perf",
+      "name": "slow-interaction",
+      "status": "info",
+      "durMs": 1192,
+      "data": {
+        "event": "pointerover",
+        "interactionId": 0
+      },
+      "id": "perf_mxyfv35n_vzvyqo:26",
+      "runId": "perf_mxyfv35n_vzvyqo",
+      "at": 1797927923182
+    },
+    {
+      "channel": "perf",
+      "name": "slow-interaction",
+      "status": "info",
+      "durMs": 1192,
+      "data": {
+        "event": "pointerenter",
+        "interactionId": 0
+      },
+      "id": "perf_mxyfv35n_vzvyqo:27",
+      "runId": "perf_mxyfv35n_vzvyqo",
+      "at": 1797927923182
+    },
+    {
+      "channel": "perf",
+      "name": "slow-interaction",
+      "status": "info",
+      "durMs": 1192,
+      "data": {
+        "event": "pointerenter",
+        "interactionId": 0
+      },
+      "id": "perf_mxyfv35n_vzvyqo:28",
+      "runId": "perf_mxyfv35n_vzvyqo",
+      "at": 1797927923182
+    },
+    {
+      "channel": "perf",
+      "name": "slow-interaction",
+      "status": "info",
+      "durMs": 1192,
+      "data": {
+        "event": "mouseout",
+        "interactionId": 0
+      },
+      "id": "perf_mxyfv35n_vzvyqo:29",
+      "runId": "perf_mxyfv35n_vzvyqo",
+      "at": 1797927923182
+    },
+    {
+      "channel": "perf",
+      "name": "slow-interaction",
+      "status": "info",
+      "durMs": 1192,
+      "data": {
+        "event": "mouseover",
+        "interactionId": 0
+      },
+      "id": "perf_mxyfv35n_vzvyqo:30",
+      "runId": "perf_mxyfv35n_vzvyqo",
+      "at": 1797927923182
+    },
+    {
+      "channel": "perf",
+      "name": "slow-interaction",
+      "status": "info",
+      "durMs": 888,
+      "data": {
+        "event": "pointerout",
+        "interactionId": 0
+      },
+      "id": "perf_mxyfv35n_vzvyqo:31",
+      "runId": "perf_mxyfv35n_vzvyqo",
+      "at": 1797927923221
+    },
+    {
+      "channel": "perf",
+      "name": "slow-interaction",
+      "status": "info",
+      "durMs": 888,
+      "data": {
+        "event": "pointerleave",
+        "interactionId": 0
+      },
+      "id": "perf_mxyfv35n_vzvyqo:32",
+      "runId": "perf_mxyfv35n_vzvyqo",
+      "at": 1797927923221
+    },
+    {
+      "channel": "perf",
+      "name": "slow-interaction",
+      "status": "info",
+      "durMs": 888,
+      "data": {
+        "event": "pointerleave",
+        "interactionId": 0
+      },
+      "id": "perf_mxyfv35n_vzvyqo:33",
+      "runId": "perf_mxyfv35n_vzvyqo",
+      "at": 1797927923221
+    },
+    {
+      "channel": "perf",
+      "name": "slow-interaction",
+      "status": "info",
+      "durMs": 888,
+      "data": {
+        "event": "pointerover",
+        "interactionId": 0
+      },
+      "id": "perf_mxyfv35n_vzvyqo:34",
+      "runId": "perf_mxyfv35n_vzvyqo",
+      "at": 1797927923221
+    },
+    {
+      "channel": "perf",
+      "name": "slow-interaction",
+      "status": "info",
+      "durMs": 888,
+      "data": {
+        "event": "pointerenter",
+        "interactionId": 0
+      },
+      "id": "perf_mxyfv35n_vzvyqo:35",
+      "runId": "perf_mxyfv35n_vzvyqo",
+      "at": 1797927923221
+    },
+    {
+      "channel": "perf",
+      "name": "slow-interaction",
+      "status": "info",
+      "durMs": 888,
+      "data": {
+        "event": "mouseout",
+        "interactionId": 0
+      },
+      "id": "perf_mxyfv35n_vzvyqo:36",
+      "runId": "perf_mxyfv35n_vzvyqo",
+      "at": 1797927923221
+    },
+    {
+      "channel": "perf",
+      "name": "slow-interaction",
+      "status": "info",
+      "durMs": 888,
+      "data": {
+        "event": "mouseover",
+        "interactionId": 0
+      },
+      "id": "perf_mxyfv35n_vzvyqo:37",
+      "runId": "perf_mxyfv35n_vzvyqo",
+      "at": 1797927923221
+    },
+    {
+      "channel": "perf",
+      "name": "slow-interaction",
+      "status": "info",
+      "durMs": 800,
+      "data": {
+        "event": "pointerout",
+        "interactionId": 0
+      },
+      "id": "perf_mxyfv35n_vzvyqo:38",
+      "runId": "perf_mxyfv35n_vzvyqo",
+      "at": 1797927923221
+    },
+    {
+      "channel": "perf",
+      "name": "slow-interaction",
+      "status": "info",
+      "durMs": 800,
+      "data": {
+        "event": "pointerleave",
+        "interactionId": 0
+      },
+      "id": "perf_mxyfv35n_vzvyqo:39",
+      "runId": "perf_mxyfv35n_vzvyqo",
+      "at": 1797927923221
+    },
+    {
+      "channel": "perf",
+      "name": "slow-interaction",
+      "status": "info",
+      "durMs": 800,
+      "data": {
+        "event": "pointerleave",
+        "interactionId": 0
+      },
+      "id": "perf_mxyfv35n_vzvyqo:40",
+      "runId": "perf_mxyfv35n_vzvyqo",
+      "at": 1797927923221
+    },
+    {
+      "channel": "perf",
+      "name": "slow-interaction",
+      "status": "info",
+      "durMs": 800,
+      "data": {
+        "event": "pointerleave",
+        "interactionId": 0
+      },
+      "id": "perf_mxyfv35n_vzvyqo:41",
+      "runId": "perf_mxyfv35n_vzvyqo",
+      "at": 1797927923221
+    },
+    {
+      "channel": "perf",
+      "name": "slow-interaction",
+      "status": "info",
+      "durMs": 800,
+      "data": {
+        "event": "pointerleave",
+        "interactionId": 0
+      },
+      "id": "perf_mxyfv35n_vzvyqo:42",
+      "runId": "perf_mxyfv35n_vzvyqo",
+      "at": 1797927923221
+    },
+    {
+      "channel": "perf",
+      "name": "slow-interaction",
+      "status": "info",
+      "durMs": 800,
+      "data": {
+        "event": "mouseout",
+        "interactionId": 0
+      },
+      "id": "perf_mxyfv35n_vzvyqo:43",
+      "runId": "perf_mxyfv35n_vzvyqo",
+      "at": 1797927923221
+    }
+  ],
+  "eventStats": {
+    "total": 58,
+    "included": 43,
+    "framesOmitted": 15,
+    "capped": false
+  }
+}

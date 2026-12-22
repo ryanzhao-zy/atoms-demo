@@ -34,6 +34,17 @@ export function PreviewFrame({
 }) {
   const reduced = useReducedMotion();
   const [revealing, setRevealing] = useState(false);
+  const [transitionsReady, setTransitionsReady] = useState(false);
+
+  // 预览 iframe 首次出现后的下一帧才启用尺寸过渡：避免首屏布局稳定前的尺寸过渡被计入 CLS
+  useEffect(() => {
+    if (!iframeUrl) {
+      setTransitionsReady(false);
+      return;
+    }
+    const raf = requestAnimationFrame(() => setTransitionsReady(true));
+    return () => cancelAnimationFrame(raf);
+  }, [iframeUrl]);
 
   // 由 revealTick 变化触发揭晓（reduced-motion 跳过）
   useEffect(() => {
@@ -55,7 +66,9 @@ export function PreviewFrame({
           data-device={device}
           data-testid="preview-frame"
           className={cn(
-            'relative overflow-hidden bg-white shadow-[var(--shadow-pop)] transition-[width,max-width,height,border-radius,border-width] duration-300 ease-[var(--ease-out-expo)]',
+            'relative overflow-hidden bg-white shadow-[var(--shadow-pop)]',
+            transitionsReady &&
+              'transition-[width,max-width,height,border-radius,border-width] duration-300 ease-[var(--ease-out-expo)]',
             device === 'desktop'
               ? 'h-full w-full rounded-2xl border border-line-2'
               : 'h-full max-h-[780px] w-[min(100%,390px)] rounded-[30px] border-[6px] border-[#1b1b25]',
@@ -93,7 +106,13 @@ export function PreviewFrame({
       ) : (
         <div
           data-testid="preview-empty"
-          className="relative flex flex-col items-center gap-2.5 px-6 text-center text-sm text-muted"
+          data-device={device}
+          className={cn(
+            'relative flex flex-col items-center justify-center gap-2.5 bg-panel px-6 text-center text-sm text-muted',
+            device === 'desktop'
+              ? 'h-full w-full rounded-2xl border border-line-2'
+              : 'h-full max-h-[780px] w-[min(100%,390px)] rounded-[30px] border-[6px] border-[#1b1b25]',
+          )}
         >
           {status === 'error' ? (
             <>

@@ -28,6 +28,8 @@
 | L3.6 商业化计费单测 | `src/lib/billing/billing.test.ts` | 6 | `pnpm test` |
 | L3.7 埋点单测 | `src/lib/analytics/analytics.test.ts` | 3 | `pnpm test` |
 | L4 HTTP 冒烟 | `scripts/smoke.mjs` | 26 | `pnpm smoke`（需 mock 服务） |
+| L4.5 核心接口压测 | `scripts/perf-api.mjs` | 9 场景 · 784 请求 | `pnpm perf:api`（需 mock 服务） |
+| L4.6 Web 端性能验收 | `scripts/perf-web.mjs` | 8 项检查 | `pnpm perf:web`（需 mock 服务 + 本机 Chrome/Edge） |
 | L5 浏览器 E2E | `scripts/e2e.mjs` | 24 | `pnpm e2e`（需 mock 服务 + 本机 Chrome/Edge） |
 | L6 活体评测 | `scripts/eval.mjs` + `docs/eval/prompts.json` | 10 | `pnpm eval` |
 | L7 真实模型自检 | `scripts/live-check.mjs` | 1 条链路（`--edit` 含迭代） | `pnpm check:live --edit` |
@@ -85,9 +87,11 @@
 
 1. **静态与黄金集**：`pnpm typecheck && pnpm lint && pnpm format:check && pnpm golden && pnpm test && pnpm build` 全绿；
 2. **HTTP 冒烟**：mock 服务下 `pnpm smoke`（26 项）全过；存储层改动用 `pg:test-server` + `DATABASE_URL` 在 Postgres 端复跑；
-3. **浏览器 E2E**：`pnpm e2e`（24 项）全过；
-4. **真实模型**：提示词 / 模型 / 校验策略改动 → `pnpm eval`（可运行率 ≥ 95%）；端点 / 环境变量改动 → `pnpm check:live --edit`；
-5. 任一 P0 用例失败 = 阻断提交 / 发布；P1 失败需记录原因与修复计划。
+3. **核心接口压测**：mock 服务下 `pnpm perf:api`（9 场景 · 784 请求，P95 与错误率门禁）全过；CI 已接入；
+4. **Web 端性能验收**：mock 服务下 `pnpm perf:web`（8 项检查：TTFB / FCP / LCP / CLS、长任务、rAF、交互响应、移动端无溢出、reduced-motion）全过；CI 已接入；完整路径 / 慢网 / live 验收按 [上线收尾与性能专项](09-上线收尾与性能专项.md) 上线前执行；
+5. **浏览器 E2E**：`pnpm e2e`（24 项）全过；
+6. **真实模型**：提示词 / 模型 / 校验策略改动 → `pnpm eval`（可运行率 ≥ 95%）；端点 / 环境变量改动 → `pnpm check:live --edit`；
+7. 任一 P0 用例失败 = 阻断提交 / 发布；P1 失败需记录原因与修复计划。
 
 ## 7. 最近一次运行证据（2026-12-22，mock + SQLite 隔离库）
 
@@ -98,6 +102,8 @@
 | `pnpm smoke`（mock，SQLite；含计费准入 402、充值码、消费 token 动作 PV/UV 报告、重命名 / 删除、队列 worker、事件回放） | ✅ 26 / 26 |
 | `pnpm smoke`（mock，Postgres / PGlite，`PG_POOL_MAX=1`） | ✅ 26 / 26 |
 | `pnpm e2e` | ✅ 24 / 24（取消链路走 `/cancel`；`/admin` 含 Token 消耗动作 PV/UV 表） |
+| `pnpm perf:api`（mock，SQLite 隔离库；2026-12-22 本地实测） | ✅ 9 / 9 场景 · 784 请求（健康 / raw 缓存 / 详情 / 事件回放 / admin / debug / probe 409） |
+| `pnpm perf:web`（mock，SQLite 隔离库；2026-12-22 本地实测） | ✅ 8 / 8 项（首页 / 工作台 TTFB·FCP·LCP·CLS·长任务·rAF、发布交互、390px 无溢出、reduced-motion） |
 | `pnpm eval`（live）/ `pnpm check:live` | 历史记录见 [评测报告](eval/report-2026-12-21-live-baseline.md) 与 README（本次未重跑，避免消耗额度） |
 
 ## 8. 维护规则

@@ -1,6 +1,6 @@
 # Atoms 竞品调研
 
-> 上一篇：[07 Atoms 产品调研](07-atoms-product-research.md) · [文档索引](README.md)
+> 上一篇：[07 Atoms 产品调研](07-atoms-product-research.md) · 下一篇：[09 上线收尾与性能专项](09-上线收尾与性能专项.md) · [文档索引](README.md)
 
 > 数据截至 2026-12-21，币种美元、月付口径。范围：Atoms（DeepWisdom）+ 6 个直接竞品（Lovable、Base44、Replit、Bolt、v0、Emergent）。Atoms 产品本身拆解见 [Atoms 产品调研](07-atoms-product-research.md)；本文关注竞争格局、定价与对 Nucleus 的启示。
 

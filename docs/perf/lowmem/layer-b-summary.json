@@ -1,0 +1,154 @@
+{
+  "layer": "B",
+  "appUrl": "http://localhost:3123",
+  "profileDir": "<temp>/nucleus-lowmem-b-profile",
+  "port": 9231,
+  "startedAt": "2026-12-22T08:24:41.551Z",
+  "events": [],
+  "baseline": {
+    "title": "Nucleus — 一句话，把想法变成可用的应用",
+    "url": "http://localhost:3123/?perf=1",
+    "visibility": "visible",
+    "perfApi": "object",
+    "perfEvents": 50,
+    "rawPerfJsonLength": 15701,
+    "rawPerfJson": "{\n  \"version\": 1,\n  \"exportedAt\": 1797927885195,\n  \"runId\": \"perf_mxyfu8p8_ixefz3\",\n  \"events\": [\n    {\n      \"channel\": \"debug\",\n      \"name\": \"run-start\",\n      \"status\": \"info\",\n      \"data\": {\n        \"label\": \"nucleus\"\n      },\n      \"id\": \"perf_mxyfu8p8_ixefz3:0\",\n      \"runId\": \"perf_mxyfu8p8_ixefz3\",\n      \"at\": 1797927882380\n    },\n    {\n      \"channel\": \"nav\",\n      \"name\": \"navigation\",\n      \"status\": \"ok\",\n      \"data\": {\n        \"ttfbMs\": 41,\n        \"domContentLoadedMs\": 69,\n        \"loadMs\": 222,\n        \"transferBytes\": 6305\n      },\n      \"id\": \"perf_mxyfu8p8_ixefz3:1\",\n      \"runId\": \"perf_mxyfu8p8_ixefz3\",\n      \"at\": 1797927882381\n    },\n    {\n      \"channel\": \"perf\",\n      \"name\": \"longtask\",\n      \"status\": \"info\",\n      \"durMs\": 105,\n      \"data\": {\n        \"startTime\": 69,\n        \"name\": \"self\"\n      },\n      \"id\": \"perf_mxyfu8p8_ixefz3:2\",\n      \"runId\": \"perf_mxyfu8p8_ixefz3\",\n      \"at\": 1797927882385\n    },\n    {\n      \"channel\": \"perf\",\n      \"name\": \"longtask\",\n      \"status\": \"info\",\n      \"durMs\": 67,\n      \"data\": {\n        \"startTime\": 243,\n        \"name\": \"self\"\n      },\n      \"id\": \"perf_mxyfu8p8_ixefz3:3\",\n      \"runId\": \"perf_mxyfu8p8_ixefz3\",\n      \"at\": 1797927882385\n    },\n    {\n      \"channel\": \"network\",\n      \"name\": \"fetch\",\n      \"status\": \"start\",\n      \"data\": {\n        \"method\": \"GET\",\n        \"url\": \"/admin?_rsc=1r34m\"\n      },\n      \"id\": \"perf_mxyfu8p8_ixefz3:4\",\n      \"runId\": \"perf_mxyfu8p8_ixefz3\",\n      \"at\": 1797927882546\n    },\n    {\n      \"channel\": \"network\",\n      \"name\": \"fetch\",\n      \"status\": \"start\",\n      \"data\": {\n        \"method\": \"GET\",\n        \"url\": \"/billing?_rsc=1r34m\"\n      },\n      \"id\": \"perf_mxyfu8p8_ixefz3:5\",\n      \"runId\": \"perf_mxyfu8p8_ixefz3\",\n      \"at\": 1797927882547\n    },\n    {\n      \"channel\": \"network\",\n      \"name\": \"fetch\",\n      \"status\": \"start\",\n      \"data\": {\n        \"method\": \"GET\",\n        \"url\": \"/?_rsc=1r34m\"\n      },\n      \"id\": \"perf_mxyfu8p8_ixefz3:6\",\n      \"runId\": \"perf_mxyfu8p8_ixefz3\",\n      \"at\": 1797927882547\n    },\n    {\n      \"channel\": \"perf\",\n      \"name\": \"longtask\",\n      \"status\": \"info\",\n      \"durMs\": 63,\n      \"data\": {\n        \"startTime\": 408,\n        \"name\": \"self\"\n      },\n      \"id\": \"perf_mxyfu8p8_ixefz3:7\",\n      \"runId\": \"perf_mxyfu8p8_ixefz3\",\n      \"at\": 1797927882548\n    },\n    {\n      \"channel\": \"network\",\n      \"name\": \"fetch\",\n      \"status\": \"ok\",\n      \"durMs\": 6,\n      \"data\": {\n        \"method\": \"GET\",\n        \"url\": \"/admin?_rsc=1r34m\",\n        \"status\": 200,\n        \"ok\": true,\n        \"bytes\": 0\n      },\n      \"id\": \"perf_mxyfu8p8_ixefz3:8\",\n      \"runId\": \"perf_mxyfu8p8_ixefz3\",\n      \"at\": 1797927882552\n    },\n    {\n      \"channel\": \"network\",\n      \"name\": \"fetch\",\n      \"status\": \"ok\",\n      \"durMs\": 8,\n      \"data\": {\n        \"method\": \"GET\",\n        \"url\": \"/billing?_rsc=1r34m\",\n        \"status\": 200,\n        \"ok\": true,\n        \"bytes\": 0\n      },\n      \"id\": \"perf_mxyfu8p8_ixefz3:9\",\n      \"runId\": \"perf_mxyfu8p8_ixefz3\",\n      \"at\": 1797927882555\n    },\n    {\n      \"channel\": \"network\",\n      \"name\": \"fetch\",\n      \"status\": \"ok\",\n      \"durMs\": 11,\n      \"data\": {\n        \"method\": \"GET\",\n        \"url\": \"/?_rsc=1r34m\",\n        \"status\": 200,\n        \"ok\": true,\n        \"bytes\": 0\n      },\n      \"id\": \"perf_mxyfu8p8_ixefz3:10\",\n      \"runId\": \"perf_mxyfu8p8_ixefz3\",\n      \"at\": 1797927882558\n    },\n    {\n      \"channel\": \"network\",\n      \"name\": \"fetch\",\n      \"status\": \"start\",\n      \"data\": {\n        \"method\": \"GET\",\n        \"url\": \"/admin?_rsc=p37cr\"\n      },\n      \"id\": \"perf_mxyfu8p8_ixefz3:11\",\n      \"runId\": \"perf_mxyfu8p8_ixefz3\",\n      \"at\": 1797927882561\n    },\n    {\n      \"channel\": \"network\",\n      \"name\": \"fetch\",\n      \"status\": \"start\",\n      \"data\": {\n        \"method\": \"GET\",\n        \"url\": \"/billing?_rsc=p37cr\"\n      },\n      \"id\": \"perf_mxyfu8p8_ixefz3:12\",\n      \"runId\": \"perf_mxyfu8p8_ixefz3\",\n      \"at\": 1797927882562\n    },\n    {\n      \"channel\": \"network\",\n      \"name\": \"fetch\",\n      \"status\": \"start\",\n      \"data\": {\n        \"method\": \"GET\",\n        \"url\": \"/?_rsc=p37cr\"\n      },\n      \"id\": \"perf_mxyfu8p8_ixefz3:13\",\n      \"runId\": \"perf_mxyfu8p8_ixefz3\",\n      \"at\": 1797927882563\n    },\n    {\n      \"channel\": \"network\",\n      \"name\": \"fetch\",\n      \"status\": \"ok\",\n      \"durMs\": 5,\n      \"data\": {\n        \"method\": \"GET\",\n        \"url\": \"/admin?_rsc=p37cr\",\n        \"status\": 200,\n        \"ok\": true,\n        \"bytes\": 0\n      },\n      \"id\": \"perf_mxyfu8p8_ixefz3:14\",\n      \"runId\": \"perf_mxyfu8p8_ixefz3\",\n      \"at\": 1797927882566\n    },\n    {\n      \"channel\": \"network\",\n      \"name\": \"fetch\",\n      \"status\": \"ok\",\n      \"durMs\": 8,\n      \"data\": {\n        \"method\": \"GET\",\n        \"url\": \"/billing?_rsc=p37cr\",\n        \"status\": 200,\n        \"ok\": true,\n        \"bytes\": 0\n      },\n      \"id\": \"perf_mxyfu8p8_ixefz3:15\",\n      \"runId\": \"perf_mxyfu8p8_ixefz3\",\n      \"at\": 1797927882570\n    },\n    {\n      \"channel\": \"network\",\n      \"name\": \"fetch\",\n      \"status\": \"ok\",\n      \"durMs\": 10,\n      \"data\": {\n        \"method\": \"GET\",\n        \"url\": \"/?_rsc=p37cr\",\n        \"status\": 200,\n        \"ok\": true,\n        \"bytes\": 0\n      },\n      \"id\": \"perf_mxyfu8p8_ixefz3:16\",\n      \"runId\": \"perf_mxyfu8p8_ixefz3\",\n      \"at\": 1797927882573\n    },\n    {\n      \"channel\": \"perf\",\n      \"name\": \"frame\",\n      \"status\": \"info\",\n      \"data\": {\n        \"fps\": 4,\n        \"avgFrameMs\": 216.4,\n        \"p95FrameMs\": 216.4,\n        \"jankFrames\": 1,\n        \"heartbeatMs\": 3.8,\n        \"longTaskCount\": 3,\n        \"domNodes\": 299,\n        \"heapUsedMiB\": 6\n      },\n      \"id\": \"perf_mxyfu8p8_ixefz3:17\",\n      \"runId\": \"perf_mxyfu8p8_ixefz3\",\n      \"at\": 1797927882888\n    },\n    {\n      \"channel\": \"perf\",\n      \"name\": \"slow-interaction\",\n      \"status\": \"info\",\n      \"durMs\": 1136,\n      \"data\": {\n        \"event\": \"pointerover\",\n        \"interactionId\": 0\n      },\n      \"id\": \"perf_mxyfu8p8_ixefz3:18\",\n      \"runId\": \"perf_mxyfu8p8_ixefz3\",\n      \"at\": 1797927883662\n    },\n    {\n      \"channel\": \"perf\",\n      \"name\": \"slow-interaction\",\n      \"status\": \"info\",\n      \"durMs\": 1136,\n      \"data\": {\n        \"event\": \"pointerenter\",\n        \"interactionId\": 0\n      },\n      \"id\": \"perf_mxyfu8p8_ixefz3:19\",\n      \"runId\": \"perf_mxyfu8p8_ixefz3\",\n      \"at\": 1797927883662\n    },\n    {\n      \"channel\": \"perf\",\n      \"name\": \"slow-interaction\",\n      \"status\": \"info\",\n      \"durMs\": 1136,\n      \"data\": {\n        \"event\": \"pointerenter\",\n        \"interactionId\": 0\n      },\n      \"id\": \"perf_mxyfu8p8_ixefz3:20\",\n      \"runId\": \"perf_mxyfu8p8_ixefz3\",\n      \"at\": 1797927883662\n    },\n    {\n      \"channel\": \"perf\",\n      \"name\": \"slow-interaction\",\n      \"status\": \"info\",\n      \"durMs\": 1136,\n      \"data\": {\n        \"event\": \"pointerenter\",\n        \"interactionId\": 0\n      },\n      \"id\": \"perf_mxyfu8p8_ixefz3:21\",\n      \"runId\": \"perf_mxyfu8p8_ixefz3\",\n      \"at\": 1797927883662\n    },\n    {\n      \"channel\": \"perf\",\n      \"name\": \"slow-interaction\",\n      \"status\": \"info\",\n      \"durMs\": 1136,\n      \"data\": {\n        \"event\": \"pointerenter\",\n        \"interactionId\": 0\n      },\n      \"id\": \"perf_mxyfu8p8_ixefz3:22\",\n      \"runId\": \"perf_mxyfu8p8_ixefz3\",\n      \"at\": 1797927883662\n    },\n    {\n      \"channel\": \"perf\",\n      \"name\": \"slow-interaction\",\n      \"status\": \"info\",\n      \"durMs\": 1136,\n      \"data\": {\n        \"event\": \"mouseover\",\n        \"interactionId\": 0\n      },\n      \"id\": \"perf_mxyfu8p8_ixefz3:23\",\n      \"runId\": \"perf_mxyfu8p8_ixefz3\",\n      \"at\": 1797927883662\n    },\n    {\n      \"channel\": \"perf\",\n      \"name\": \"slow-interaction\",\n      \"status\": \"info\",\n      \"durMs\": 1192,\n      \"data\": {\n        \"event\": \"pointerout\",\n        \"interactionId\": 0\n      },\n      \"id\": \"perf_mxyfu8p8_ixefz3:24\",\n      \"runId\": \"perf_mxyfu8p8_ixefz3\",\n      \"at\": 1797927883689\n    },\n    {\n      \"channel\": \"perf\",\n      \"name\": \"slow-interaction\",\n      \"status\": \"info\",\n      \"durMs\": 1192,\n      \"data\": {\n        \"event\": \"pointerleave\",\n        \"interactionId\": 0\n      },\n      \"id\": \"perf_mxyfu8p8_ixefz3:25\",\n      \"runId\": \"perf_mxyfu8p8_ixefz3\",\n      \"at\": 1797927883689\n    },\n    {\n      \"channel\": \"perf\",\n      \"name\": \"slow-interaction\",\n      \"status\": \"info\",\n      \"durMs\": 1192,\n      \"data\": {\n        \"event\": \"pointerover\",\n        \"interactionId\": 0\n      },\n      \"id\": \"perf_mxyfu8p8_ixefz3:26\",\n      \"runId\": \"perf_mxyfu8p8_ixefz3\",\n      \"at\": 1797927883689\n    },\n    {\n      \"channel\": \"perf\",\n      \"name\": \"slow-interaction\",\n      \"status\": \"info\",\n      \"durMs\": 1192,\n      \"data\": {\n        \"event\": \"pointerenter\",\n        \"interactionId\": 0\n      },\n      \"id\": \"perf_mxyfu8p8_ixefz3:27\",\n      \"runId\": \"perf_mxyfu8p8_ixefz3\",\n      \"at\": 1797927883689\n    },\n    {\n      \"channel\": \"perf\",\n      \"name\": \"slow-interaction\",\n      \"status\": \"info\",\n      \"durMs\": 1192,\n      \"data\": {\n        \"event\": \"pointerenter\",\n        \"interactionId\": 0\n      },\n      \"id\": \"perf_mxyfu8p8_ixefz3:28\",\n      \"runId\": \"perf_mxyfu8p8_ixefz3\",\n      \"at\": 1797927883689\n    },\n    {\n      \"channel\": \"perf\",\n      \"name\": \"slow-interaction\",\n      \"status\": \"info\",\n      \"durMs\": 1192,\n      \"data\": {\n        \"event\": \"mouseout\",\n        \"interactionId\": 0\n      },\n      \"id\": \"perf_mxyfu8p8_ixefz3:29\",\n      \"runId\": \"perf_mxyfu8p8_ixefz3\",\n      \"at\": 1797927883689\n    },\n    {\n      \"channel\": \"perf\",\n      \"name\": \"slow-interaction\",\n      \"status\": \"info\",\n      \"durMs\": 1192,\n      \"data\": {\n        \"event\": \"mouseover\",\n        \"interactionId\": 0\n      },\n      \"id\": \"perf_mxyfu8p8_ixefz3:30\",\n      \"runId\": \"perf_mxyfu8p8_ixefz3\",\n      \"at\": 1797927883689\n    },\n    {\n      \"channel\": \"perf\",\n      \"name\": \"slow-interaction\",\n      \"status\": \"info\",\n      \"durMs\": 1032,\n      \"data\": {\n        \"event\": \"pointerout\",\n        \"interactionId\": 0\n      },\n      \"id\": \"perf_mxyfu8p8_ixefz3:31\",\n      \"runId\": \"perf_mxyfu8p8_ixefz3\",\n      \"at\": 1797927883757\n    },\n    {\n      \"channel\": \"perf\",\n      \"name\": \"slow-interaction\",\n      \"status\": \"info\",\n      \"durMs\": 1032,\n      \"data\": {\n        \"event\": \"pointerleave\",\n        \"interactionId\": 0\n      },\n      \"id\": \"perf_mxyfu8p8_ixefz3:32\",\n      \"runId\": \"perf_mxyfu8p8_ixefz3\",\n      \"at\": 1797927883757\n    },\n    {\n      \"channel\": \"perf\",\n      \"name\": \"slow-interaction\",\n      \"status\": \"info\",\n      \"durMs\": 1032,\n      \"data\": {\n        \"event\": \"pointerover\",\n        \"interactionId\": 0\n      },\n      \"id\": \"perf_mxyfu8p8_ixefz3:33\",\n      \"runId\": \"perf_mxyfu8p8_ixefz3\",\n      \"at\": 1797927883757\n    },\n    {\n      \"channel\": \"perf\",\n      \"name\": \"slow-interaction\",\n      \"status\": \"info\",\n      \"durMs\": 1032,\n      \"data\": {\n        \"event\": \"pointerenter\",\n        \"interactionId\": 0\n      },\n      \"id\": \"perf_mxyfu8p8_ixefz3:34\",\n      \"runId\": \"perf_mxyfu8p8_ixefz3\",\n      \"at\": 1797927883757\n    },\n    {\n      \"channel\": \"perf\",\n      \"name\": \"slow-interaction\",\n      \"status\": \"info\",\n      \"durMs\": 1032,\n      \"data\": {\n        \"event\": \"mouseout\",\n        \"interactionId\": 0\n      },\n      \"id\": \"perf_mxyfu8p8_ixefz3:35\",\n      \"runId\": \"perf_mxyfu8p8_ixefz3\",\n      \"at\": 1797927883757\n    },\n    {\n      \"channel\": \"perf\",\n      \"name\": \"slow-interaction\",\n      \"status\": \"info\",\n      \"durMs\": 1032,\n      \"data\": {\n        \"event\": \"mouseover\",\n        \"interactionId\": 0\n      },\n      \"id\": \"perf_mxyfu8p8_ixefz3:36\",\n      \"runId\": \"perf_mxyfu8p8_ixefz3\",\n      \"at\": 1797927883757\n    },\n    {\n      \"channel\": \"perf\",\n      \"name\": \"slow-interaction\",\n      \"status\": \"info\",\n      \"durMs\": 592,\n      \"data\": {\n        \"event\": \"pointerout\",\n        \"interactionId\": 0\n      },\n      \"id\": \"perf_mxyfu8p8_ixefz3:37\",\n      \"runId\": \"perf_mxyfu8p8_ixefz3\",\n      \"at\": 1797927883757\n    },\n    {\n      \"channel\": \"perf\",\n      \"name\": \"slow-interaction\",\n      \"status\": \"info\",\n      \"durMs\": 592,\n      \"data\": {\n        \"event\": \"pointerleave\",\n        \"interactionId\": 0\n      },\n      \"id\": \"perf_mxyfu8p8_ixefz3:38\",\n      \"runId\": \"perf_mxyfu8p8_ixefz3\",\n      \"at\": 1797927883757\n    },\n    {\n      \"channel\": \"perf\",\n      \"name\": \"slow-interaction\",\n      \"status\": \"info\",\n      \"durMs\": 592,\n      \"data\": {\n        \"event\": \"pointerleave\",\n        \"interactionId\": 0\n      },\n      \"id\": \"perf_mxyfu8p8_ixefz3:39\",\n      \"runId\": \"perf_mxyfu8p8_ixefz3\",\n      \"at\": 1797927883757\n    },\n    {\n      \"channel\": \"perf\",\n      \"name\": \"slow-interaction\",\n      \"status\": \"info\",\n      \"durMs\": 592,\n      \"data\": {\n        \"event\": \"pointerleave\",\n        \"interactionId\": 0\n      },\n      \"id\": \"perf_mxyfu8p8_ixefz3:40\",\n      \"runId\": \"perf_mxyfu8p8_ixefz3\",\n      \"at\": 1797927883757\n    },\n    {\n      \"channel\": \"perf\",\n      \"name\": \"slow-interaction\",\n      \"status\": \"info\",\n      \"durMs\": 592,\n      \"data\": {\n        \"event\": \"pointerover\",\n        \"interactionId\": 0\n      },\n      \"id\": \"perf_mxyfu8p8_ixefz3:41\",\n      \"runId\": \"perf_mxyfu8p8_ixefz3\",\n      \"at\": 1797927883757\n    },\n    {\n      \"channel\": \"perf\",\n      \"name\": \"slow-interaction\",\n      \"status\": \"info\",\n      \"durMs\": 592,\n      \"data\": {\n        \"event\": \"mouseout\",\n        \"interactionId\": 0\n      },\n      \"id\": \"perf_mxyfu8p8_ixefz3:42\",\n      \"runId\": \"perf_mxyfu8p8_ixefz3\",\n      \"at\": 1797927883757\n    },\n    {\n      \"channel\": \"perf\",\n      \"name\": \"slow-interaction\",\n      \"status\": \"info\",\n      \"durMs\": 592,\n      \"data\": {\n        \"event\": \"mouseover\",\n        \"interactionId\": 0\n      },\n      \"id\": \"perf_mxyfu8p8_ixefz3:43\",\n      \"runId\": \"perf_mxyfu8p8_ixefz3\",\n      \"at\": 1797927883757\n    },\n    {\n      \"channel\": \"perf\",\n      \"name\": \"slow-interaction\",\n      \"status\": \"info\",\n      \"durMs\": 584,\n      \"data\": {\n        \"event\": \"pointerout\",\n        \"interactionId\": 0\n      },\n      \"id\": \"perf_mxyfu8p8_ixefz3:44\",\n      \"runId\": \"perf_mxyfu8p8_ixefz3\",\n      \"at\": 1797927883757\n    },\n    {\n      \"channel\": \"perf\",\n      \"name\": \"slow-interaction\",\n      \"status\": \"info\",\n      \"durMs\": 584,\n      \"data\": {\n        \"event\": \"pointerleave\",\n        \"interactionId\": 0\n      },\n      \"id\": \"perf_mxyfu8p8_ixefz3:45\",\n      \"runId\": \"perf_mxyfu8p8_ixefz3\",\n      \"at\": 1797927883757\n    },\n    {\n      \"channel\": \"perf\",\n      \"name\": \"slow-interaction\",\n      \"status\": \"info\",\n      \"durMs\": 584,\n      \"data\": {\n        \"event\": \"pointerleave\",\n        \"interactionId\": 0\n      },\n      \"id\": \"perf_mxyfu8p8_ixefz3:46\",\n      \"runId\": \"perf_mxyfu8p8_ixefz3\",\n      \"at\": 1797927883757\n    },\n    {\n      \"channel\": \"perf\",\n      \"name\": \"slow-interaction\",\n      \"status\": \"info\",\n      \"durMs\": 584,\n      \"data\": {\n        \"event\": \"mouseout\",\n        \"interactionId\": 0\n      },\n      \"id\": \"perf_mxyfu8p8_ixefz3:47\",\n      \"runId\": \"perf_mxyfu8p8_ixefz3\",\n      \"at\": 1797927883757\n    },\n    {\n      \"channel\": \"perf\",\n      \"name\": \"frame\",\n      \"status\": \"info\",\n      \"data\": {\n        \"fps\": 37,\n        \"avgFrameMs\": 54.6,\n        \"p95FrameMs\": 383.4,\n        \"jankFrames\": 2,\n        \"heartbeatMs\": 2.2,\n        \"longTaskCount\": 0,\n        \"domNodes\": 385,\n        \"heapUsedMiB\": 6\n      },\n      \"id\": \"perf_mxyfu8p8_ixefz3:48\",\n      \"runId\": \"perf_mxyfu8p8_ixefz3\",\n      \"at\": 1797927883887\n    },\n    {\n      \"channel\": \"perf\",\n      \"name\": \"frame\",\n      \"status\": \"info\",\n      \"data\": {\n        \"fps\": 62,\n        \"avgFrameMs\": 16.7,\n        \"p95FrameMs\": 16.9,\n        \"jankFrames\": 0,\n        \"heartbeatMs\": 2,\n        \"longTaskCount\": 0,\n        \"domNodes\": 386,\n        \"heapUsedMiB\": 6\n      },\n      \"id\": \"perf_mxyfu8p8_ixefz3:49\",\n      \"runId\": \"perf_mxyfu8p8_ixefz3\",\n      \"at\": 1797927884888\n    }\n  ]\n}",
+    "memoryUsedMiB": 6,
+    "memoryTotalMiB": 9,
+    "memoryLimitMiB": 4192,
+    "domNodes": 386,
+    "panelHasPerf": true,
+    "panelLines": [
+      "Mike 分诊组队，Emma / Bob 出方案，你确认后 Alex 构建并自检；运行时错误自动修复。每一步可见、可回退、可度量。",
+      "Web 性能调试",
+      "浏览器不暴露进程级 CPU / GPU 利用率。下面用 rAF 帧间隔、主线程心跳延迟、长任务与 60fps 预算占用反映实时负载：60Hz 屏幕的 p95 帧间隔约 100% 即满帧，>115% 有掉帧风险，>150% 明显卡顿。FPS 是浏览器合成帧率，不等同于业务实际渲染次数。",
+      "FPS",
+      "采样窗口出帧",
+      "采样模式",
+      "最近采样",
+      "JS heap",
+      "DOM 节点",
+      "帧间隔 p95",
+      "主线程心跳（250ms 定时器最大延迟）",
+      "平均帧间隔",
+      "最大帧间隔",
+      "心跳平均延迟",
+      "心跳/帧间隔 12%",
+      "长任务（>50MS 主线程阻塞）",
+      "LCP 最大内容绘制好 ≤2.5s · 差 >4s",
+      "CLS 累计布局偏移好 ≤0.1 · 差 >0.25",
+      "INP ≈ 最大交互延迟好 ≤200ms · 差 >500ms",
+      "FCP 首次内容绘制好 ≤1.8s · 差 >3s",
+      "TTFB 首字节好 ≤800ms · 差 >1.8s",
+      "LCP 元素 div.rounded-lg.border",
+      "CLS / INP 为本次页面会话累计（INP 用 Event Timing 最大交互延迟近似）；FCP / LCP / TTFB 来自 Paint & Navigation Timing。",
+      "尚未收到预览 iframe 上报。工作台 / 发布页的可见预览会注入性能探针并自动采样；当前页面没有预览时本区为空。",
+      "原始采样",
+      "复制采样"
+    ]
+  },
+  "baselineRenderer": [
+    {
+      "pid": 41508,
+      "mb": 29
+    },
+    {
+      "pid": 29900,
+      "mb": 14
+    },
+    {
+      "pid": 37780,
+      "mb": 50
+    },
+    {
+      "pid": 40132,
+      "mb": 22
+    },
+    {
+      "pid": 40256,
+      "mb": 22
+    },
+    {
+      "pid": 33632,
+      "mb": 20
+    }
+  ],
+  "baselineShot": "docs/screenshots/lowmem/baseline.png",
+  "killMb": 210,
+  "pressure": {
+    "title": "Nucleus — 一句话，把想法变成可用的应用",
+    "url": "http://localhost:3123/?perf=1",
+    "visibility": "visible",
+    "perfApi": "object",
+    "perfEvents": 62,
+    "rawPerfJsonLength": 20606,
+    "memoryUsedMiB": 88,
+    "memoryTotalMiB": 100,
+    "memoryLimitMiB": 4192,
+    "domNodes": 389,
+    "panelHasPerf": true,
+    "panelLines": [
+      "Mike 分诊组队，Emma / Bob 出方案，你确认后 Alex 构建并自检；运行时错误自动修复。每一步可见、可回退、可度量。",
+      "Web 性能调试",
+      "浏览器不暴露进程级 CPU / GPU 利用率。下面用 rAF 帧间隔、主线程心跳延迟、长任务与 60fps 预算占用反映实时负载：60Hz 屏幕的 p95 帧间隔约 100% 即满帧，>115% 有掉帧风险，>150% 明显卡顿。FPS 是浏览器合成帧率，不等同于业务实际渲染次数。",
+      "FPS",
+      "采样窗口出帧",
+      "采样模式",
+      "最近采样",
+      "JS heap",
+      "DOM 节点",
+      "帧间隔 p95",
+      "主线程心跳（250ms 定时器最大延迟）",
+      "平均帧间隔",
+      "最大帧间隔",
+      "心跳平均延迟",
+      "心跳/帧间隔 22%",
+      "长任务（>50MS 主线程阻塞）",
+      "LCP 最大内容绘制好 ≤2.5s · 差 >4s",
+      "CLS 累计布局偏移好 ≤0.1 · 差 >0.25",
+      "INP ≈ 最大交互延迟好 ≤200ms · 差 >500ms",
+      "FCP 首次内容绘制好 ≤1.8s · 差 >3s",
+      "TTFB 首字节好 ≤800ms · 差 >1.8s",
+      "LCP 元素 div.rounded-lg.border",
+      "CLS / INP 为本次页面会话累计（INP 用 Event Timing 最大交互延迟近似）；FCP / LCP / TTFB 来自 Paint & Navigation Timing。",
+      "尚未收到预览 iframe 上报。工作台 / 发布页的可见预览会注入性能探针并自动采样；当前页面没有预览时本区为空。",
+      "原始采样",
+      "复制采样"
+    ],
+    "renderer": [
+      {
+        "pid": 41508,
+        "mb": 27
+      },
+      {
+        "pid": 37780,
+        "mb": 164
+      },
+      {
+        "pid": 40132,
+        "mb": 22
+      },
+      {
+        "pid": 40256,
+        "mb": 21
+      },
+      {
+        "pid": 33632,
+        "mb": 19
+      },
+      {
+        "pid": 44580,
+        "mb": 14
+      }
+    ],
+    "alloc": 1170000
+  },
+  "pressureShot": "docs/screenshots/lowmem/layer-b-pressure.png",
+  "pressureIncident": "docs/perf/lowmem/layer-b-pressure-incident.json",
+  "crashed": true,
+  "monitorLines": [
+    "[monitor] profile: <temp>/nucleus-lowmem-b-profile\n[monitor] kill renderer when private memory > 210MB (poll 250ms)",
+    "[monitor] OOM-KILL renderer pid=37780 private=211MB > 210MB"
+  ],
+  "finishedAt": "2026-12-22T08:25:05.172Z"
+}
