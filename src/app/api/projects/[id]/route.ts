@@ -16,7 +16,11 @@ export async function GET(_request: NextRequest, ctx: Ctx) {
   await reapStale(store).catch(() => {});
   const project = await store.getProject(id);
   if (!project) return jsonError('NOT_FOUND', '项目不存在', { traceId });
-  const [messages, versions, plans] = await Promise.all([store.listMessages(id), store.listVersions(id), store.listPlans(id)]);
+  const [messages, versions, plans] = await Promise.all([
+    store.listMessages(id),
+    store.listVersions(id),
+    store.listPlans(id),
+  ]);
   return Response.json({ project, messages, versions, plans });
 }
 
@@ -27,7 +31,8 @@ export async function DELETE(request: NextRequest, ctx: Ctx) {
   const project = await store.getProject(id);
   if (!project) return jsonError('NOT_FOUND', '项目不存在', { traceId });
   const owner = getOwner(request);
-  if (!project.isSeed && project.owner !== owner) {
+  // 写接口一律校验 owner 归属（含种子项目）；跨 owner / 缺 cookie 一律 404，掩盖存在性
+  if (!owner || project.owner !== owner) {
     return jsonError('NOT_FOUND', '项目不存在', { traceId });
   }
   await store.deleteProject(id);

@@ -28,7 +28,10 @@ test('validateHtmlStatic: 没有 HTML 返回 INVALID_HTML', () => {
 });
 
 test('validateHtmlStatic: 外部脚本 / 外部样式被拦截', () => {
-  const withExt = GOOD.replace('</head>', '<script src="https://cdn.example.com/x.js"></script><link rel="stylesheet" href="https://cdn.example.com/a.css"></head>');
+  const withExt = GOOD.replace(
+    '</head>',
+    '<script src="https://cdn.example.com/x.js"></script><link rel="stylesheet" href="https://cdn.example.com/a.css"></head>',
+  );
   const r = validateHtmlStatic(withExt);
   assert.equal(r.report.ok, false);
   const codes = r.report.issues.map((i) => i.code);
@@ -40,7 +43,8 @@ test('validateHtmlStatic: 缺 script / 过短被拦截；TODO 只是 warning', (
   const noScript = GOOD.replace(/<script>[\s\S]*?<\/script>/, '');
   assert.ok(validateHtmlStatic(noScript).report.issues.some((i) => i.code === 'NO_SCRIPT'));
 
-  const tiny = '<!doctype html><html><head><script>1</script></head><body><button>a</button><button>b</button><input></body></html>';
+  const tiny =
+    '<!doctype html><html><head><script>1</script></head><body><button>a</button><button>b</button><input></body></html>';
   const tinyRes = validateHtmlStatic(tiny);
   assert.equal(tinyRes.report.ok, false);
   assert.ok(tinyRes.report.issues.some((i) => i.code === 'TOO_SMALL'));

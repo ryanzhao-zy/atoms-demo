@@ -1,23 +1,10 @@
 'use client';
 
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type MouseEvent as ReactMouseEvent,
-} from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Gauge, Minus, PanelRight, X } from 'lucide-react';
 import { PERF_CONSOLE_AVAILABLE } from '@/lib/perf/available';
-import {
-  PERF_MAX_EVENTS,
-  getPerfEvents,
-  setPerfDebugEnabled,
-  startPerfRun,
-  subscribePerfEvents,
-} from '@/lib/perf/bus';
+import { PERF_MAX_EVENTS, getPerfEvents, setPerfDebugEnabled, startPerfRun, subscribePerfEvents } from '@/lib/perf/bus';
 import { getPerfSnapshot, startPerfMonitor, subscribePerfSnapshot } from '@/lib/perf/monitor';
 import type { PerfEvent, PerfSnapshot } from '@/lib/perf/types';
 import { cn } from '@/lib/client-utils';
@@ -26,7 +13,7 @@ import EventsTab from './EventsTab';
 import HelpTab from './HelpTab';
 
 /**
- * 前端性能调试台（参考 ai3d-lab-demo 的 LabDebugConsole）。
+ * Web 性能调试（参考 ai3d-lab-demo 的 LabDebugConsole）。
  *
  * 结构与参考工程对齐：浮窗 / 停靠 / 最小化 / 拖拽 / 缩放 / localStorage 持久化 /
  * 快捷键（Ctrl/⌘+Shift+D）/ ?perf=1 直达；面板挂载即开启调试总线与采集器（黑匣子），
@@ -66,7 +53,9 @@ function PerfConsoleInner() {
   const [snapshot, setSnapshot] = useState<PerfSnapshot>(() => getPerfSnapshot());
 
   const positionRef = useRef(position);
-  positionRef.current = position;
+  useEffect(() => {
+    positionRef.current = position;
+  }, [position]);
   const dragRef = useRef<{
     startX: number;
     startY: number;
@@ -288,9 +277,7 @@ function PerfConsoleInner() {
       {
         id: 'events',
         label: '事件',
-        render: () => (
-          <EventsTab events={events} snapshot={snapshot} runLabel="Nucleus" onRefresh={refreshEvents} />
-        ),
+        render: () => <EventsTab events={events} snapshot={snapshot} runLabel="Nucleus" onRefresh={refreshEvents} />,
       },
       { id: 'help', label: '帮助', render: () => <HelpTab onOpenTab={setTab} /> },
     ],
@@ -318,11 +305,11 @@ function PerfConsoleInner() {
           type="button"
           onClick={() => setOpen(true)}
           className="fixed right-4 bottom-4 z-[9999] flex items-center gap-1.5 rounded-full border border-line-2 bg-panel/95 px-3 py-2 text-xs text-muted shadow-xl backdrop-blur transition hover:border-accent/50 hover:text-ink"
-          title="打开性能调试台 (Ctrl/⌘+Shift+D)"
-          aria-label="打开性能调试台"
+          title="打开 Web 性能调试 (Ctrl/⌘+Shift+D)"
+          aria-label="打开 Web 性能调试"
         >
           <Gauge className="size-3.5 text-accent" />
-          性能
+          Web 性能
           {sample && sample.visible && <span className="font-mono text-[10px] text-dim">{sample.fps} fps</span>}
         </button>
       )}
@@ -332,11 +319,11 @@ function PerfConsoleInner() {
           type="button"
           onClick={() => setMinimized(false)}
           className="fixed bottom-4 left-4 z-[9999] flex items-center gap-2 rounded-full border border-line-2 bg-panel/95 px-3 py-2 shadow-xl backdrop-blur transition hover:border-accent/50"
-          title="展开性能调试台"
-          aria-label="展开性能调试台"
+          title="展开 Web 性能调试"
+          aria-label="展开 Web 性能调试"
         >
           <Gauge className="size-3.5 text-accent" />
-          <span className="text-xs text-ink">性能调试台</span>
+          <span className="text-xs text-ink">Web 性能调试</span>
           <span className="font-mono text-[10px] text-dim">{fpsText}</span>
           <span className="font-mono text-[10px] text-dim">{heapText}</span>
         </button>
@@ -345,7 +332,7 @@ function PerfConsoleInner() {
       {open && !minimized && (
         <div
           role="dialog"
-          aria-label="性能调试台"
+          aria-label="Web 性能调试"
           className={cn(
             'fixed z-[9999] flex flex-col overflow-hidden rounded-xl border border-line-2 bg-panel text-ink shadow-2xl',
             docked ? 'inset-y-2 right-2 w-[min(580px,calc(100vw-16px))]' : 'right-4 bottom-4',
@@ -372,7 +359,7 @@ function PerfConsoleInner() {
               <span className="rounded bg-panel-3 px-1 text-[10px] text-muted">
                 {process.env.NODE_ENV === 'production' ? 'prod' : 'dev'}
               </span>
-              <span className="min-w-0 truncate font-medium">性能调试台</span>
+              <span className="min-w-0 truncate font-medium">Web 性能调试</span>
               <span className="hidden shrink-0 font-mono text-[10px] text-dim sm:inline">{fpsText}</span>
               <span className="shrink-0 font-mono text-[10px] text-dim">{heapText}</span>
             </div>
@@ -392,7 +379,7 @@ function PerfConsoleInner() {
                 type="button"
                 onClick={() => setMinimized(true)}
                 title="最小化"
-                aria-label="最小化性能调试台"
+                aria-label="最小化 Web 性能调试"
                 className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-muted transition-colors hover:bg-panel-3 hover:text-ink"
               >
                 <Minus className="size-3" />
@@ -402,7 +389,7 @@ function PerfConsoleInner() {
                 type="button"
                 onClick={() => setOpen(false)}
                 title="关闭 (ESC)"
-                aria-label="关闭性能调试台"
+                aria-label="关闭 Web 性能调试"
                 className="inline-flex items-center rounded px-1.5 py-0.5 text-[11px] text-muted transition-colors hover:bg-err/20 hover:text-err"
               >
                 <X className="size-3.5" />
@@ -413,7 +400,7 @@ function PerfConsoleInner() {
           <div
             className="flex overflow-x-auto border-b border-line bg-panel-2/40"
             role="tablist"
-            aria-label="性能调试台视图"
+            aria-label="Web 性能调试视图"
           >
             {tabs.map((item) => (
               <button

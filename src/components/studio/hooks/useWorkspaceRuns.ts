@@ -1,0 +1,324 @@
+'use client';
+
+import { useCallback, useRef, type Dispatch, type RefObject } from 'react';
+import type { AgentId, SSEEvent, VerifyIssue } from '@/lib/types';
+import { streamPost } from '@/lib/client/sse';
+import { getPreviewOrigin } from '@/lib/client/preview';
+import type { FlowKind, RunKindUi, WorkspaceAction } from '@/lib/view/workspace';
+import { toast } from '../toast';
+
+export const PROBE_WINDOW_MS = 2500;
+const DELTA_FLUSH_MS = 60;
+const CANCELLED_TOAST = '已取消本次生成 · 若占用每日额度将自动返还';
+
+function abortError(): Error {
+  return typeof DOMException !== 'undefined'
+    ? new DOMException('Aborted', 'AbortError')
+    : Object.assign(new Error('Aborted'), { name: 'AbortError' });
+}
+
+function isAbortError(err: unknown): boolean {
+  return err instanceof Error && err.name === 'AbortError';
+}
+
+/** 客户端运行时探测：隐藏 iframe（第二 origin + bridge）收集 runtime-error；支持 AbortSignal 提前结束 */
+function runClientProbe(versionId: string, windowMs: number, signal?: AbortSignal): Promise<VerifyIssue[]> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(abortError());
+      return;
+    }
+    const src = `${getPreviewOrigin()}/api/versions/${versionId}/raw?bridge=1&probe=${Date.now()}`;
+    const iframe = document.createElement('iframe');
+    iframe.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-modals allow-popups');
+    iframe.setAttribute('aria-hidden', 'true');
+    iframe.tabIndex = -1;
+    iframe.style.cssText =
+      'position:fixed;width:390px;height:844px;left:-10000px;top:0;border:0;opacity:0;pointer-events:none;';
+    iframe.src = src;
+    const issues: VerifyIssue[] = [];
+    const seen = new Set<string>();
+    let done = false;
+    let timer = 0;
+    const cleanup = () => {
+      window.removeEventListener('message', onMsg);
+      window.clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+      try {
+        iframe.remove();
+      } catch {
+        /* ignore */
+      }
+    };
+    const finish = () => {
+      if (done) return;
+      done = true;
+      cleanup();
+      resolve(issues);
+    };
+    const onAbort = () => {
+      if (done) return;
+      done = true;
+      cleanup();
+      reject(abortError());
+    };
+    const onMsg = (e: MessageEvent) => {
+      if (e.source !== iframe.contentWindow) return;
+      const data = e.data as { __atoms?: number; type?: string; payload?: { message?: string; stack?: string } } | null;
+      if (!data || data.__atoms !== 1 || data.type !== 'runtime-error') return;
+      const message = String(data.payload?.message ?? '未知运行时错误');
+      if (/ResizeObserver loop/i.test(message)) return;
+      if (seen.has(message)) return;
+      seen.add(message);
+      issues.push({
+        code: 'RUNTIME_ERROR',
+        severity: 'blocker',
+        message: message.slice(0, 500),
+        detail: data.payload?.stack?.slice(0, 1000),
+      });
+    };
+    window.addEventListener('message', onMsg);
+    signal?.addEventListener('abort', onAbort, { once: true });
+    iframe.addEventListener(
+      'load',
+      () => {
+        window.clearTimeout(timer);
+        timer = window.setTimeout(finish, windowMs);
+      },
+      { once: true },
+    );
+    document.body.appendChild(iframe);
+    timer = window.setTimeout(finish, windowMs + 2500);
+  });
+}
+
+/** delta 合批：60ms 内累积多个 token 增量后一次性进入 reducer，避免每 token 重渲染 */
+function makeDeltaBatcher(dispatch: Dispatch<WorkspaceAction>) {
+  let buf = '';
+  let timer: number | null = null;
+  const flush = () => {
+    if (timer != null) {
+      window.clearTimeout(timer);
+      timer = null;
+    }
+    if (!buf) return;
+    const text = buf;
+    buf = '';
+    dispatch({ type: 'run/delta', text });
+  };
+  return {
+    push(text: string) {
+      buf += text;
+      if (timer != null) return;
+      timer = window.setTimeout(() => {
+        timer = null;
+        if (!buf) return;
+        const next = buf;
+        buf = '';
+        dispatch({ type: 'run/delta', text: next });
+      }, DELTA_FLUSH_MS);
+    },
+    flush,
+  };
+}
+
+export interface StartRunOptions {
+  url: string;
+  body: unknown;
+  kind: RunKindUi;
+  agent: AgentId | null;
+  label: string;
+  flow: FlowKind;
+  headers?: Record<string, string>;
+}
+
+export interface WorkspaceRunsApi {
+  startRun: (opts: StartRunOptions) => Promise<string | null>;
+  triggerProbe: (startVersionId: string) => Promise<void>;
+  stop: () => void;
+  probingRef: RefObject<string | null>;
+  busyRef: RefObject<boolean>;
+}
+
+/**
+ * 工作台流式运行引擎：
+ * - startRun：SSE 消费 / delta 合批 / AbortController / probe_request 转交探测循环；
+ * - triggerProbe：runClientProbe(2.5s) → POST /probe →（必要时自愈）→ 再探测 循环；
+ * - stop：AbortSignal 全链路取消（含等待中的客户端探测）；取消后 dispatch run/cancelled + 配额返还提示 toast。
+ */
+export function useWorkspaceRuns({
+  projectId,
+  dispatch,
+  refreshDetail,
+}: {
+  projectId: string;
+  dispatch: Dispatch<WorkspaceAction>;
+  refreshDetail: () => Promise<void>;
+}): WorkspaceRunsApi {
+  const busyRef = useRef(false);
+  const abortRef = useRef<AbortController | null>(null);
+  const probingRef = useRef<string | null>(null);
+
+  const triggerProbe = useCallback(
+    async (startVersionId: string): Promise<void> => {
+      busyRef.current = true;
+      let versionId: string | null = startVersionId;
+      while (versionId) {
+        probingRef.current = versionId;
+        dispatch({ type: 'run/probe-start', versionId });
+        const ctrl = new AbortController();
+        abortRef.current = ctrl;
+
+        let issues: VerifyIssue[] = [];
+        let abortedEarly = false;
+        try {
+          issues = await runClientProbe(versionId, PROBE_WINDOW_MS, ctrl.signal);
+        } catch (err) {
+          if (isAbortError(err) || ctrl.signal.aborted) abortedEarly = true;
+          else issues = [];
+        }
+        if (abortedEarly) {
+          dispatch({ type: 'run/end' });
+          busyRef.current = false;
+          abortRef.current = null;
+          dispatch({ type: 'run/cancelled' });
+          toast.info(CANCELLED_TOAST);
+          return;
+        }
+        const ok = issues.length === 0;
+        dispatch({ type: 'probe/checked', ok, issues });
+
+        let nextProbe: string | null = null;
+        let failed: { code?: string; message: string } | null = null;
+        let errorSeen = false;
+        let doneVersion: string | null = null;
+        let aborted = false;
+        const deltas = makeDeltaBatcher(dispatch);
+        try {
+          await streamPost(
+            `/api/projects/${projectId}/probe`,
+            { versionId, ok, issues },
+            {
+              signal: ctrl.signal,
+              onEvent: (ev: SSEEvent) => {
+                if (ev.type === 'delta') {
+                  deltas.push(ev.text);
+                  return;
+                }
+                deltas.flush();
+                dispatch({ type: 'sse', event: ev });
+                if (ev.type === 'probe_request') nextProbe = ev.versionId;
+                else if (ev.type === 'version') doneVersion = ev.version.id;
+                else if (ev.type === 'error') {
+                  failed = { code: ev.code, message: ev.message };
+                  errorSeen = true;
+                } else if (ev.type === 'done') {
+                  if (ev.status === 'verifying' && ev.versionId) nextProbe = nextProbe ?? ev.versionId;
+                }
+              },
+            },
+          );
+          deltas.flush();
+        } catch (err) {
+          deltas.flush();
+          aborted = isAbortError(err) || ctrl.signal.aborted;
+          failed = {
+            message: aborted ? '已取消本次生成' : err instanceof Error ? err.message : '探测回报失败',
+          };
+        }
+        await refreshDetail().catch(() => {});
+        if (nextProbe && !aborted) {
+          versionId = nextProbe;
+          continue;
+        }
+        dispatch({ type: 'run/end' });
+        busyRef.current = false;
+        abortRef.current = null;
+        if (aborted) {
+          dispatch({ type: 'run/cancelled' });
+          toast.info(CANCELLED_TOAST);
+        } else if (failed && !errorSeen) {
+          dispatch({ type: 'run/error', message: failed.message, code: failed.code });
+        }
+        if (doneVersion) dispatch({ type: 'preview/select', versionId: doneVersion });
+        versionId = null;
+      }
+    },
+    [dispatch, projectId, refreshDetail],
+  );
+
+  const startRun = useCallback(
+    async (opts: StartRunOptions): Promise<string | null> => {
+      if (busyRef.current) return '正在处理中，请稍候';
+      busyRef.current = true;
+      const ctrl = new AbortController();
+      abortRef.current = ctrl;
+      dispatch({ type: 'run/start', kind: opts.kind, agent: opts.agent, label: opts.label, flow: opts.flow });
+
+      const deltas = makeDeltaBatcher(dispatch);
+      let pendingProbe: string | null = null;
+      let failed: { code?: string; message: string } | null = null;
+      let errorSeen = false;
+      let doneVersion: string | null = null;
+      let aborted = false;
+      try {
+        const res = await streamPost(opts.url, opts.body, {
+          headers: opts.headers,
+          signal: ctrl.signal,
+          onEvent: (ev: SSEEvent) => {
+            if (ev.type === 'delta') {
+              deltas.push(ev.text);
+              return;
+            }
+            deltas.flush();
+            dispatch({ type: 'sse', event: ev });
+            if (ev.type === 'probe_request') pendingProbe = ev.versionId;
+            else if (ev.type === 'version') doneVersion = ev.version.id;
+            else if (ev.type === 'error') {
+              failed = { code: ev.code, message: ev.message };
+              errorSeen = true;
+            } else if (ev.type === 'done') {
+              if (ev.status === 'verifying' && ev.versionId) pendingProbe = pendingProbe ?? ev.versionId;
+            }
+          },
+        });
+        deltas.flush();
+        if (res.json) {
+          await refreshDetail().catch(() => {});
+          dispatch({ type: 'run/end' });
+          busyRef.current = false;
+          abortRef.current = null;
+          return null;
+        }
+      } catch (err) {
+        deltas.flush();
+        aborted = isAbortError(err) || ctrl.signal.aborted;
+        failed = { message: aborted ? '已取消本次生成' : err instanceof Error ? err.message : '请求失败' };
+      }
+      await refreshDetail().catch(() => {});
+      if (pendingProbe && !aborted) {
+        // 探测循环接管（run 由 probe-start 替换，busyRef 保持 true）
+        void triggerProbe(pendingProbe);
+        return null;
+      }
+      dispatch({ type: 'run/end' });
+      busyRef.current = false;
+      abortRef.current = null;
+      if (aborted) {
+        dispatch({ type: 'run/cancelled' });
+        toast.info(CANCELLED_TOAST);
+        return '已取消本次生成';
+      }
+      if (failed && !errorSeen) dispatch({ type: 'run/error', message: failed.message, code: failed.code });
+      if (doneVersion) dispatch({ type: 'preview/select', versionId: doneVersion });
+      return failed?.message ?? null;
+    },
+    [dispatch, refreshDetail, triggerProbe],
+  );
+
+  const stop = useCallback(() => {
+    abortRef.current?.abort();
+  }, []);
+
+  return { startRun, triggerProbe, stop, probingRef, busyRef };
+}

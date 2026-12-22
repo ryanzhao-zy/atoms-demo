@@ -2,13 +2,7 @@
 
 import { useMemo, useRef, useState } from 'react';
 import type { PerfEvent, PerfSnapshot } from '@/lib/perf/types';
-import {
-  clearPerfEvents,
-  currentPerfRunId,
-  exportPerfJson,
-  importPerfJson,
-  startPerfRun,
-} from '@/lib/perf/bus';
+import { clearPerfEvents, currentPerfRunId, exportPerfJson, importPerfJson, startPerfRun } from '@/lib/perf/bus';
 import { buildPerfIncidentBundle } from '@/lib/perf/report';
 import { CopyButton, Empty, EventRow, Fact, Section } from './shared';
 
@@ -55,6 +49,8 @@ export default function EventsTab({
     [events, snapshot, context],
   );
   const incidentJson = useMemo(() => JSON.stringify(bundle, null, 2), [bundle]);
+  // events 变化时重新导出（exportPerfJson 读取总线模块状态，不直接引用 events）
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   const rawJson = useMemo(() => exportPerfJson(), [events]);
 
   const downloadIncident = () => {
@@ -94,12 +90,7 @@ export default function EventsTab({
         <button type="button" onClick={clear} className={BTN_CLASS}>
           清空
         </button>
-        <CopyButton
-          text={incidentJson}
-          label="事故包"
-          copiedLabel="已复制事故包"
-          className={BTN_CLASS}
-        />
+        <CopyButton text={incidentJson} label="事故包" copiedLabel="已复制事故包" className={BTN_CLASS} />
         <CopyButton text={bundle.summary} label="摘要" className={BTN_CLASS} />
         <CopyButton text={rawJson} label="原始 JSON" className={BTN_CLASS} />
         <button type="button" onClick={downloadIncident} className={BTN_CLASS}>
@@ -131,9 +122,7 @@ export default function EventsTab({
       </div>
 
       {importError && (
-        <div className="rounded-md border border-err/30 bg-err/10 px-2 py-1 text-[11px] text-err">
-          {importError}
-        </div>
+        <div className="rounded-md border border-err/30 bg-err/10 px-2 py-1 text-[11px] text-err">{importError}</div>
       )}
 
       <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[10px] text-dim">
@@ -165,18 +154,9 @@ export default function EventsTab({
               label="视口 / DPR"
               value={`${env.viewport.width}×${env.viewport.height} @${env.viewport.dpr.toFixed(2)}`}
             />
-            <Fact
-              label="可见性 / 焦点"
-              value={`${env.visibility} / ${env.focused ? 'focused' : 'blurred'}`}
-            />
-            <Fact
-              label="CPU 核心"
-              value={env.hardwareConcurrency != null ? `${env.hardwareConcurrency} 核` : '—'}
-            />
-            <Fact
-              label="设备内存"
-              value={env.deviceMemoryGiB != null ? `${env.deviceMemoryGiB} GiB` : '—'}
-            />
+            <Fact label="可见性 / 焦点" value={`${env.visibility} / ${env.focused ? 'focused' : 'blurred'}`} />
+            <Fact label="CPU 核心" value={env.hardwareConcurrency != null ? `${env.hardwareConcurrency} 核` : '—'} />
+            <Fact label="设备内存" value={env.deviceMemoryGiB != null ? `${env.deviceMemoryGiB} GiB` : '—'} />
             <Fact label="语言" value={env.language} />
             <Fact
               label="本页捕获错误"
@@ -193,7 +173,8 @@ export default function EventsTab({
       </Section>
 
       <p className="text-[10px] leading-4 text-dim">
-        事故包 = 摘要 + 环境 + 性能快照 + 过滤后的事件（默认剔除 frame 采样，最多 400 条），可直接粘到工单/群里；「导入」可回放别人导出的事故包。
+        事故包 = 摘要 + 环境 + 性能快照 + 过滤后的事件（默认剔除 frame 采样，最多 400
+        条），可直接粘到工单/群里；「导入」可回放别人导出的事故包。
       </p>
     </div>
   );

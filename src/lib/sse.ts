@@ -6,10 +6,7 @@ export function encodeSSE(event: SSEEvent): Uint8Array {
   return encoder.encode(`data: ${JSON.stringify(event)}\n\n`);
 }
 
-export function sseResponse(
-  stream: ReadableStream<Uint8Array>,
-  headers?: Record<string, string>,
-): Response {
+export function sseResponse(stream: ReadableStream<Uint8Array>, headers?: Record<string, string>): Response {
   return new Response(stream, {
     headers: {
       'Content-Type': 'text/event-stream; charset=utf-8',

@@ -168,6 +168,8 @@ export interface Store {
   getIdempotency(owner: string, key: string): Promise<IdempotencyRecord | null>;
   /** 原子插入（唯一约束 owner+key）：插入成功返回 true；已存在返回 false */
   insertIdempotency(record: IdempotencyRecord): Promise<boolean>;
+  /** 删除幂等记录（占位后请求失败时回滚，避免失败请求留下可重放的 200 响应） */
+  deleteIdempotency(owner: string, key: string): Promise<void>;
 
   ping(): Promise<void>;
 }

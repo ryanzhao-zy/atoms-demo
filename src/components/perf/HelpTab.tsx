@@ -7,7 +7,7 @@ export default function HelpTab({ onOpenTab }: { onOpenTab?: (id: string) => voi
   return (
     <div className="space-y-3">
       <div className="rounded-lg border border-accent/30 bg-accent/10 p-3 text-[11px] leading-5 text-ink">
-        <p className="font-medium text-accent-2">性能调试台是「黑匣子」，不是操作台。</p>
+        <p className="font-medium text-accent-2">Web 性能调试是「黑匣子」，不是操作台。</p>
         <p className="mt-1 text-muted">
           页面加载后它已经在采样事件与指标；遇到卡顿再打开，不需要提前设置。生产构建默认关闭，开发环境或
           NEXT_PUBLIC_NUCLEUS_PERF=1 时可用。
@@ -112,7 +112,10 @@ export default function HelpTab({ onOpenTab }: { onOpenTab?: (id: string) => voi
           <li>FPS / 帧间隔来自 rAF 回调间隔（浏览器合成帧率），标签页隐藏时自动暂停。</li>
           <li>主线程心跳 = 250ms 定时器的实际延迟，用来代理主线程阻塞；长任务依赖 longtask（Chromium）。</li>
           <li>INP 用 Event Timing 的 interactionId 分组最大延迟近似；CLS 忽略 hadRecentInput 的布局偏移。</li>
-          <li>预览 iframe 探针只注入到带 perf=1 的可见预览（工作台 / 发布页），隐藏的运行时探测 iframe 与「查看源码」不受影响。</li>
+          <li>
+            预览 iframe 探针只注入到带 perf=1 的可见预览（工作台 / 发布页），隐藏的运行时探测 iframe
+            与「查看源码」不受影响。
+          </li>
         </ul>
       </Section>
     </div>

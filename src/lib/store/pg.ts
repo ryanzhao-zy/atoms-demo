@@ -168,56 +168,97 @@ function mapStatus(s: string): ProjectStatus {
 
 function toProject(row: Record<string, unknown>): ProjectDTO {
   return {
-    id: str(row.id), slug: str(row.slug), owner: str(row.owner), title: str(row.title),
-    initialPrompt: str(row.initial_prompt), status: mapStatus(str(row.status)),
-    currentVersionId: strOrNull(row.current_version_id), activeRunId: strOrNull(row.active_run_id),
-    publishMode: ((str(row.publish_mode) || 'latest') as PublishMode),
+    id: str(row.id),
+    slug: str(row.slug),
+    owner: str(row.owner),
+    title: str(row.title),
+    initialPrompt: str(row.initial_prompt),
+    status: mapStatus(str(row.status)),
+    currentVersionId: strOrNull(row.current_version_id),
+    activeRunId: strOrNull(row.active_run_id),
+    publishMode: (str(row.publish_mode) || 'latest') as PublishMode,
     publishedVersionId: strOrNull(row.published_version_id),
-    isSeed: num(row.is_seed) === 1, createdAt: num(row.created_at), updatedAt: num(row.updated_at),
+    isSeed: num(row.is_seed) === 1,
+    createdAt: num(row.created_at),
+    updatedAt: num(row.updated_at),
     versionCount: num(row.version_count ?? 0),
   };
 }
 
 function toPlan(row: Record<string, unknown>): PlanDTO {
   return {
-    id: str(row.id), projectId: str(row.project_id), version: num(row.version), status: str(row.status) as PlanStatus,
-    plan: JSON.parse(str(row.content_json)) as Plan, editedByUser: num(row.edited_by_user) === 1,
-    createdAt: num(row.created_at), approvedAt: row.approved_at == null ? null : num(row.approved_at), expiresAt: num(row.expires_at),
+    id: str(row.id),
+    projectId: str(row.project_id),
+    version: num(row.version),
+    status: str(row.status) as PlanStatus,
+    plan: JSON.parse(str(row.content_json)) as Plan,
+    editedByUser: num(row.edited_by_user) === 1,
+    createdAt: num(row.created_at),
+    approvedAt: row.approved_at == null ? null : num(row.approved_at),
+    expiresAt: num(row.expires_at),
   };
 }
 
 function toMessage(row: Record<string, unknown>): MessageDTO {
   return {
-    id: str(row.id), projectId: str(row.project_id), role: str(row.role) as MessageRole, kind: str(row.kind) as MessageKind,
-    content: str(row.content), versionId: strOrNull(row.version_id), createdAt: num(row.created_at),
+    id: str(row.id),
+    projectId: str(row.project_id),
+    role: str(row.role) as MessageRole,
+    kind: str(row.kind) as MessageKind,
+    content: str(row.content),
+    versionId: strOrNull(row.version_id),
+    createdAt: num(row.created_at),
   };
 }
 
 function toVersionMeta(row: Record<string, unknown>): VersionMetaDTO {
   return {
-    id: str(row.id), projectId: str(row.project_id), number: num(row.number), kind: str(row.kind) as VersionKind,
-    summary: str(row.summary), model: str(row.model), promptTokens: num(row.prompt_tokens),
-    completionTokens: num(row.completion_tokens), durationMs: num(row.duration_ms),
-    parentId: strOrNull(row.parent_id), createdAt: num(row.created_at),
+    id: str(row.id),
+    projectId: str(row.project_id),
+    number: num(row.number),
+    kind: str(row.kind) as VersionKind,
+    summary: str(row.summary),
+    model: str(row.model),
+    promptTokens: num(row.prompt_tokens),
+    completionTokens: num(row.completion_tokens),
+    durationMs: num(row.duration_ms),
+    parentId: strOrNull(row.parent_id),
+    createdAt: num(row.created_at),
   };
 }
 
 function toRun(row: Record<string, unknown>): RunDTO {
   return {
-    id: str(row.id), projectId: str(row.project_id), runId: str(row.run_id), kind: str(row.kind) as RunKind,
-    agent: (strOrNull(row.agent) as AgentId | null) ?? null, tool: (strOrNull(row.tool) as ToolName | null) ?? null,
-    status: str(row.status) as RunStatus, model: strOrNull(row.model), promptVersion: str(row.prompt_version),
-    promptTokens: num(row.prompt_tokens), completionTokens: num(row.completion_tokens), costEst: num(row.cost_est),
-    durationMs: num(row.duration_ms), ttftMs: num(row.ttft_ms), errorCode: strOrNull(row.error_code),
-    metaJson: strOrNull(row.meta_json), createdAt: num(row.created_at),
+    id: str(row.id),
+    projectId: str(row.project_id),
+    runId: str(row.run_id),
+    kind: str(row.kind) as RunKind,
+    agent: (strOrNull(row.agent) as AgentId | null) ?? null,
+    tool: (strOrNull(row.tool) as ToolName | null) ?? null,
+    status: str(row.status) as RunStatus,
+    model: strOrNull(row.model),
+    promptVersion: str(row.prompt_version),
+    promptTokens: num(row.prompt_tokens),
+    completionTokens: num(row.completion_tokens),
+    costEst: num(row.cost_est),
+    durationMs: num(row.duration_ms),
+    ttftMs: num(row.ttft_ms),
+    errorCode: strOrNull(row.error_code),
+    metaJson: strOrNull(row.meta_json),
+    createdAt: num(row.created_at),
   };
 }
 
 function toIdem(row: Record<string, unknown>): IdempotencyRecord {
   return {
-    owner: str(row.owner), key: str(row.key), endpoint: str(row.endpoint), requestHash: str(row.request_hash),
-    resourceId: strOrNull(row.resource_id), responseStatus: num(row.response_status),
-    responseBody: str(row.response_body), createdAt: num(row.created_at),
+    owner: str(row.owner),
+    key: str(row.key),
+    endpoint: str(row.endpoint),
+    requestHash: str(row.request_hash),
+    resourceId: strOrNull(row.resource_id),
+    responseStatus: num(row.response_status),
+    responseBody: str(row.response_body),
+    createdAt: num(row.created_at),
   };
 }
 
@@ -251,7 +292,9 @@ export function createPgStore(client: PgQueryable, options: { autoSchema?: boole
         }
         // 运行时不自动建表：只校验 schema 版本
         try {
-          const res = await client.query('SELECT version FROM schema_migrations WHERE version = $1', [MIGRATION_VERSION]);
+          const res = await client.query('SELECT version FROM schema_migrations WHERE version = $1', [
+            MIGRATION_VERSION,
+          ]);
           if (res.rows.length === 0) throw new Error('schema version missing');
         } catch {
           throw new Error('数据库未迁移：请先执行 pnpm db:migrate（生产禁止自动建表）');
@@ -271,7 +314,18 @@ export function createPgStore(client: PgQueryable, options: { autoSchema?: boole
       await client.query(
         `INSERT INTO projects (id, slug, owner, is_seed, title, initial_prompt, status, current_version_id, active_run_id, publish_mode, published_version_id, created_at, updated_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, NULL, $8, 'latest', NULL, $9, $10)`,
-        [input.id, input.slug, input.owner, input.isSeed ? 1 : 0, input.title, input.initialPrompt, input.status ?? 'planning', input.activeRunId ?? null, now, now],
+        [
+          input.id,
+          input.slug,
+          input.owner,
+          input.isSeed ? 1 : 0,
+          input.title,
+          input.initialPrompt,
+          input.status ?? 'planning',
+          input.activeRunId ?? null,
+          now,
+          now,
+        ],
       );
       return (await api.getProject(input.id))!;
     },
@@ -295,14 +349,31 @@ export function createPgStore(client: PgQueryable, options: { autoSchema?: boole
       await client.query(`UPDATE projects SET ${sets.join(', ')} WHERE id = $${values.length}`, values);
     },
 
-    async casUpdateProject(id: string, expect: CasExpectation, patch: UpdateProjectPatch, now = Date.now()): Promise<boolean> {
+    async casUpdateProject(
+      id: string,
+      expect: CasExpectation,
+      patch: UpdateProjectPatch,
+      now = Date.now(),
+    ): Promise<boolean> {
       await ready();
       const { sets, values } = buildSet(patch, now);
-      const where: string[] = ['id = $' + (() => { values.push(id); return values.length; })()];
-      if (expect.status !== undefined) { values.push(expect.status); where.push(`status = $${values.length}`); }
+      const where: string[] = [
+        'id = $' +
+          (() => {
+            values.push(id);
+            return values.length;
+          })(),
+      ];
+      if (expect.status !== undefined) {
+        values.push(expect.status);
+        where.push(`status = $${values.length}`);
+      }
       if (expect.activeRunId !== undefined) {
         if (expect.activeRunId === null) where.push('active_run_id IS NULL');
-        else { values.push(expect.activeRunId); where.push(`active_run_id = $${values.length}`); }
+        else {
+          values.push(expect.activeRunId);
+          where.push(`active_run_id = $${values.length}`);
+        }
       }
       const res = await client.query(`UPDATE projects SET ${sets.join(', ')} WHERE ${where.join(' AND ')}`, values);
       return Number(res.rowCount ?? res.rows.length ?? 0) > 0;
@@ -319,13 +390,18 @@ export function createPgStore(client: PgQueryable, options: { autoSchema?: boole
 
     async listProjectsByOwner(owner: string, limit = 50): Promise<ProjectDTO[]> {
       await ready();
-      const res = await client.query(`${PROJECT_SELECT} WHERE p.owner = $1 AND p.is_seed = 0 ORDER BY p.updated_at DESC LIMIT $2`, [owner, limit]);
+      const res = await client.query(
+        `${PROJECT_SELECT} WHERE p.owner = $1 AND p.is_seed = 0 ORDER BY p.updated_at DESC LIMIT $2`,
+        [owner, limit],
+      );
       return res.rows.map(toProject);
     },
 
     async listSeedProjects(limit = 12): Promise<ProjectDTO[]> {
       await ready();
-      const res = await client.query(`${PROJECT_SELECT} WHERE p.is_seed = 1 ORDER BY p.updated_at DESC LIMIT $1`, [limit]);
+      const res = await client.query(`${PROJECT_SELECT} WHERE p.is_seed = 1 ORDER BY p.updated_at DESC LIMIT $1`, [
+        limit,
+      ]);
       return res.rows.map(toProject);
     },
 
@@ -361,7 +437,9 @@ export function createPgStore(client: PgQueryable, options: { autoSchema?: boole
           [now, str(r.id)],
         );
         if (Number(upd.rowCount ?? 0) > 0) {
-          await client.query(`UPDATE plans SET status = 'expired' WHERE project_id = $1 AND status = 'draft'`, [str(r.id)]);
+          await client.query(`UPDATE plans SET status = 'expired' WHERE project_id = $1 AND status = 'draft'`, [
+            str(r.id),
+          ]);
           expired.push({ id: str(r.id), owner: str(r.owner) });
         }
       }
@@ -377,12 +455,22 @@ export function createPgStore(client: PgQueryable, options: { autoSchema?: boole
         `INSERT INTO messages (id, project_id, role, kind, content, version_id, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
         [id, input.projectId, input.role, input.kind, input.content, versionId, now],
       );
-      return { id, projectId: input.projectId, role: input.role, kind: input.kind, content: input.content, versionId, createdAt: now };
+      return {
+        id,
+        projectId: input.projectId,
+        role: input.role,
+        kind: input.kind,
+        content: input.content,
+        versionId,
+        createdAt: now,
+      };
     },
 
     async listMessages(projectId: string): Promise<MessageDTO[]> {
       await ready();
-      const res = await client.query('SELECT * FROM messages WHERE project_id = $1 ORDER BY created_at ASC, id ASC', [projectId]);
+      const res = await client.query('SELECT * FROM messages WHERE project_id = $1 ORDER BY created_at ASC, id ASC', [
+        projectId,
+      ]);
       return res.rows.map(toMessage);
     },
 
@@ -394,8 +482,18 @@ export function createPgStore(client: PgQueryable, options: { autoSchema?: boole
         `INSERT INTO versions (id, project_id, number, kind, html, summary, plan_json, model, prompt_tokens, completion_tokens, duration_ms, parent_id, created_at)
          SELECT $1, $2, COALESCE(MAX(number), 0) + 1, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12 FROM versions WHERE project_id = $2`,
         [
-          id, input.projectId, input.kind, input.html, input.summary, input.plan ? JSON.stringify(input.plan) : null,
-          input.model ?? '', input.promptTokens ?? 0, input.completionTokens ?? 0, input.durationMs ?? 0, input.parentId ?? null, now,
+          id,
+          input.projectId,
+          input.kind,
+          input.html,
+          input.summary,
+          input.plan ? JSON.stringify(input.plan) : null,
+          input.model ?? '',
+          input.promptTokens ?? 0,
+          input.completionTokens ?? 0,
+          input.durationMs ?? 0,
+          input.parentId ?? null,
+          now,
         ],
       );
       return (await api.getVersionMeta(id))!;
@@ -416,13 +514,18 @@ export function createPgStore(client: PgQueryable, options: { autoSchema?: boole
 
     async listVersions(projectId: string): Promise<VersionMetaDTO[]> {
       await ready();
-      const res = await client.query(`SELECT ${VERSION_META_COLUMNS} FROM versions WHERE project_id = $1 ORDER BY number ASC`, [projectId]);
+      const res = await client.query(
+        `SELECT ${VERSION_META_COLUMNS} FROM versions WHERE project_id = $1 ORDER BY number ASC`,
+        [projectId],
+      );
       return res.rows.map(toVersionMeta);
     },
 
     async hasHealChild(versionId: string): Promise<boolean> {
       await ready();
-      const res = await client.query(`SELECT 1 AS hit FROM versions WHERE parent_id = $1 AND kind = 'heal' LIMIT 1`, [versionId]);
+      const res = await client.query(`SELECT 1 AS hit FROM versions WHERE parent_id = $1 AND kind = 'heal' LIMIT 1`, [
+        versionId,
+      ]);
       return res.rows.length > 0;
     },
 
@@ -446,7 +549,9 @@ export function createPgStore(client: PgQueryable, options: { autoSchema?: boole
 
     async getLatestPlan(projectId: string): Promise<PlanDTO | null> {
       await ready();
-      const res = await client.query('SELECT * FROM plans WHERE project_id = $1 ORDER BY version DESC LIMIT 1', [projectId]);
+      const res = await client.query('SELECT * FROM plans WHERE project_id = $1 ORDER BY version DESC LIMIT 1', [
+        projectId,
+      ]);
       return res.rows[0] ? toPlan(res.rows[0]) : null;
     },
 
@@ -460,7 +565,10 @@ export function createPgStore(client: PgQueryable, options: { autoSchema?: boole
       await ready();
       const sets: string[] = [];
       const values: unknown[] = [];
-      const add = (col: string, v: unknown) => { values.push(v); sets.push(`${col} = $${values.length}`); };
+      const add = (col: string, v: unknown) => {
+        values.push(v);
+        sets.push(`${col} = $${values.length}`);
+      };
       if (patch.status !== undefined) add('status', patch.status);
       if (patch.plan !== undefined) add('content_json', JSON.stringify(patch.plan));
       if (patch.editedByUser !== undefined) add('edited_by_user', patch.editedByUser ? 1 : 0);
@@ -472,7 +580,10 @@ export function createPgStore(client: PgQueryable, options: { autoSchema?: boole
 
     async supersedePlans(projectId: string): Promise<void> {
       await ready();
-      await client.query(`UPDATE plans SET status = 'superseded' WHERE project_id = $1 AND status IN ('draft','approved','edited')`, [projectId]);
+      await client.query(
+        `UPDATE plans SET status = 'superseded' WHERE project_id = $1 AND status IN ('draft','approved','edited')`,
+        [projectId],
+      );
     },
 
     async addRun(input: AddRunInput): Promise<RunDTO> {
@@ -480,16 +591,46 @@ export function createPgStore(client: PgQueryable, options: { autoSchema?: boole
       const id = input.id ?? crypto.randomUUID();
       const now = input.now ?? Date.now();
       const row: RunDTO = {
-        id, projectId: input.projectId, runId: input.runId, kind: input.kind, agent: input.agent ?? null,
-        tool: input.tool ?? null, status: input.status ?? 'succeeded', model: input.model ?? null,
-        promptVersion: input.promptVersion ?? '', promptTokens: input.promptTokens ?? 0,
-        completionTokens: input.completionTokens ?? 0, costEst: input.costEst ?? 0, durationMs: input.durationMs ?? 0,
-        ttftMs: input.ttftMs ?? 0, errorCode: input.errorCode ?? null, metaJson: input.metaJson ?? null, createdAt: now,
+        id,
+        projectId: input.projectId,
+        runId: input.runId,
+        kind: input.kind,
+        agent: input.agent ?? null,
+        tool: input.tool ?? null,
+        status: input.status ?? 'succeeded',
+        model: input.model ?? null,
+        promptVersion: input.promptVersion ?? '',
+        promptTokens: input.promptTokens ?? 0,
+        completionTokens: input.completionTokens ?? 0,
+        costEst: input.costEst ?? 0,
+        durationMs: input.durationMs ?? 0,
+        ttftMs: input.ttftMs ?? 0,
+        errorCode: input.errorCode ?? null,
+        metaJson: input.metaJson ?? null,
+        createdAt: now,
       };
       await client.query(
         `INSERT INTO runs (id, project_id, run_id, kind, agent, tool, status, model, prompt_version, prompt_tokens, completion_tokens, cost_est, duration_ms, ttft_ms, error_code, meta_json, created_at)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
-        [row.id, row.projectId, row.runId, row.kind, row.agent, row.tool, row.status, row.model, row.promptVersion, row.promptTokens, row.completionTokens, row.costEst, row.durationMs, row.ttftMs, row.errorCode, row.metaJson, row.createdAt],
+        [
+          row.id,
+          row.projectId,
+          row.runId,
+          row.kind,
+          row.agent,
+          row.tool,
+          row.status,
+          row.model,
+          row.promptVersion,
+          row.promptTokens,
+          row.completionTokens,
+          row.costEst,
+          row.durationMs,
+          row.ttftMs,
+          row.errorCode,
+          row.metaJson,
+          row.createdAt,
+        ],
       );
       return row;
     },
@@ -498,8 +639,14 @@ export function createPgStore(client: PgQueryable, options: { autoSchema?: boole
       await ready();
       const where: string[] = [];
       const values: unknown[] = [];
-      if (opts.projectId) { values.push(opts.projectId); where.push(`project_id = $${values.length}`); }
-      if (opts.runId) { values.push(opts.runId); where.push(`run_id = $${values.length}`); }
+      if (opts.projectId) {
+        values.push(opts.projectId);
+        where.push(`project_id = $${values.length}`);
+      }
+      if (opts.runId) {
+        values.push(opts.runId);
+        where.push(`run_id = $${values.length}`);
+      }
       values.push(opts.limit ?? 200);
       const res = await client.query(
         `SELECT * FROM runs ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY created_at DESC, id DESC LIMIT $${values.length}`,
@@ -520,7 +667,10 @@ export function createPgStore(client: PgQueryable, options: { autoSchema?: boole
         'UPDATE quotas SET used = used + 1, updated_at = $4 WHERE owner = $1 AND day = $2 AND used < $3',
         [owner, day, limitPerDay, now],
       );
-      const row = await client.query('SELECT used, limit_value FROM quotas WHERE owner = $1 AND day = $2', [owner, day]);
+      const row = await client.query('SELECT used, limit_value FROM quotas WHERE owner = $1 AND day = $2', [
+        owner,
+        day,
+      ]);
       return {
         ok: Number(upd.rowCount ?? 0) > 0,
         used: num(row.rows[0]?.used ?? 0),
@@ -548,9 +698,23 @@ export function createPgStore(client: PgQueryable, options: { autoSchema?: boole
       const res = await client.query(
         `INSERT INTO idempotency_keys (owner, key, endpoint, request_hash, resource_id, response_status, response_body, created_at)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (owner, key) DO NOTHING`,
-        [record.owner, record.key, record.endpoint, record.requestHash, record.resourceId, record.responseStatus, record.responseBody, record.createdAt],
+        [
+          record.owner,
+          record.key,
+          record.endpoint,
+          record.requestHash,
+          record.resourceId,
+          record.responseStatus,
+          record.responseBody,
+          record.createdAt,
+        ],
       );
       return Number(res.rowCount ?? 0) > 0;
+    },
+
+    async deleteIdempotency(owner: string, key: string): Promise<void> {
+      await ready();
+      await client.query('DELETE FROM idempotency_keys WHERE owner = $1 AND key = $2', [owner, key]);
     },
 
     async ping(): Promise<void> {

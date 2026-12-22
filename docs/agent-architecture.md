@@ -66,8 +66,8 @@
 | Store | 唯一写库入口（SQLite / Postgres 同一接口与契约测试） | `src/lib/store/*` |
 | API | 参数校验、限流/配额、调用 Orchestrator、返回 SSE | `src/app/api/**` |
 | Workspace / Probe Executor | 计划卡、时间线、预览；隐藏 iframe 探测并回报 `runtime-error` | `src/components/*`、`src/lib/client/probe.ts` |
-| Admin / Debug / Eval | 线上运维台（只读 runs）；调试工具台（按角色预览 / 覆盖 system·user 上下文 → 真实试跑 → 解析与契约校验，不写 runs）；评测脚本（Playwright 探测） | `src/app/admin`、`src/app/debug`、`src/lib/debug/*`、`scripts/eval.mjs` |
-| Frontend Perf Console | 全局浮窗性能调试台：rAF 帧率 / 长任务 / Vitals / 资源 / 内存 + 事件总线事故包 + 可见预览 iframe 的 postMessage 探针采样（参考 ai3d-lab-demo） | `src/lib/perf/*`、`src/components/perf/*` |
+| Admin / Debug / Eval | 线上运维台（只读 runs）；调试工具台（Trace 调试：按 `traceId = runId` 追踪一次动作的 span 链路 + 重建上下文并带入试跑；模板调试：按角色预览 / 覆盖 system·user 上下文 → 真实试跑 → 解析与契约校验；不写 runs）；评测脚本（Playwright 探测） | `src/app/admin`、`src/app/debug`、`src/lib/debug/*`、`scripts/eval.mjs` |
+| Frontend Perf Console | 全局浮窗 Web 性能调试：rAF 帧率 / 长任务 / Vitals / 资源 / 内存 + 事件总线事故包 + 可见预览 iframe 的 postMessage 探针采样（参考 ai3d-lab-demo） | `src/lib/perf/*`、`src/components/perf/*` |
 
 ## 4. 一次创建（review 模式）的时序
 
@@ -135,7 +135,7 @@
 | 唯一写者 & 代际 | 状态迁移 CAS：`UPDATE projects SET status=?, active_run_id=? WHERE id=? AND status=? AND active_run_id=?`，rowcount=1 才生效；`active_run_id` 即 fencing token，旧 worker 的写入落空 | 租约 + 心跳 + worker 池（v1.2） |
 | 状态机 & 终态 | 每次用户动作 = 1 个 `runId`，run 终态 `succeeded / failed / cancelled` 无出边；非法转移 409 `STATE_CONFLICT`；重复事件返回当前资源 | — |
 | 幂等 | `Idempotency-Key`（客户端生成、重试复用）+ `idempotency_keys` `UNIQUE(owner, key)`：同键同 body 重放首次响应（`Idempotent-Replayed: 1`），同键不同 body → 409 `IDEMPOTENCY_CONFLICT`；覆盖 `POST /projects`、`POST /plan` | 其余写接口按需扩（v1.x） |
-| 错误信封 & 失败矩阵 | HTTP 与 SSE 统一 `{ error: { code, message, retryable, traceId } }`；400 / 422 / 401·403·404 / 409 / 429（`Retry-After`）/ 500；每行错误对应一条状态转移 + 一个用例 | — |
+| 错误信封 & 失败矩阵 | HTTP 与 SSE 统一 `{ error: { code, message, retryable, traceId } }`，run 启动后 `traceId = runId`（与 runs 同链路，可进 `/debug?trace=`）；400 / 422 / 401·403·404 / 409 / 429（`Retry-After`）/ 500；每行错误对应一条状态转移 + 一个用例 | — |
 | 崩溃恢复 | 无队列：reaper（读时惰性 + 可选定时）把超时非终态 CAS 置 `error(INTERRUPTED)`；LLM 超时 / 断流视为结果未知，**不自动重发**，由用户重试（新 run）；配额准入 hold → 失败 / 取消 / 中断按 run 终态 CAS 返还一次 | job 表 + 租约 + sweep + 步骤账本（v1.2） |
 | 断线 / 审批 | 审批门拆两段请求；SSE 是投影，刷新回表；`awaiting_approval` 有 `plans.expires_at`（7 天）过期 → `CONFIRM_EXPIRED` | SSE seq + `Last-Event-ID` 续传（v1.2） |
 | 计费 / 配额 | v1.0 只有每日生成配额：准入 hold → 成功 settle / 失败、取消、中断 refund（终态 CAS 幂等）；`runs.cost_est` 只记账 | Credits 账本 hold/settle/refund + 对账（v1.2） |
@@ -148,6 +148,25 @@
 | 缓存 / 读副本 | 不使用（v1.0）；权威状态不进缓存 | 只缓存可重建读视图（v1.4） |
 
 > 原则：状态与错误码一律以**事实源 + CAS + 唯一约束**兜底，不靠前端 disabled、不靠提示词；失败必须有 `code + retryable + traceId` 以及确定的状态与补偿。
+
+### 7.2 数据模型与库表设计（v1.0）
+
+**双驱动**：本地默认 SQLite（`node:sqlite`，`./data/app.db`），线上配 `DATABASE_URL` 切 PostgreSQL（`pg` Pool）；同一 `Store` 接口（[`src/lib/store/types.ts`](../src/lib/store/types.ts)）+ 共享契约测试（SQLite / PGlite 同一套断言）保证行为一致。完整字段、跨驱动类型映射与取舍见 [立项文档 §5 数据模型与库表设计 / 关键取舍](nucleus-v1.0-立项文档.md)。
+
+| 表 | 作用 | 主键 / 约束 | 关键字段 |
+|---|---|---|---|
+| `schema_migrations` | 迁移版本 | PK `version` | `applied_at`（当前 `001_v1_0`） |
+| `projects` | 项目状态机 + 发布指针 | PK `id`；`slug` UNIQUE；CAS 匹配 `status + active_run_id` | `owner`, `is_seed`, `title`, `initial_prompt`, `status`, `current_version_id`, `active_run_id`（fencing）, `publish_mode`, `published_version_id`, `created_at`, `updated_at` |
+| `plans` | 计划版本（审批门） | PK `id`；`UNIQUE(project_id, version)` | `status`（draft / approved / edited / superseded / expired）, `content_json`, `edited_by_user`, `approved_at`, `expires_at` |
+| `messages` | 对话 / 事件流水 | PK `id`；INDEX `(project_id, created_at)` | `role`, `kind`, `content`, `version_id` |
+| `versions` | HTML 整文件版本树 | PK `id`；`UNIQUE(project_id, number)` | `kind`（initial / edit / heal）, `html`, `summary`, `plan_json`, `model`, tokens, `duration_ms`, `parent_id` |
+| `runs` | LLM / 工具 trace（append-only） | PK `id`；INDEX `(project_id, created_at)`、`(run_id)` | `run_id`, `kind`, `agent`, `tool`, `status`, `model`, `prompt_version`, tokens, `cost_est`, `duration_ms`, `ttft_ms`, `error_code`, `meta_json` |
+| `quotas` | owner 每日生成配额 | PK `(owner, day)` | `used`, `limit_value`, `updated_at`（UTC `YYYY-MM-DD`） |
+| `idempotency_keys` | 幂等键 + 响应重放 | PK `(owner, key)` | `endpoint`, `request_hash`, `resource_id`, `response_status`, `response_body`, `created_at` |
+
+- 关联（应用层维护，无 DB 外键）：`projects 1—N plans / messages / versions / runs`；`projects.current_version_id` / `published_version_id → versions.id`；`versions.parent_id → versions.id`（edit / heal 版本链）；`deleteProject` 手动级联删除项目数据。
+- 通用约定：ID 为应用层 UUID；时间戳统一 epoch ms；枚举 TEXT、TS 类型约束；JSON 字段序列化为文本；`runs.meta_json` 只存摘要不存 prompt 全文与密钥；`versions` 只增不删，回滚 / 发布只切 `projects` 指针。
+- 迁移：`scripts/migrate.ts`（`pnpm db:migrate`）+ `schema_migrations`；expand（CREATE IF NOT EXISTS / ADD COLUMN）、只增不删、幂等；运行时 `autoSchema: false` 只校验版本，**生产不自动建表 / 改 schema**；新增查询 / 表必须同时改 SQLite、Postgres、迁移脚本与共享契约测试。
 
 ## 8. 部署拓扑
 

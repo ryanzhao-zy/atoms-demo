@@ -12,14 +12,14 @@
 
 ## 速览 · 给评审的一页
 
-**一句话**：Nucleus 是一个 Atoms 风格的 AI 应用生成原型；v1.0「Golden Path」把主链路从「能生成」推进到「**可信交付**」——模型负责决策，工程负责确定性执行，观测负责上线后的迭代。
+**一句话**：Nucleus 是一个 Atoms 风格的 AI 应用生成原型；v1.0「Golden Path」——模型负责决策，工程负责确定性执行，观测负责上线后的迭代；渐进式交付基石，锁定不变契约，后续版本可基于此基础迭代。
 
-**状态图例**：〔已交付〕v0.9 基线，已实现并经测试 / 实测验证 · 〔本期目标〕v1.0 交付范围，通过 §7 DoD 后转为已交付 · 〔后续〕v1.x / v2.0 路线。产品体验与前端架构两维由本期补充，本稿先略。
+**与 Atoms 的关系**：不是功能平替，而是对「AI 应用生成的可信交付链路」做的一次**垂直切片**——保留能证明「每一步可解释、可恢复、可度量」的最小闭环，主动放弃功能广度。每项取舍（备选 / 代价 / 验证证据 / 升级触发）见 §5「关键取舍」。
 
 | 要点 | 内容 |
 |---|---|
 | 为什么做 | Atoms 的 0→1 分三段：可信主链路 → 平台能力 → 商业化与增长。v1.0 只做第一段：让每一步可解释、可恢复、可度量。 |
-| 怎么做 | 受约束的多 Agent（Mike 分诊 / Emma 规划 / Bob 蓝图 / Alex 构建 / Healer 修复 / editor 迭代）+ 自研轻量 Orchestrator + 5 个确定性工具 + 单文件 HTML + 同步 SSE + 双驱动存储 + 客户端隐藏 iframe 探测。 |
+| 怎么做 | 受约束的多 Agent（Mike 分诊 / Emma 规划 / Bob 蓝图 / Alex 构建 / Healer 修复 / editor 迭代）+ 自研轻量 Orchestrator + 5 个确定性工具 + 单文件 HTML + 同步 SSE + 双驱动存储 + 客户端隐藏 iframe 探测（架构图见 §0，主链路时序见 §5）。 |
 | 本期交付 | G1 主链路（含审批门与 latest / pinned 发布）· G2 角色化编排与结构化契约 · G3 契约校验、运行时探测、自愈熔断、护栏与 API 硬化 · G4 runs → `/admin` → eval → 调优反哺。 |
 | 怎么验证 | 红线 / 目标 DoD / 加分项分层（§7）；SLO 可量化（§2）；eval before / after 记录（§8）。 |
 | 个人贡献边界 | 见下方。 |
@@ -31,7 +31,7 @@
 | 产品体验 | 角色化 AI 团队分工、可编辑计划卡与审批门、流式构建、隔离预览、发布 latest / pinned、`/admin` 线上运维台 | 本期补充（产品体验专节） | 待补：E2E 截图、2 分钟演示录屏 |
 | 前后端实现（前端架构） | 三栏工作台与版本时间线、SSE 消费状态机、第二 origin 预览沙箱、bridge 探测握手 | 本期补充（前端架构专节） | 待补：E2E 用例、组件与状态边界说明 |
 | 后端实现 | 7 状态机 + CAS fencing、幂等键 + 响应重放、统一错误信封、配额 hold / 返还、产物契约校验、探测 → 自愈闭环 | §2 G2–G3、§5（状态机 / 数据模型 / 兜底矩阵）、§7 | 单测与契约测试、smoke、E2E（SQLite + Postgres）、runs 记录 |
-| 系统架构 | 受约束多 Agent + 自研 Orchestrator；模型注册表与阶段路由；契约冻结（只加不改）；选型候选与换框架触发条件 | §1、§2、§5、ADR-001、ADR-002、[agent-architecture.md](agent-architecture.md) | ADR、契约测试、选型表 |
+| 系统架构 | 受约束多 Agent + 自研 Orchestrator；模型注册表与阶段路由；契约冻结（只加不改）；选型候选与换框架触发条件 | §0 系统架构图、§1、§2、§5（含主链路时序图）、ADR-001、ADR-002、[agent-architecture.md](agent-architecture.md) | ADR、契约测试、选型表 |
 | 云端部署 | Vercel + Neon（**实际落地：Render + Neon**，见 §5）；第二域名作预览 origin；`/api/health/live` 与 `/api/health/ready` 探针；显式 migration；Docker Compose 备选；外部依赖降级 | §5「云端部署与运维」、§6 | 线上 `https://nucleus-atoms-demo.onrender.com/api/health/ready`（`db=postgres`）、迁移记录、上线检查清单 |
 | 上线后的性能迭代 | runs 埋点 → `/admin` 线上运维台 → eval（10 条固定 prompts）→ 至少 1 轮 before / after 调优 | §2 G4、§8「性能迭代记录」 | eval 报告、线上运维台截图、调优记录表 |
 
@@ -75,6 +75,89 @@ Atoms 的 0→1 是三段路：**可信主链路 → 平台能力（Race / Visua
 
 **本期边界（〔后续〕）**：Race Mode、Visual Editor、Cloud 托管数据、Credits 账本、Discover/Remix 等平台能力**不在默认路径**，列为 P1 可选实验与 v1.x 范围（§9）。
 
+### 系统架构图（v1.0）
+
+```mermaid
+flowchart TB
+  subgraph Client["客户端 · Next.js App Router（React 19）"]
+    Home["Home 首页<br/>创建 · review / fast"]
+    Workspace["Workspace 工作台<br/>对话 · 计划审批卡 · 版本时间线 · 预览"]
+    Probe["Probe Executor<br/>隐藏 iframe · 第二 origin + bridge · 2.5s"]
+    Published["发布页 /p/slug"]
+    Console["运维台 /admin · 调试工具台 /debug"]
+  end
+
+  subgraph API["API 层 · Route Handlers（Node runtime）<br/>参数校验 · 幂等 / 授权 · 限流 / 配额 · SSE"]
+    ProjectsAPI["/api/projects<br/>创建 → 规划"]
+    PlanAPI["/api/projects/:id/plan<br/>approve / edit / replan"]
+    ProbeAPI["/api/projects/:id/probe<br/>探测结果回报"]
+    OpsAPI["/api/projects/:id/messages · heal · rollback · publish"]
+    RawAPI["/api/versions/:id/raw<br/>bridge=1 / 0"]
+    AdminAPI["/api/admin/runs · /api/debug/*<br/>/api/health/live · ready"]
+    Reliability["幂等键 · 限流 · 配额 · reaper<br/>idempotency.ts / rate-limit.ts / reaper.ts"]
+  end
+
+  subgraph Core["编排层 · 唯一编排器 + 受约束多 Agent"]
+    Orchestrator["Orchestrator<br/>7 状态机 · CAS + active_run_id fencing<br/>runPlanning / runBuild / runReplan / runEdit<br/>runProbeResult / runManualHeal / finalizeFailure"]
+    Registry["Agent 注册表 + 工具白名单<br/>Mike · Emma · Bob · Alex · Editor · Healer"]
+    Verify["确定性校验 html.validate<br/>9 项契约 + 截断检测<br/>重试 ≤1 · 自愈 ≤1 / 版本"]
+  end
+
+  subgraph LLM["模型层"]
+    Router["模型注册表 + 阶段路由<br/>fast：triage / plan / blueprint<br/>coder：build / edit / heal"]
+    Provider["OpenAI 兼容 Provider / Mock Provider<br/>流式输出 · usage · 超时 · 不自动重发"]
+  end
+
+  subgraph Store["存储层 · Store 统一异步接口（双驱动平权）"]
+    Schema["projects · plans · messages · versions<br/>runs · quotas · idempotency_keys"]
+    SQLite[("SQLite · node:sqlite")]
+    Postgres[("PostgreSQL · pg Pool")]
+  end
+
+  subgraph Runtime["运行环境与外部"]
+    PreviewOrigin["第二 origin 预览沙箱<br/>sandbox iframe · 原生 localStorage"]
+    Eval["scripts/eval.mjs<br/>10 条固定 prompts + Playwright 探测"]
+  end
+
+  Home --> ProjectsAPI
+  Home --> Workspace
+  Workspace --> PlanAPI
+  Workspace --> ProbeAPI
+  Workspace --> OpsAPI
+  Probe --> ProbeAPI
+  Console --> AdminAPI
+
+  ProjectsAPI --> Reliability
+  PlanAPI --> Reliability
+  Reliability --> Schema
+
+  ProjectsAPI --> Orchestrator
+  PlanAPI --> Orchestrator
+  ProbeAPI --> Orchestrator
+  OpsAPI --> Orchestrator
+
+  Orchestrator --> Registry
+  Orchestrator --> Router
+  Router --> Provider
+  Orchestrator --> Verify
+  Orchestrator -->|读写状态 / 版本 / runs| Schema
+  AdminAPI --> Schema
+
+  Schema --- SQLite
+  Schema --- Postgres
+
+  Workspace -->|iframe src| PreviewOrigin
+  Published -->|iframe src| PreviewOrigin
+  Probe -->|隐藏 iframe bridge=1| PreviewOrigin
+  PreviewOrigin -->|GET raw| RawAPI
+  Eval -->|POST probe| ProbeAPI
+
+  Orchestrator -.->|SSE 事件流 v1| Workspace
+  Orchestrator -.->|SSE 事件流 v1| Home
+```
+
+> 图 1：v1.0 分层架构。实线为调用 / 请求方向，虚线为 SSE 事件投影；三条边界要在评审时盯住——**密钥与模型调用只在服务端**、**Store 是唯一事实源（SQLite / Postgres 双驱动平权）**、**生成物只在第二 origin 的 sandbox iframe 里运行**。组件与契约细节见 [agent-architecture.md](agent-architecture.md) 与 [ADR-002](adr/ADR-002-agent-progressive-delivery-contracts.md)。
+
 ---
 
 ## 1. 技术方案选项（当前选型）〔本期目标〕
@@ -87,7 +170,7 @@ Atoms 的 0→1 是三段路：**可信主链路 → 平台能力（Race / Visua
 | 运行时探测 | 客户端隐藏 iframe + bridge（默认）；服务端 Playwright；不探测 | **客户端探测**：Serverless 无 Chromium、零额外依赖；`probe_request` → 隐藏 iframe 2.5s → `POST /probe`；超时 `pass-with-warning`；eval 用 Playwright |
 | 生成物形态 | 单文件 HTML；多文件 React/Vite + 沙箱构建；生成后端 + DB | **单文件 HTML**：可运行率高、可回滚、可 iframe 预览；多文件工程与后端生成放 v2.0 |
 | 编排执行模型 | 同步 SSE（一次请求内完成）；任务队列 + worker + SSE 订阅 | **同步 SSE** + 审批门拆两段请求（规划 / 构建），落在 300s 内；队列与断线续传留 v1.2（`jobs` 契约预留） |
-| 状态与存储 | SQLite；PostgreSQL；双驱动 `Store` | **双驱动**：本地 SQLite 零依赖，线上 `DATABASE_URL` 切 Postgres；同一份契约测试；新增 `plans` / `runs` / `quotas` |
+| 状态与存储 | A 全 PostgreSQL；B 全 SQLite；C 双驱动 `Store`（本地 SQLite / 线上 Postgres） | **C 双驱动**：本地默认 SQLite（`node:sqlite`，零依赖、可离线、开箱即跑），线上 `DATABASE_URL` 切 PostgreSQL（`pg` Pool，Neon）；同一 `Store` 接口 + 共享契约测试（SQLite 与 PGlite 真实 PG 引擎跑同一份断言）保证两端行为一致；代价是每条查询 / 迁移双实现 + 契约同步，换本地零配置与线上可扩展；新增 `plans` / `runs` / `quotas` |
 | 模型接入 | 单模型直连；OpenAI 兼容 + 模型注册表 + 阶段路由 + Mock | **注册表 + 阶段路由（默认单模型）**：fast / coder 角色可由 env 指向不同模型（均走 OpenAI 兼容端点）；未配置 `LLM_MODEL_FAST` 时 fast 回退 `LLM_MODEL`，全部阶段单模型 `qwen3.8-flash`；显式配置后启用快慢分流；Mock 回退（无 Key 可跑全流程） |
 | 预览隔离 | 第二 origin + iframe sandbox；srcdoc + storage shim；同源 iframe | **第二 origin**：生成应用可用原生 localStorage，且拿不到宿主 DOM / Cookie（本地 localhost↔127.0.0.1，线上 `NEXT_PUBLIC_PREVIEW_ORIGIN`） |
 | 部署 | Vercel + Neon；Docker Compose；单机 SQLite 卷 | **默认 Vercel + Neon**（第二域名做预览 origin）；备选 Docker Compose / 单机卷。拓扑、环境变量与发布顺序见 §5「云端部署与运维」 |
@@ -116,7 +199,7 @@ Atoms 的 0→1 是三段路：**可信主链路 → 平台能力（Race / Visua
 
 ### G3 · 确定性执行：契约、护栏、可恢复
 
-- **状态机与唯一写者**：`planning → awaiting_approval → building → verifying → healing → ready / error`，出口收敛；每次用户动作分配 `runId`（fencing token，与 `runs` 表的关系见 §5「数据模型变更」），迁移 CAS 匹配 `status + active_run_id`（rowcount=1 才生效），run 终态无出边，非法转移 409；非终态超 10 分钟由 reaper 置 `error(INTERRUPTED)`；
+- **状态机与唯一写者**：`planning → awaiting_approval → building → verifying → healing → ready / error`，出口收敛；每次用户动作分配 `runId`（fencing token，与 `runs` 表的关系见 §5「数据模型与库表设计」），迁移 CAS 匹配 `status + active_run_id`（rowcount=1 才生效），run 终态无出边，非法转移 409；非终态超 10 分钟由 reaper 置 `error(INTERRUPTED)`；
 - **产物契约校验**：9 项确定性检查 + `finish_reason=length` 截断检测；不通过时把 `VerifyReport` 回灌给模型，由模型决定修复方案（重试 ≤1 次由 harness 封顶）；
 - **运行时探测 + 自愈**：构建完成后 SSE `probe_request` → 客户端隐藏 iframe（第二 origin + bridge）探测 2.5s → `POST /api/projects/:id/probe`；有错 → 把错误回灌给 Healer，由模型决定修复（每版本 ≤1 次，harness 熔断）→ 复验；
 - **护栏、配额与授权**：IP 限流、全站日上限、每日生成配额（准入 hold → 失败/取消/中断按 runId 幂等返还）、对象级授权（写接口校验 owner，跨 owner 404）、超时可取消、中文错误映射；
@@ -214,6 +297,72 @@ Race（默认路径）、Visual Editor、Cloud Lite、Credits 账本、Discover/
 
 ## 5. 关键设计 〔本期目标〕（基于〔已交付〕v0.9 基础）
 
+### 主链路时序图（Golden Path · review 模式）
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor U as 用户（Home / Workspace）
+  participant P as Probe Executor（隐藏 iframe · 第二 origin）
+  participant API as API 层（Route Handler）
+  participant O as Orchestrator
+  participant A as 模型角色（Mike / Emma / Bob / Alex / Healer / Editor）
+  participant S as Store（SQLite / Postgres）
+
+  Note over U,S: 请求 1 · 创建与规划（review 默认；fast 自动批准并在同一请求内继续构建）
+  U->>API: POST /api/projects {prompt, mode}（Idempotency-Key）
+  API->>S: 幂等检查 · 限流 · 配额 hold · createProject（planning，active_run_id=runId）
+  API->>O: runPlanning（runId）
+  O->>A: Mike 分诊 → TriageResult
+  O-->>U: SSE project · stage · triage
+  O->>A: Emma 计划 → Plan（complex 时追加 Bob 蓝图）
+  O->>S: plans（draft）· runs（triage / plan）· CAS planning→awaiting_approval
+  O-->>U: SSE plan_draft · done（awaiting_approval）
+
+  Note over U,S: 请求 2 · 审批门 → 构建（replan 回到规划；fast 跳过本段审批步骤）
+  U->>API: POST /api/projects/:id/plan {action=approve / edit / replan}
+  API->>S: 校验 awaiting_approval 与计划未过期 · CAS → building / planning（新 runId）
+  API->>O: runBuild（runId），replan 为 runReplan
+  O-->>U: SSE plan_approved
+  O->>A: Alex 流式生成 HTML
+  A-->>U: SSE delta
+  O->>O: html.validate（9 项契约 + 截断检测）
+  alt 静态校验存在 blocker 且重试未满 1 次
+    O->>A: 回灌 VerifyReport → 模型修复（≤1 次）
+  end
+  O->>S: versions（候选版本）· runs（build / validate）· CAS building→verifying
+  O-->>U: SSE verify（static）· probe_request（versionId, windowMs=2500）· done（verifying）
+
+  Note over U,S: 请求 3 · 客户端运行时探测 → 自愈（每版本 ≤1 次）
+  U->>P: 加载 /api/versions/:id/raw?bridge=1（隐藏 iframe · 2.5s）
+  P->>P: 采集 runtime-error（忽略 ResizeObserver 噪音）
+  P->>API: POST /api/projects/:id/probe {versionId, ok, issues}
+  API->>O: runProbeResult（versionId, ok, issues）
+  O->>S: runs（probe）
+  O-->>U: SSE verify（probe）
+  alt 探测 ok
+    O->>S: CAS verifying→ready（current_version_id=候选版本）
+    O-->>U: SSE version · done（ready）
+  else 运行时错误且该版本未自愈过（hasHealChild=false）
+    O->>S: CAS verifying→healing
+    O->>A: Healer（当前 HTML + 错误回灌）→ 修复产物
+    O->>O: html.validate（heal）
+    O->>S: versions（heal，parent=候选版本）· runs（heal / validate）· CAS healing→verifying
+    O-->>U: SSE heal（ok=true）· probe_request（再次探测）
+  else 自愈预算耗尽（heal 版本 / 已有 heal 子版本）
+    O->>S: CAS → ready（保留旧版本）或 error（无旧版本，返还配额）
+    O-->>U: SSE heal（ok=false）· error（HEAL_BUDGET_EXHAUSTED）· done
+  end
+
+  Note over U,S: 请求 4 · 迭代 / 回滚 / 发布 / 观测
+  U->>API: POST /api/projects/:id/messages {content} → Editor 迭代（复用校验→探测→自愈）
+  U->>API: POST /api/projects/:id/rollback 或 /publish {mode=latest / pinned}
+  API->>S: 更新 current_version_id / publish_mode / published_version_id
+  U->>API: GET /api/admin/runs（ADMIN_TOKEN）→ 读 runs 指标与明细
+```
+
+> 图 2：主链路完整时序（review 模式）。要点：**审批门拆两段请求**（规划 / 构建，各落在 300s 内）；**fencing**（每次用户动作生成新 `runId` 写入 `active_run_id`，状态迁移用 CAS `status + active_run_id` 保证唯一写者）；**有界修复**（静态校验 ≤1 次回灌、运行时自愈 ≤1 次/版本）；**迭代 / 回滚 / 发布**（`/messages` 复用同一 校验→探测→自愈 闭环；`/rollback` 只切 `current_version_id` 不删历史；`/p/[slug]` 按 `publish_mode` 读 pinned 版本或 current）。`fast` 模式在请求 1 内自动批准并直接进入构建。
+
 ### 编排状态机（〔本期目标〕）
 
 ```
@@ -249,19 +398,60 @@ Race（默认路径）、Visual Editor、Cloud Lite、Credits 账本、Discover/
 - 预留（v1.x）：`race_started / candidate_delta / candidate_scored / race_adopted`、`credits`、`job_resumed`；
 - 消费端忽略未知事件 / 字段 / 枚举值。
 
-### 数据模型变更（〔本期目标〕）
+### 数据模型与库表设计（〔本期目标〕）
 
-| 表 / 字段 | 关键字段 |
-|---|---|
-| `plans`（新增） | id, project_id, version, status(`draft`/`approved`/`edited`/`superseded`/`expired`), content_json, edited_by_user, created_at, approved_at, expires_at |
-| `runs`（新增） | id, project_id, run_id, kind(`triage`/`plan`/`build`/`edit`/`heal`/`validate`/`probe`/`retry`), agent, tool, status, model, prompt_version, prompt_tokens, completion_tokens, cost_est, duration_ms, ttft_ms, error_code, meta_json, created_at |
-| `idempotency_keys`（新增） | owner, key, endpoint, request_hash, resource_id, response_status, response_body, created_at；`UNIQUE(owner, key)` |
-| `quotas`（新增） | owner, day, used, limit, updated_at（准入 hold → 失败/取消/中断按 run 终态 CAS 返还一次） |
-| `projects`（新增列） | `active_run_id`（fencing token）, `publish_mode`(`latest`/`pinned`), `published_version_id`, `status` 7 状态 |
+**存储选型（双驱动）**：本地默认 **SQLite**（`node:sqlite`，`DATABASE_PATH=./data/app.db`，WAL 模式），线上配置 `DATABASE_URL`（兼容 `POSTGRES_URL`）切 **PostgreSQL**（`pg` Pool，线上 Render + Neon）。两套驱动实现同一个异步 `Store` 接口（[store/types.ts](../src/lib/store/types.ts) → [store/sqlite.ts](../src/lib/store/sqlite.ts) / [store/pg.ts](../src/lib/store/pg.ts)），由**同一份共享契约测试**（SQLite 与 PGlite 真实 PG 引擎跑同一套断言）保证行为一致；为什么不做全 Postgres / 全 SQLite 的取舍与升级触发见 §5「关键取舍」中的存储焦点决策。当前本地 `.env.local` 未填 `DATABASE_URL` → 使用 `./data/app.db`；线上配置 `DATABASE_URL` → Neon Postgres；两库数据互不相通。
 
-**runId 约定**：`runId` 是每次用户动作（创建 / 批准 / 迭代 / 重试 / 手动修复）由 orchestrator 分配的唯一令牌，同时写入 `projects.active_run_id` 作为 fencing token；`runs` 表每行是一个步骤（step：一次 LLM 调用、一次校验、一次探测或一次重试），`runs.run_id` 指向所属 run——一个 run 对应 N 行 runs，`runs.id` 只是步骤主键。索引建议：`runs(run_id)`、`runs(project_id, created_at)`、`runs(kind, created_at)`、`plans(project_id, version)`。
+**通用约定**：主键 `id` 为应用层生成的 UUID（`crypto.randomUUID()`）；时间戳全部为 epoch ms（SQLite `INTEGER` / PG `BIGINT`，读出为 `number`）；枚举以 `TEXT` 存、TS 类型约束；JSON 字段（`content_json` / `plan_json` / `meta_json`）以序列化字符串存、映射层 `JSON.parse/stringify`；**不建数据库级外键**，关联由应用层维护（`deleteProject` 手动级联删除该项目的 messages / versions / plans / runs）；全部 SQL 参数化。
 
-新表/列在 SQLite 与 Postgres 双驱动同步实现，纳入 `store.test.ts` 共享契约；变更经 `scripts/migrate.ts`（`pnpm db:migrate`）显式执行（`schema_migrations` 版本表，expand/contract，只增不删）；**生产不自动建表 / 改 schema**，启动只校验版本。
+```mermaid
+erDiagram
+  projects ||--o{ plans : project_id
+  projects ||--o{ messages : project_id
+  projects ||--o{ versions : project_id
+  projects ||--o{ runs : project_id
+  projects }o--o| versions : current_version_id
+  projects }o--o| versions : published_version_id
+  versions ||--o{ versions : "parent_id (edit / heal)"
+```
+
+#### 8 张表总览
+
+| 表 | 作用 | 主键 | 关键约束 / 索引 |
+|---|---|---|---|
+| `schema_migrations` | 迁移版本登记 | `version` | — |
+| `projects` | 项目主表：状态机、发布指针、fencing token | `id` | `slug` UNIQUE；状态迁移按 `status + active_run_id` 做 CAS |
+| `plans` | 计划版本化（审批门） | `id` | `UNIQUE(project_id, version)` |
+| `messages` | 对话 / 事件流水 | `id` | `INDEX(project_id, created_at)` |
+| `versions` | 产物快照（HTML 整文件版本树） | `id` | `UNIQUE(project_id, number)`、`INDEX(project_id, number)` |
+| `runs` | LLM / 工具调用 trace（append-only） | `id` | `INDEX(project_id, created_at)`、`INDEX(run_id)` |
+| `quotas` | 每 owner 每日生成配额 | `(owner, day)` | 复合主键；`day` 为 UTC `YYYY-MM-DD` |
+| `idempotency_keys` | 幂等键 + 响应重放 | `(owner, key)` | 复合主键（`UNIQUE(owner, key)` 即幂等锁） |
+
+#### 表字段设计
+
+- **`schema_migrations`**：`version`（PK，当前 `001_v1_0`）、`applied_at`（ms）。运行时只校验当前版本是否存在，不自动建表 / 改 schema。
+- **`projects`**：`id`、`slug`（UNIQUE，发布短链）、`owner`（匿名 owner UUID，种子项目为 `seed`）、`is_seed`（0/1）、`title`、`initial_prompt`、`status`（7 状态：`planning / awaiting_approval / building / verifying / healing / ready / error`，`racing` 预留）、`current_version_id`（当前生效版本）、`active_run_id`（**fencing token**：每次用户动作的新 `runId`；CAS 同时匹配 `status + active_run_id`，rowcount=1 才是唯一写者）、`publish_mode`（`latest / pinned`）、`published_version_id`（pinned 固定版本）、`created_at`、`updated_at`。
+- **`plans`**：`id`、`project_id`、`version`（项目内递增，`UNIQUE(project_id, version)`）、`status`（`draft / approved / edited / superseded / expired`）、`content_json`（`Plan` + 可选 `blueprint`）、`edited_by_user`（0/1）、`created_at`、`approved_at`、`expires_at`（默认 7 天，过期 → `expired` + 项目 `error(CONFIRM_EXPIRED)`）；每轮规划 `MAX(version)+1` 新建，旧计划 `superseded`。
+- **`messages`**：`id`、`project_id`、`role`（`user / assistant`）、`kind`（`prompt / edit / heal / plan / result`）、`content`、`version_id`（可选）、`created_at`；索引 `(project_id, created_at)`，供工作台时间线按序读取。
+- **`versions`**：`id`、`project_id`、`number`（项目内递增，`UNIQUE(project_id, number)`；单条 `INSERT ... SELECT COALESCE(MAX(number),0)+1` 原子分配）、`kind`（`initial / edit / heal`）、`html`（完整单文件快照）、`summary`、`plan_json`、`model`、`prompt_tokens`、`completion_tokens`、`duration_ms`、`parent_id`（版本链：`edit` 指向被改版本、`heal` 指向被修复版本；`hasHealChild(parent_id)` 判自愈预算）、`created_at`；回滚 / 发布只切 `projects` 指针，不删历史。
+- **`runs`**：`id`（步骤主键）、`project_id`、`run_id`（一次用户动作的令牌，一个 run 对 N 行 steps）、`kind`（`triage / plan / build / edit / heal / validate / probe / retry`）、`agent`、`tool`、`status`（`succeeded / failed / cancelled`）、`model`、`prompt_version`、`prompt_tokens`、`completion_tokens`、`cost_est`、`duration_ms`、`ttft_ms`、`error_code`、`meta_json`（只存摘要，不存完整 prompt 与密钥）、`created_at`；`/admin` 与 `scripts/eval.mjs` 读同一份 runs。
+- **`quotas`**：`owner` + `day`（复合 PK）、`used`、`limit_value`、`updated_at`；准入用 `INSERT ... ON CONFLICT DO UPDATE` + `UPDATE ... SET used = used + 1 WHERE used < limit` 原子判断扣减，失败 / 取消 / 中断 `refundQuota` 减 1（不低于 0）；v1.0 无 runId 维度账本（简化，账本对账留 v1.2）。
+- **`idempotency_keys`**：`owner` + `key`（复合 PK）、`endpoint`、`request_hash`（请求体 SHA-256）、`resource_id`、`response_status`、`response_body`、`created_at`；生命周期 = 只读检查 → 准入 → `INSERT` 原子占位 → 执行；资源创建失败 `DELETE` 回滚；`response_body` 为资源指针 JSON（`{ projectId, slug, replayed: true }`，SSE 流不可重放）；覆盖 `POST /projects`、`POST /project/:id/plan`。
+
+**runId 约定**：`runId` 是每次用户动作（创建 / 批准 / 迭代 / 重试 / 手动修复）由 orchestrator 分配的唯一令牌，同时写入 `projects.active_run_id` 作为 fencing token；`runs` 表每行是一个步骤（一次 LLM 调用、一次校验、一次探测等），`runs.run_id` 指向所属 run——一个 run 对应 N 行 runs，`runs.id` 只是步骤主键。**已建索引**：`plans(project_id, version)`（唯一）、`messages(project_id, created_at)`、`versions(project_id, number)`（唯一 + 普通）、`runs(project_id, created_at)`、`runs(run_id)`；**后续可加**：`runs(kind, created_at)`、`projects(owner, updated_at)`、`projects(is_seed, updated_at)`。
+
+#### 跨驱动类型映射与一致性保障
+
+| 逻辑类型 | SQLite | PostgreSQL | 说明 |
+|---|---|---|---|
+| 文本 / 枚举 / JSON / UUID | `TEXT` | `TEXT` | JSON 序列化为字符串，应用层解析 |
+| 时间戳（ms） | `INTEGER` | `BIGINT` | 读出统一转为 `number` |
+| 计数 / 布尔 | `INTEGER` | `INTEGER` | 布尔用 0 / 1 |
+| 成本估算 | `REAL` | `DOUBLE PRECISION` | `runs.cost_est` |
+
+- **双驱动平权**：新增查询必须同时在 `sqlite.ts` 与 `pg.ts` 实现，并在 [store/store.test.ts](../src/lib/store/store.test.ts) 的共享契约里覆盖（CRUD、CAS、版本号 / 计划号唯一递增、messages / runs、配额 hold / refund、幂等占位 / 删除回滚、reaper 回收、级联删除）；smoke 与 E2E 在两端验证（本地 `pnpm pg:test-server` + `DATABASE_URL` 可跑 PG 链路；PGlite socket 并发下 `PG_POOL_MAX=1` 更稳）。
+- **迁移纪律**：变更经 `scripts/migrate.ts`（`pnpm db:migrate`）显式执行——幂等建表 / 补列（expand，只增不删）+ 登记 `schema_migrations`；**生产不自动建表 / 改 schema**，运行时 `autoSchema: false` 启动校验版本（SQLite 启动即校验，Postgres 首次使用时校验），未迁移直接报错。
 
 ### 云端部署与运维（〔本期目标〕）
 
@@ -350,14 +540,69 @@ Race（默认路径）、Visual Editor、Cloud Lite、Credits 账本、Discover/
 
 ### 关键取舍（〔本期目标〕）
 
-1. **本期只做可信主链路**：平台能力后置，先让每一步可解释、可恢复、可度量。
-2. **后端继续 TS/Node**：同语言共享类型、迭代最快；`Store` / `LLMProvider` / `Pipeline` 已接口化，后续可拆 Go/Python worker。
-3. **确定性在判定与边界，模型在修复**：harness 决定何时校验 / 探测、是否通过、何时熔断；改什么、怎么修由模型决定（回灌 `VerifyReport` 后由 Alex / Healer 决策，次数封顶）。
-4. **审批门默认开启，保留 fast**：默认由人确认关键节点（计划），同时保留一步直达的效率路径。
-5. **契约校验优先拦截「不可运行」**：外链/截断/缺脚本拦截重试；TODO/控件偏少只记 warning。
-6. **可观测内建为表（runs）**：`/admin` 与 eval 读同一份数据，口径一致。
-7. **本期不做评分（Judge / 相似度）**：质量判定只用确定性信号，成本低、可复现、可单测。
-8. **服务端可靠性按「不改架构即可落地」裁剪**：v1.0 落地单一事实源、CAS + fencing 唯一写者、幂等键 + 唯一约束 + 响应重放、统一错误信封 + 失败矩阵、reaper 回收、显式迁移、对象级授权、liveness/readiness；队列 / 租约心跳、分布式限流、账本对账、灰度分桶、外部 APM 留 v1.2–v1.4。
+> **定位声明**：Nucleus v1.0 不是 Atoms 的功能平替，而是对「AI 应用生成的可信交付链路」做的一次**垂直切片**。Atoms 用广度（8 角色 / Race / Cloud / Visual Editor / 增长 Agent）覆盖从想法到上线运营；v1.0 只保留能证明「每一步可解释、可恢复、可度量」的最小闭环。下面的取舍都服务于此——**主动放弃的每一项都写清代价与重新评估的触发条件**，而不是「没来得及做」。
+
+**贯穿原则**：模型决定内容与修复（分诊角色 / 计划 / 代码 / 修复方案），harness 决定流程、校验通过与停止（重试 ≤1、自愈 ≤1/版本）；质量判定只用确定性信号，保证可复现、可单测、可审计。
+
+#### 取舍总表（决策 → 备选 → 选择 → 代价 → 验证与升级触发）
+
+| # | 决策点 | 备选方案 | 本期选择 | 明确代价（放弃什么） | 验证证据 | 升级 / 重评触发条件 |
+|---|---|---|---|---|---|---|
+| 1 | 生成物形态 | A 单文件 HTML；B 多文件 React/Vite + WebContainer/E2B；C 全栈应用 + 后端 / DB | **A** | 做不了复杂工程与真实后端；数据仅存 `localStorage`；迭代是整页重写，token 随 HTML 体积增长 | 产物即契约：9 项静态校验 + 2.5s 运行时探测 + 整文件快照/回滚；eval 可运行率 10/10 | 真实数据库 / 登录 / 支付 / 多人协作成为主需求，或整页重写成本成瓶颈 → v2.0 多文件 + 真实沙箱 + 后端生成 |
+| 2 | 可靠性策略 | A Race Mode（生成前 best-of-N）；B 生成后确定性校验 + 运行时探测 + 有界自愈；C 不兜底 | **B** | 无多候选对比择优；首轮命中率依赖单模型；最坏路径仍受 300s 约束 | 注入坏产物 / 运行时错误按预期拦截或自愈；基线 eval 自愈触发 1/10、成功 1/1 | 单次通过率不达标，或并发 / 取消 / 队列地基就绪 → v1.1 Race-lite（N=2，确定性评分先行） |
+| 3 | 编排执行模型 | A 同步 SSE + 审批门拆两段请求；B 任务队列 + worker + SSE 订阅续传 | **A** | 无排队、无断线续传；客户端断线依赖 reaper 10 分钟回收；单请求必须在 300s 内 | 审批门拆两段后 E2E 全覆盖；基线端到端 P50 61.7s / P95 149.2s，构建 P95 84.7s | 出现 >300s 长任务、并发任务或断线恢复成为刚需 → v1.2 `jobs` 表 + worker + SSE 订阅 |
+| 4 | 编排落地 | A 自研轻量 Orchestrator；B LangGraph.js / Mastra；C Temporal / Inngest | **A** | 无图编排 / checkpoint / interrupt，编排逻辑自行维护 | 零框架依赖，状态机 + CAS + SSE 与 Store 直连；契约单测覆盖 | 出现多步动态工具循环 / 跨请求断点续跑 / 超 300s 长任务 → v1.2 评估 LangGraph.js 或持久化工作流 |
+| 5 | 运行时探测 | A 客户端隐藏 iframe + bridge；B 服务端 Playwright；C 不探测 | **A** | 依赖工作台在线；2.5s 窗口只认 `runtime-error`，可能漏慢错误；线上需配置第二 origin（Render 当前待配） | 隐藏 iframe 实测捕获注入 bug；eval 用 Playwright 做真实浏览器探测对照 | 需要无头 / 离线保证或移动端真机覆盖 → 服务端 Playwright 作为补充 |
+| 6 | 人机协作 | A 默认停在计划审批（`review`）+ `fast`；B 全自动生成 | **A**（默认 `review`，保留 `fast`） | 多一次用户操作和一次状态迁移；两条路径都要维护与测试 | 计划编辑 / 重规划 / 批准 E2E；审批过期 `CONFIRM_EXPIRED`、`approve/edit/replan` 契约测试 | 高频轻量场景可切 `fast`；待办级审批 / Ask Human 随 v1.x |
+| 7 | 预览隔离 | A 第二 origin + iframe `sandbox`；B 同源 `srcdoc` + storage shim | **A** | 部署多一个域名与构建期变量；本地依赖 `localhost ↔ 127.0.0.1` 互换 | 生成物可用原生 `localStorage` 且拿不到宿主 DOM / Cookie（E2E）；隐藏探测 iframe 同策略 | 线上第二域名为硬要求（已列 NUC-128 待办）；自托管用另一域名 / 端口 |
+| 8 | 模型接入 | A 单模型 + 可选阶段路由（fast / coder）；B 21+ 模型市场；C 固定单模型不可配 | **A** | 默认单模型无快慢分流；无图像 / 多模态模型；路由是配置，不做模型自选 | `models.ts` 注册表 + env 覆盖 + Mock 回退；`runs` 记录实际 model / prompt_version | 成本或时延出现拐点、需要多模型对比 → 扩注册表 / 借鉴 Atoms Router 分层 |
+| 9 | 可观测 | A `runs` 表 + 自建 `/admin` + eval 同源；B 只打日志；C 外部 APM / 告警 | **A** | 自维护表结构与运维台；无外部 APM / 实时告警；runs 有少量写入放大 | `/admin` 与 `eval` 读同一份 runs；调优 before/after 可复现（dashboard 时长 −40% / tokens −48%） | 多实例或线上流量起来 → v1.4 外部 APM 与告警 |
+| 10 | 存储与迁移 | A 全 PostgreSQL；B 全 SQLite；C 双驱动（本地默认 SQLite / 线上 Postgres）+ 显式迁移 | **C** | 每条查询与迁移双实现 + 契约对齐；不能依赖单库独有特性（JSONB / GIN / SQLite 扩展等） | 本地零配置零依赖（`node:sqlite`，可离线）；线上 `DATABASE_URL` 切 Postgres（pg Pool，Neon）；同一 `Store` 接口 + 同一份契约测试跑 SQLite 与 PGlite 保证行为一致；`schema_migrations` 启动校验、生产不自动建表；smoke 两端均通过 | 本地需要 PG 特性 / 压测 → docker-compose 或 `pg:test-server` 直接走 PG；多实例 / Serverless 线上只用 Postgres（已落地 Render + Neon）；读写分离 / 分库分表 / 多版本迁移回滚 → v1.4 |
+| 11 | 服务端可靠性深度 | A 基础版（错误信封 / 幂等 / CAS / reaper / 授权 / 探针）；B 完整版（队列、租约心跳、Redis 限流、账本对账、灰度、APM） | **A** | IP 限流为进程内计数（多实例尽力而为）；无分布式限流 / 租约心跳 / 灰度 / 外部 APM | 错误信封 100%、幂等重放与冲突、CAS 单测、reaper 回收、health live/ready | 多实例或公开流量上来 → v1.2–v1.4 逐步替换（Redis 限流、worker 池、APM） |
+| 12 | 质量评分 | A 只用确定性信号；B LLM Judge / 嵌入相似度 | **A** | 无法评价「好看 / 贴合需求」等主观质量，只拦「不可运行」 | 校验清单确定可执行、可单测、可复现；错误码可解释 | 需要候选排序或 Race 评分 → v1.1 引入可选 Judge（非默认路径） |
+| 13 | 范围 | A 可信主链路（G1–G4）；B 追 Atoms 广度（Race / Visual Editor / Cloud / Credits / 社区 / 增长） | **A** | 无账号体系（匿名 cookie）；无后端托管与计费；发布是应用内展示而非独立生产环境 | 本期 DoD 全部围绕主链路；P1 与 Out of Scope 明确列出 | 主链路 DoD 通过后按 v1.1–v2.0 逐项补，每项都依赖前置地基（队列 / 权限 / 计费） |
+| 14 | 实现栈与演进 | A 单一 TS/Node（Next.js 全栈）；B 一开始拆微服务 Go/Python worker | **A** | 单体受 Serverless 生命周期限制；重计算任务无 worker 池 | 同语言共享类型、CI 单管道；`Store` / `LLMProvider` 已接口化，便于后续拆 worker | 出现异构计算或长任务 → v1.4 worker 池 |
+
+#### 焦点决策：为什么一期是「单文件 HTML」而不是全栈 / 多文件
+
+这是与 Atoms 差距最大、也最容易被问「是不是跑偏」的一项，单独展开：
+
+- **约束**：同步 SSE 必须落在 Serverless 300s 内；演示环境没有可用的服务端 Chromium / 容器沙箱；周期约 27h（T0→M4）；核心要证明「可信交付」而非「生成广度」。
+- **为什么不是多文件 React/Vite + 沙箱**：更接近 Atoms，但会引入依赖安装、构建、浏览器内运行时与沙箱稳定性问题，单次时延和失败面显著放大，27h 内无法同时保证「可信闭环」与「稳定演示」。
+- **为什么不是全栈 + 数据库 + 登录**：最接近 Atoms Cloud 的价值主张，但需要托管运行时、schema 迁移、密钥管理、隔离与计费，远超 v1.0 边界；在 Demo 里只能做成空壳，反而削弱「可信」叙事。
+- **为什么单文件成立**：产物即契约——`extractHtml` / `normalizeDocument` 可抽可补；9 项静态检查 100% 确定性；可塞进 sandbox iframe 做 2.5s 运行时探测；版本 = 整文件快照，回滚 / 发布 / pinned 语义天然清晰；Mock 与真实模型输出同构，离线也能跑全流程。
+- **明确代价**：没有真实后端与共享数据；复杂需求与多页面工程做不了；迭代整页重写，长会话 token 随 HTML 增长；`/p/[slug]` 是同应用展示页，不是独立生产环境。
+- **升级触发与路径**：当「真实数据库 / 登录 / 支付 / 多人协作 / 复杂多文件工程」成为主需求，或整页重写 token 成本成瓶颈时，切 v2.0：多文件工程 + 真实沙箱（WebContainer / E2B）+ 生成后端 schema。v1.0 的契约（`AppArtifact`、工具白名单、SSE 信封 v1、`Store` 抽象、版本 / 发布模型）不写死在单文件上，可随之演进。
+
+#### 焦点决策：为什么「本地 SQLite / 线上 Postgres」双驱动
+
+- **选择**：本地默认 SQLite（`node:sqlite`，`DATABASE_PATH=./data/app.db`，WAL）；线上配置 `DATABASE_URL` 切 PostgreSQL（`pg` Pool，线上 Render + Neon）；两套驱动共用同一个异步 `Store` 接口，并由同一份共享契约测试（SQLite 内存库 + PGlite 真实 PG 引擎跑同一套断言）保证行为一致。当前本地与线上是两个独立的库，数据不互通。
+- **为什么本地不直接全用 Postgres**：① 零配置开箱即跑（`pnpm install && pnpm db:migrate && pnpm dev`），评审无需 Docker / 云账号 / 网络；② 无 Key 时 Mock + SQLite 可完整离线跑通主链路、smoke、E2E 与 `/admin`；③ 单机自托管 / CI 只需一个文件（删掉即重置、复制即备份），内存 SQLite 单测毫秒级；④ 本地起 PG 有门槛（Docker 守护进程 / 端口 / 角色 / 连接串），Neon 在国内网络下有延迟与断连风险。
+- **为什么线上不继续 SQLite**：Serverless / 免费 Web Service 文件系统不持久、多实例无法共享同一个 db 文件；Neon Postgres 托管备份与连接池，`DATABASE_URL` 一个变量切换；`PG_POOL_MAX` / `DATABASE_SSL` 适配托管环境。
+- **明确代价**：每条查询与迁移都要 SQLite / PG 双实现 + 契约对齐；不能依赖任何单库独有特性（JSONB / GIN / SQLite 扩展等）；当前迁移脚本为单版本（`001_v1_0`），多版本化与回滚留 v1.4；PGlite socket 本地联调并发下需 `PG_POOL_MAX=1` 才稳定。
+- **验证证据**：`store.test.ts` 同一份 `runContract` 分别在 SQLite 内存库与 PGlite 上执行（CRUD / CAS / 版本号与计划号唯一递增 / 配额 hold-refund / 幂等占位-删除回滚 / reaper / 级联删除）；`pnpm smoke` 20 项在 SQLite 与 Postgres（`pnpm pg:test-server` + `DATABASE_URL`）两端均通过；`pnpm db:migrate` 两端幂等，运行时 `autoSchema: false` 只校验版本。
+- **升级 / 重评触发**：本地需要 PG 独有特性或高并发压测 → `docker compose up db` 或 `pg:test-server` 直接走 Postgres（代码无需改）；若未来产品以生产多实例为主、不想维护双驱动 → 可去掉 SQLite 实现只保留 Postgres（本地改 docker-compose，测试用 PGlite / testcontainer），省掉双写与契约对齐成本。
+
+#### 与 Atoms 的取舍对照
+
+| Atoms 的做法（官方可见） | v1.0 的对等物 | 取舍说明 |
+|---|---|---|
+| 8 角色 AI 团队（Mike / Iris / Emma / Bob / Alex / Sarah / Adrian / David） | Mike / Emma / Bob / Alex / Editor / Healer（6 角色，按需激活） | 只保留构建主链路角色；研究 / 增长角色不在本期主链路 |
+| Race Mode：生成前并行 best-of-N + 四类评分 | 生成后 9 项契约校验 + 2.5s 运行时探测 + ≤1 次自愈 | 同一命题（可靠性 / 抽卡成本）的另一种解法：后置确定性兜底更省、可离线复现；代价是没有候选对比 |
+| Atoms Cloud：OIDC / 托管 Postgres / 对象存储 / Stripe / 部署 | 单文件 HTML + `localStorage` + `/p/[slug]` + 第二 origin；数据层本地 SQLite / 线上 Neon Postgres 双驱动 | 不造后端空壳；复用托管 Postgres（Neon）解决线上持久化，本地保留 SQLite 零依赖；Cloud Lite 列为 v1.2 P1 |
+| Visual Editor：点选元素定向修改 | 对话迭代（整页重写）+ 版本时间线 / 源码 / 回滚 | 精确修改让位于实现成本；版本仍可回滚与 pinned 发布 |
+| 21+ 模型 + Atoms Router | 模型注册表 + fast / coder 阶段路由 + Mock 回退 | 默认单模型；env 可切阶段分流；不建多模型市场 |
+| 订阅 + Credits 双轨计费、Cloud 钱包 | owner 每日配额 `quotas` + `runs.cost_est` | 不做商业化计费；先把配额与成本口径落库 |
+| 发布到独立环境 + 自定义域名 + Security scan | `latest / pinned` + `/p/[slug]` + 第二 origin 沙箱 | 发布是应用内展示；安全边界靠第二 origin + sandbox，不做真实部署流水线 |
+| 消息队列 + build task resume + 断线续跑 | 同步 SSE 两段请求 + `active_run_id` fencing + reaper 回收 | 300s 内可完成；队列 / 断点续跑放 v1.2 |
+
+#### 评审可能追问（速答）
+
+- **单文件 HTML 是不是玩具？** 不：它让我们在 27h 内把「校验 → 探测 → 自愈 → 回滚 → 评测」做成确定性闭环并全部可测；换成多文件，时间会先耗在沙箱和构建稳定性上，可信机制反而做不完。
+- **为什么不做 Race？** Race 解决「生成前择优」，v1.0 用「生成后兜底」回答同一问题；而且 Race 依赖队列 / 并发 / 取消地基，放到 v1.1。
+- **没有后端怎么算应用？** v1.0 的「应用」是可交互、可 `localStorage` 持久化、可发布的前端应用；真实后端与共享数据属于 Atoms Cloud 的价值主张，明确列入 v1.2 Cloud Lite / v2.0 后端生成，不做假后端。
+- **300s 够吗？** 审批门拆两段；最坏路径 = 构建 + 1 次静态重试或 1 次自愈；基线端到端 P95 149.2s、构建 P95 84.7s 在预算内，超限切换 Docker Compose 备选或队列。
+- **默认单模型为什么还做注册表？** 契约先行：默认零配置可跑（单模型 / Mock），配置 `LLM_MODEL_FAST` 即启用阶段分流，`runs` 记录实际 model / prompt_version，为后续路由与评测留口径。
 
 ---
 
@@ -386,6 +631,21 @@ T0 = 12-21 18:30（立项定稿）；提交截止 12-23 04:00。工作量估算�
 ---
 
 ## 7. 验收（DoD）〔本期目标〕
+
+### 黄金集测试用例（Golden Set）
+
+固定、版本化、可重复执行的「输入 → 期望行为」用例集，作为提交 / 发版回归门禁；完整用例编号、期望与证据快照见 [golden-test-cases.md](golden-test-cases.md)。
+
+| 层 | 用例载体 | 数量 | 命令 | 覆盖 |
+|---|---|---|---|---|
+| L1 契约黄金集 | `src/lib/contracts/golden-fixtures.ts` + `golden.test.ts` | 25 | `pnpm golden` / `pnpm test` | Triage / Plan / Blueprint / PlanEdit 解析归一 + 产物 9 项静态校验的 blocker / warning 黄金样例（版本门禁 `GOLDEN_FIXTURES_VERSION=1`） |
+| L2 编排黄金场景 | `src/lib/agents/golden.test.ts` | 7 | `pnpm golden` / `pnpm test` | fast 直通、replan、静态重试成功 / 耗尽、自愈熔断保留旧版本、取消 + 配额返还、手动修复闭环 |
+| L3 幂等 / 存储契约 | `src/lib/idempotency.test.ts` + `src/lib/store/store.test.ts` | 4 + 2 | `pnpm golden` / `pnpm test` | 幂等占位 / 重放 / 冲突 / 回滚 / 并发；SQLite 与 PGlite 执行同一份仓储契约 |
+| L4 HTTP 黄金链路 | `scripts/smoke.mjs` | 21 | `pnpm smoke` | 审批门 / 幂等 / probe / 自愈 / 手动修复 / 发布 / 回滚 / 权限 / 错误信封（SQLite 与 Postgres 两端） |
+| L5 浏览器 E2E | `scripts/e2e.mjs` | 22 | `pnpm e2e` | 主链路 + 体验链路 + 再编辑 / diff / 取消 / 移动端 / reduced-motion |
+| L6 生成质量活体评测 | `scripts/eval.mjs` + `docs/eval/prompts.json` | 10 | `pnpm eval` | 真实模型可运行率 / 自愈率 / TTFT / 时延 / tokens（与确定性黄金集互补） |
+
+门禁：P0 黄金用例全绿（`typecheck` / `lint` / `format:check` / `pnpm golden` / `pnpm test` / `build` + `pnpm smoke` + `pnpm e2e`）；改动提示词 / 模型另跑 `pnpm eval`（可运行率 ≥ 95%）；真实端点改动跑 `pnpm check:live --edit`。
 
 ### 红线（必须满足，否则不发布）
 

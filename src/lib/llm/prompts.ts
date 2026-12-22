@@ -62,13 +62,16 @@ export const HEAL_SYSTEM = `${BUILDER_CONTRACT}
 
 export function buildUserMessage(prompt: string, plan: Plan): string {
   const features = plan.features.length > 0 ? plan.features.map((f) => `- ${f}`).join('\n') : '- （由你补充合理功能）';
-  const interactions = plan.interactions && plan.interactions.length > 0 ? `\n交互要点：\n${plan.interactions.map((f) => `- ${f}`).join('\n')}` : '';
+  const interactions =
+    plan.interactions && plan.interactions.length > 0
+      ? `\n交互要点：\n${plan.interactions.map((f) => `- ${f}`).join('\n')}`
+      : '';
   const bp = plan.blueprint;
   const blueprint =
     bp && (bp.pages.length || bp.dataModel.length || bp.interactions.length)
-      ? `\n\n架构蓝图：\n页面：${bp.pages.map((p) => `${p.name}（${p.purpose}）`).join('；') || '—'}\n数据：${bp.dataModel
-          .map((d) => `${d.name}(${d.fields.join('/')})`)
-          .join('；') || '—'}\n交互：${bp.interactions.map((i) => `${i.name}：${i.behavior}`).join('；') || '—'}`
+      ? `\n\n架构蓝图：\n页面：${bp.pages.map((p) => `${p.name}（${p.purpose}）`).join('；') || '—'}\n数据：${
+          bp.dataModel.map((d) => `${d.name}(${d.fields.join('/')})`).join('；') || '—'
+        }\n交互：${bp.interactions.map((i) => `${i.name}：${i.behavior}`).join('；') || '—'}`
       : '';
   return `用户需求：${prompt}
 
@@ -102,9 +105,16 @@ ${error.message}${stack}
 
 /** 通用标题兜底：截取需求的第一句（仅在规划失败时兜底，不用于理解语义） */
 export function deriveFallbackTitle(prompt: string): string {
-  const first = prompt.replace(/\s+/g, ' ').trim().split(/[，,。.；;！!？?\n]/)[0] ?? '';
+  const first =
+    prompt
+      .replace(/\s+/g, ' ')
+      .trim()
+      .split(/[，,。.；;！!？?\n]/)[0] ?? '';
   const cleaned = first
-    .replace(/^(请|帮我|帮忙|我想|我要|想要)?\s*(做一个|做个|生成一个|生成|创建|开发一个|开发|写一个|搭一个|设计一个)\s*/, '')
+    .replace(
+      /^(请|帮我|帮忙|我想|我要|想要)?\s*(做一个|做个|生成一个|生成|创建|开发一个|开发|写一个|搭一个|设计一个)\s*/,
+      '',
+    )
     .trim();
   const title = cleaned || first || '灵感小应用';
   return title.length > 12 ? title.slice(0, 12) : title;

@@ -14,7 +14,7 @@ type Ctx = { params: Promise<{ id: string }> };
 
 /** 手动修复：用户在「自检未通过」后主动触发 Healer（每版本 ≤1 次熔断；自动自愈走 /probe） */
 export async function POST(request: NextRequest, ctx: Ctx) {
-  const traceId = crypto.randomUUID();
+  let traceId = crypto.randomUUID();
   const { id } = await ctx.params;
   let body: { message?: unknown; stack?: unknown };
   try {
@@ -43,12 +43,22 @@ export async function POST(request: NextRequest, ctx: Ctx) {
   if (!rl.ok) return jsonError('RATE_LIMITED', rl.message, { traceId, headers: { 'Retry-After': '60' } });
 
   const runId = crypto.randomUUID();
-  const moved = await store.casUpdateProject(id, { status: 'ready', activeRunId: null }, { status: 'healing', activeRunId: runId });
+  const moved = await store.casUpdateProject(
+    id,
+    { status: 'ready', activeRunId: null },
+    { status: 'healing', activeRunId: runId },
+  );
   if (!moved) return jsonError('STATE_CONFLICT', '状态冲突：项目正在处理中', { traceId });
+  traceId = runId;
 
   const deps = getDeps();
   const stream = sseStream(async (emit, signal) => {
-    await runManualHeal(deps, { project: { ...project, status: 'healing', activeRunId: runId }, current, error: { message, stack }, runId }, emit, signal);
+    await runManualHeal(
+      deps,
+      { project: { ...project, status: 'healing', activeRunId: runId }, current, error: { message, stack }, runId },
+      emit,
+      signal,
+    );
   }, request.signal);
   return sseResponse(stream);
 }

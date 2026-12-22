@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import PerfConsole from '@/components/perf/PerfConsole';
+import { ToastViewport } from '@/components/studio/ToastViewport';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -14,6 +15,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     <html lang="zh-CN">
       <body className="min-h-screen bg-bg font-sans text-ink antialiased">
         {children}
+        <ToastViewport />
         <PerfConsole />
       </body>
     </html>

@@ -42,7 +42,10 @@ test('parseTriage: 缺失或非法输出走兜底（默认 Emma + Alex）', () =
 });
 
 test('parsePlan: 合法 JSON / 围栏 JSON / 非法兜底', () => {
-  const ok = parsePlan('```json\n{"title":"记账本","summary":"记录收支","features":["记一笔",2,"按月统计"],"interactions":["回车添加"]}\n```', '做一个记账本');
+  const ok = parsePlan(
+    '```json\n{"title":"记账本","summary":"记录收支","features":["记一笔",2,"按月统计"],"interactions":["回车添加"]}\n```',
+    '做一个记账本',
+  );
   assert.equal(ok.title, '记账本');
   assert.deepEqual(ok.features, ['记一笔', '按月统计']);
   assert.deepEqual(ok.interactions, ['回车添加']);
@@ -70,7 +73,12 @@ test('parseBlueprint: 合法解析；空对象返回 null', () => {
 });
 
 test('validatePlanInput: 用户编辑计划校验', () => {
-  const ok = validatePlanInput({ title: '新标题', summary: '新简介', features: ['a', ' ', 3, 'b'], interactions: ['x'] });
+  const ok = validatePlanInput({
+    title: '新标题',
+    summary: '新简介',
+    features: ['a', ' ', 3, 'b'],
+    interactions: ['x'],
+  });
   assert.ok(ok);
   assert.equal(ok.title, '新标题');
   assert.deepEqual(ok.features, ['a', 'b']);

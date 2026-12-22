@@ -75,9 +75,9 @@ export default function PerformanceTab({ snapshot }: { snapshot: PerfSnapshot })
   const { sample, vitals, longTasks, resources, preview } = snapshot;
   const topLongTasks = [...longTasks.recent].sort((a, b) => b.duration - a.duration).slice(0, 5);
   const slowest = resources.slowest;
-  const previewStale = preview ? Date.now() - preview.receivedAt > 2500 : false;
-  const previewBudgetPct =
-    preview && preview.p95FrameMs > 0 ? (preview.p95FrameMs / FRAME_BUDGET_60_MS) * 100 : null;
+  // 用快照自身的采样时间判断停滞（monitor 每 0.5s 发布一次新快照），避免渲染期调用 Date.now()
+  const previewStale = preview ? (sample?.at ?? preview.receivedAt) - preview.receivedAt > 2500 : false;
+  const previewBudgetPct = preview && preview.p95FrameMs > 0 ? (preview.p95FrameMs / FRAME_BUDGET_60_MS) * 100 : null;
 
   return (
     <div className="space-y-3">
@@ -205,8 +205,8 @@ export default function PerformanceTab({ snapshot }: { snapshot: PerfSnapshot })
           {vitals.lcpElement && <span className="truncate">LCP 元素 {vitals.lcpElement}</span>}
         </div>
         <p className="mt-1.5 text-[10px] leading-4 text-dim">
-          CLS / INP 为本次页面会话累计（INP 用 Event Timing 最大交互延迟近似）；FCP / LCP / TTFB
-          来自 Paint &amp; Navigation Timing。
+          CLS / INP 为本次页面会话累计（INP 用 Event Timing 最大交互延迟近似）；FCP / LCP / TTFB 来自 Paint &amp;
+          Navigation Timing。
         </p>
       </Section>
 
@@ -246,17 +246,14 @@ export default function PerformanceTab({ snapshot }: { snapshot: PerfSnapshot })
           </div>
         )}
         <p className="mt-1.5 text-[10px] leading-4 text-dim">
-          慢资源 Top 5；data: / 跨域资源可能没有 transferSize（显示 0 B）。fetch 流式接口的完整耗时见「事件」Tab 的 stream 频道。
+          慢资源 Top 5；data: / 跨域资源可能没有 transferSize（显示 0 B）。fetch 流式接口的完整耗时见「事件」Tab 的
+          stream 频道。
         </p>
       </Section>
 
       <Section
         title="预览 iframe（生成的应用本身）"
-        right={
-          preview ? (
-            <CopyButton text={preview.text} label="复制预览采样" />
-          ) : undefined
-        }
+        right={preview ? <CopyButton text={preview.text} label="复制预览采样" /> : undefined}
       >
         {preview ? (
           <>
@@ -274,10 +271,7 @@ export default function PerformanceTab({ snapshot }: { snapshot: PerfSnapshot })
             <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px]">
               <Fact label="预览 FPS" value={preview.visibility === 'hidden' ? '暂停' : String(preview.fps)} />
               <Fact label="采样窗口出帧" value={String(preview.frames)} />
-              <Fact
-                label="长任务"
-                value={`${preview.longTaskCount} 次 · 最长 ${formatMs(preview.longTaskMaxMs)}`}
-              />
+              <Fact label="长任务" value={`${preview.longTaskCount} 次 · 最长 ${formatMs(preview.longTaskMaxMs)}`} />
               <Fact label="长任务耗时" value={formatMs(preview.longTaskMs)} />
               <Fact
                 label="运行错误"
@@ -298,7 +292,10 @@ export default function PerformanceTab({ snapshot }: { snapshot: PerfSnapshot })
               <Fact label="平均帧间隔" value={formatMs(preview.avgFrameMs)} />
               <Fact label="长帧（>50ms）" value={String(preview.jankFrames)} />
               <Fact label="资源" value={`${preview.resourceCount} 个 · ${formatBytes(preview.transferBytes)}`} />
-              <Fact label="视口" value={`${preview.viewportWidth}×${preview.viewportHeight} @${preview.dpr.toFixed(2)}`} />
+              <Fact
+                label="视口"
+                value={`${preview.viewportWidth}×${preview.viewportHeight} @${preview.dpr.toFixed(2)}`}
+              />
               <Fact label="可见性" value={preview.visibility} />
             </dl>
             <p className="mt-2 text-[10px] leading-4 text-dim">

@@ -11,7 +11,7 @@ type Ctx = { params: Promise<{ id: string }> };
 
 /** 直接返回某个版本的 HTML（供 iframe 预览 / 查看源码 / 下载）。
  *  bridge=1（默认）注入桥接脚本；bridge=0 返回干净源码。
- *  perf=1 额外注入前端性能探针（仅性能调试台可用时由可见预览 iframe 携带）。 */
+ *  perf=1 额外注入前端性能探针（仅 Web 性能调试可用时由可见预览 iframe 携带）。 */
 export async function GET(request: NextRequest, ctx: Ctx) {
   const { id } = await ctx.params;
   const version = await getStore().getVersion(id);

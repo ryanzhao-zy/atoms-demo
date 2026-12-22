@@ -68,10 +68,7 @@ export function percentile(values: readonly number[], p: number): number {
 }
 
 /** 由窗口内的 rAF 回调时间戳（performance.now 同源）计算帧率与帧耗时统计 */
-export function summarizeFrameTimestamps(
-  timestamps: readonly number[],
-  windowMs: number,
-): FrameWindowStats {
+export function summarizeFrameTimestamps(timestamps: readonly number[], windowMs: number): FrameWindowStats {
   const frames = timestamps.length;
   const intervals: number[] = [];
   for (let i = 1; i < frames; i++) {
@@ -142,9 +139,10 @@ export function normalizeResourceName(url: string, origin?: string, maxLen = 72)
   } else {
     try {
       const parsed = new URL(url, 'http://local.invalid');
-      name = parsed.origin === 'http://local.invalid'
-        ? `${parsed.pathname}${parsed.search}`
-        : `${parsed.host}${parsed.pathname}${parsed.search}`;
+      name =
+        parsed.origin === 'http://local.invalid'
+          ? `${parsed.pathname}${parsed.search}`
+          : `${parsed.host}${parsed.pathname}${parsed.search}`;
     } catch {
       /* 保留原始字符串 */
     }
@@ -169,16 +167,12 @@ export function summarizeResources(records: readonly ResourceRecord[], topN = 5)
     current.durationMs += duration;
     byType.set(type, current);
   }
-  const slowest = [...records]
-    .sort((a, b) => (b.durationMs || 0) - (a.durationMs || 0))
-    .slice(0, Math.max(0, topN));
+  const slowest = [...records].sort((a, b) => (b.durationMs || 0) - (a.durationMs || 0)).slice(0, Math.max(0, topN));
   return {
     count: records.length,
     transferBytes,
     decodedBytes,
-    byType: [...byType.values()].sort(
-      (a, b) => b.transferBytes - a.transferBytes || b.durationMs - a.durationMs,
-    ),
+    byType: [...byType.values()].sort((a, b) => b.transferBytes - a.transferBytes || b.durationMs - a.durationMs),
     slowest,
   };
 }

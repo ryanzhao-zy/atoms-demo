@@ -13,7 +13,7 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U nucleus -d nucleus"]
+      test: ['CMD-SHELL', 'pg_isready -U nucleus -d nucleus']
       interval: 3s
       timeout: 3s
       retries: 20
@@ -38,7 +38,7 @@ services:
       RATE_LIMIT_PER_HOUR: ${RATE_LIMIT_PER_HOUR:-30}
       RATE_LIMIT_GLOBAL_DAILY: ${RATE_LIMIT_GLOBAL_DAILY:-400}
     ports:
-      - "3000:3000"
+      - '3000:3000'
 
 volumes:
   pgdata:

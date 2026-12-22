@@ -18,9 +18,12 @@ v1.0（可信主链路）：Mike 分诊 → Emma/Bob 计划 → 计划审批门 
 pnpm dev           # 开发（3000）
 pnpm build && pnpm start
 pnpm typecheck
-pnpm test          # 单测 49 项（契约 / 校验 / SQLite+Postgres 仓储 / orchestrator / 调试工具台 / 前端性能调试台）
-pnpm smoke         # HTTP 冒烟 17 项（v1.0 主链路：审批门 / 幂等 / probe / 自愈 / 发布 / 权限）
-pnpm e2e           # 浏览器 E2E 11 项（需 mock 模式服务在跑）
+pnpm lint          # ESLint（Next core-web-vitals + TypeScript + React Hooks）
+pnpm format:check  # Prettier 格式校验（pnpm format 自动修复）
+pnpm golden        # 黄金集 36 项（契约 fixtures 25 + 编排场景 7 + 幂等 4；确定性、无需服务；用例表见 docs/golden-test-cases.md）
+pnpm test          # 单测 113 项（含黄金集 36 项；契约 / 校验 / SQLite+Postgres 仓储 / orchestrator / 调试工具台含 trace / Web 性能调试 / Agent 体验视图层）
+pnpm smoke         # HTTP 冒烟 21 项（v1.0 主链路：审批门 / 幂等 / probe / 自愈 / 手动修复 / 发布 / 权限）
+pnpm e2e           # 浏览器 E2E 22 项（需 mock 模式服务在跑；含体验链路 / P1：再编辑 / diff / hover 预览 / 取消链路 / 分享卡 / 移动端双视图 / reduced-motion）
 pnpm check:live    # 真实模型自检（--edit 加测迭代）
 pnpm seed          # Gallery 种子项目（--force 追加）
 pnpm pg:test-server  # PGlite socket 服务（5433），验证 Postgres 驱动链路
@@ -30,11 +33,12 @@ pnpm db:migrate      # 显式迁移（读 .env.local/.env；有 DATABASE_URL/POS
 
 ## 目录职责
 - `src/app/api/**`：Route Handler，只做参数校验 / 幂等与授权 / 限流与配额 / 取依赖 / 调 orchestrator / 返回 SSE，不写业务逻辑
-- `src/lib/agents/orchestrator.ts`：唯一编排层（runPlanning / runBuild / runReplan / runEdit / runProbeResult / runManualHeal / finalizeFailure）；`src/lib/agents/registry.ts` 角色规格与工具白名单（`canUseTool`）；`src/lib/agents/runs.ts` 模型调用与 runs 落库（`callLLM` / `recordToolRun`）；`src/lib/contracts/` 契约解析与策略；`src/lib/verify.ts` 静态校验；`src/lib/reaper.ts` 超时回收；`src/lib/idempotency.ts` 幂等准入
+- `src/lib/agents/orchestrator.ts`：唯一编排层（runPlanning / runBuild / runReplan / runEdit / runProbeResult / runManualHeal / finalizeFailure）；`src/lib/agents/registry.ts` 角色规格与工具白名单（`canUseTool`）；`src/lib/agents/runs.ts` 模型调用与 runs 落库（`callLLM` / `recordToolRun`）；`src/lib/contracts/` 契约解析与策略 + 黄金集 fixtures（`golden-fixtures.ts` / `golden.test.ts`）；`src/lib/verify.ts` 静态校验；`src/lib/reaper.ts` 超时回收；`src/lib/idempotency.ts` 幂等准入
 - `src/lib/store/*`：唯一写 SQL 的地方（projects / plans / messages / versions / runs / quotas / idempotency_keys）。新增查询必须同时在 `sqlite.ts` 与 `pg.ts` 实现，并在 `store.test.ts` 的共享契约里覆盖；schema 变更走 `scripts/migrate.ts`（生产禁止自动建表）。运行时以 `autoSchema: false` 打开并校验 `schema_migrations` 版本，未迁移会直接报错
 - `src/lib/llm/*`：Provider 抽象（`streamChat` 异步生成器）。Mock 必须输出与真实模型**同构的原始文本**，让解析/校验逻辑在无 Key 时也被完整覆盖
-- `src/lib/debug/*`：调试工具台（`/debug`）的上下文装配 / 试跑解析 / 请求校验（纯函数，有单测）。上下文装配必须与 `src/lib/agents/orchestrator.ts` 各阶段一致——system prompt 与 user message 构造函数的单一事实源仍在 `src/lib/llm/prompts.ts`，改编排上下文时同步改这里并跑 `debug.test.ts`
-- `src/lib/perf/*`：前端性能调试控制台（参考 ai3d-lab-demo）——`metrics.ts` / `report.ts` 纯函数统计与事故包（有单测 `perf.test.ts`）；`bus.ts` 事件总线（默认关闭、环 600 条、可导出/导入）；`monitor.ts` 浏览器采集器（rAF 帧率 / 心跳 / PerformanceObserver / fetch & console 包装 / 预览消息，卸载须完整还原）；`preview-probe.ts` 注入预览 iframe 的 ES5 探针（raw 路由仅 `perf=1` 时注入，干净源码与隐藏探测 iframe 不注入）。`src/components/perf/` 挂载于根布局；生产默认关闭，`NEXT_PUBLIC_NUCLEUS_PERF=1` 开启，`available.ts` 是唯一门控
+- `src/lib/debug/*`：调试工具台（`/debug`）的上下文装配 / 试跑解析 / 请求校验 / trace 链路构建（`trace.ts`：按 `traceId = runId` 聚合 runs span、关联产物、按记录引用重建上下文，纯函数有单测）。HTTP / SSE 错误信封的 `traceId` 在 run 启动后等于 `runId`（仅未启动 run 的前置门禁错误保留请求 UUID），消费端可跳 `/debug?trace=<runId>`。上下文装配必须与 `src/lib/agents/orchestrator.ts` 各阶段一致——system prompt 与 user message 构造函数的单一事实源仍在 `src/lib/llm/prompts.ts`，改编排上下文时同步改这里并跑 `debug.test.ts`
+- `src/lib/perf/*`：Web 性能调试（参考 ai3d-lab-demo）——`metrics.ts` / `report.ts` 纯函数统计与事故包（有单测 `perf.test.ts`）；`bus.ts` 事件总线（默认关闭、环 600 条、可导出/导入）；`monitor.ts` 浏览器采集器（rAF 帧率 / 心跳 / PerformanceObserver / fetch & console 包装 / 预览消息，卸载须完整还原）；`preview-probe.ts` 注入预览 iframe 的 ES5 探针（raw 路由仅 `perf=1` 时注入，干净源码与隐藏探测 iframe 不注入）。`src/components/perf/` 挂载于根布局；生产默认关闭，`NEXT_PUBLIC_NUCLEUS_PERF=1` 开启，`available.ts` 是唯一门控
+- `src/lib/view/*`：Agent 体验层纯函数视图模型（不碰 DOM / 网络，Node 单测）——`workspace.ts`（workspaceReducer 处理事件 / 运行状态 / 乐观状态 + deriveProbeHud / deriveHealPhase）、`stageRail.ts`（StageRail 与首页 LaunchSequence 步骤推导）、`buildSketch.ts`（流式 HTML → 里程碑与遥测，只增不减）、`planCard.ts`（草稿 / dirty / 状态 / 功能行增删）、`diff.ts`（行级 LCS diff）、`compare.ts`（版本对比基线）、`suggestions.ts`（上下文建议条）、`copy.ts`（错误码 → 人话）、`agents.ts`（角色人格元数据）。`src/components/studio/*`（StageRail / PlanCard / BuildSketch / ProbeHud / HealCard / PreviewFrame / VersionCompareModal / Composer / VersionFilmstrip / LaunchSequence / ToastViewport + hooks）、`src/components/agent/*`、`src/components/motion/*`（Starfield / sparkBurst / useReducedMotion / useLowEndDevice）、`src/lib/client/viewTransition.ts`（View Transitions API 渐进增强）。约定：动效 CSS-first 不引动画库；所有循环 / 粒子 / 揭晓必须支持 `prefers-reduced-motion` 与低端设备降级；版本 diff 拉取必须用 `/api/versions/:id/raw?bridge=0`（不注入 bridge / perf 探针）；取消链路须覆盖 SSE 流与 2.5s 客户端探测等待并提示配额返还；体验改版不得破坏 `scripts/e2e.mjs` 的文本 / 选择器契约（见设计文档附录 B）
 - `src/lib/html.ts` / `bridge.ts`：产物抽取、文档补齐、bridge 注入（纯函数，必须有单测）
 - `src/components/*`：客户端组件；页面级 server component 只负责读库（`await getStore().xxx`）与注入初始数据
 
@@ -44,6 +48,6 @@ pnpm db:migrate      # 显式迁移（读 .env.local/.env；有 DATABASE_URL/POS
 3. **自愈熔断**：每个版本最多自动修复 1 次（`hasHealChild` 权威校验在服务端）；heal 版本不再触发自愈；忽略 `ResizeObserver loop` 类噪音。
 4. **状态一致性（v1.0 状态机）**：`projects.status` 为 7 状态机 `planning → awaiting_approval → building → verifying → healing → ready | error`（`racing` 预留 v1.1，见 `src/lib/types.ts`）；任何非终态出口（成功 / 失败 / 校验失败 / 取消 / 超时 / 自愈熔断跳过）都必须收敛到 `ready` 或 `error`。所有迁移只经 CAS（`casUpdateProject`：同时匹配 `status` 与 `active_run_id`，rowcount=1 才生效；非法迁移 409）；非终态超时与审批过期由 `src/lib/reaper.ts` 回收（`error(INTERRUPTED)` / 计划过期）。约定见 `docs/nucleus-v1.0-立项文档.md` §5。
 5. **存储双驱动平权**：Postgres 与 SQLite 行为必须一致（时间戳统一为 `number` ms；版本号原子自增；`UNIQUE(project_id, number)`）。改 schema 时两边 + `scripts/migrate.ts`（`MIGRATION_VERSION`）+ 契约测试一起改。
-6. **SSE 事件协议（封套 `{ v: 1, ts, type, … }`，由 `sseEvent()` 补齐）**：`SSEEvent` 定义在 `src/lib/types.ts`，发起方在 `src/lib/agents/orchestrator.ts`，消费方在 `HomeClient.tsx` / `WorkspaceClient.tsx`——改动需三处同步。`done` 永远最后一帧、`error` 可出现在 `done` 之前；消费端必须忽略未知事件 / 字段 / 枚举值（只加不改，见 ADR-002）；`probe_request → POST /api/projects/:id/probe` 握手属于协议的一部分。
-7. **验证门槛**：提交前 `pnpm typecheck && pnpm test && pnpm build` 必须通过；改动涉及 UI/沙箱/自愈时再跑 `pnpm smoke` 与 `pnpm e2e`；改存储层或 schema 时先 `pnpm db:migrate`（SQLite 与 `DATABASE_URL` 各一遍），再用 `pnpm pg:test-server` + `DATABASE_URL` 跑一遍 `pnpm smoke`。
+6. **SSE 事件协议（封套 `{ v: 1, ts, type, … }`，由 `sseEvent()` 补齐）**：`SSEEvent` 定义在 `src/lib/types.ts`，发起方在 `src/lib/agents/orchestrator.ts`，消费方在 `src/lib/view/workspace.ts`（reducer）/ `WorkspaceClient.tsx` / `HomeClient.tsx`——改动需同步。`done` 永远最后一帧、`error` 可出现在 `done` 之前；消费端必须忽略未知事件 / 字段 / 枚举值（只加不改，见 ADR-002）；`probe_request → POST /api/projects/:id/probe` 握手属于协议的一部分。
+7. **验证门槛**：提交前 `pnpm typecheck && pnpm lint && pnpm format:check && pnpm test && pnpm build` 必须通过；改动涉及 UI/沙箱/自愈时再跑 `pnpm smoke` 与 `pnpm e2e`；改存储层或 schema 时先 `pnpm db:migrate`（SQLite 与 `DATABASE_URL` 各一遍），再用 `pnpm pg:test-server` + `DATABASE_URL` 跑一遍 `pnpm smoke`。换行符统一 LF（`.gitattributes` + `.editorconfig`）。
 8. **相对导入**：`src/lib` 内部互相引用带 `.ts` 扩展名（Node 直接运行测试需要）；组件/路由使用 `@/lib/...` 别名。

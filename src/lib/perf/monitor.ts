@@ -239,7 +239,11 @@ function setup(): () => void {
   cleanups.push(() => window.removeEventListener('load', onLoad));
 
   // ─── PerformanceObserver ────────────────────────────────────────────────────
-  const addObserver = (type: string, handler: (entries: PerformanceEntry[]) => void, extra?: Record<string, unknown>) => {
+  const addObserver = (
+    type: string,
+    handler: (entries: PerformanceEntry[]) => void,
+    extra?: Record<string, unknown>,
+  ) => {
     if (typeof PerformanceObserver === 'undefined') return;
     try {
       const observer = new PerformanceObserver((list) => {
@@ -363,7 +367,10 @@ function setup(): () => void {
         name: 'resource-error',
         status: 'error',
         data: {
-          message: `资源加载失败: ${target.tagName} ${normalizeResourceName(url, window.location.origin, 160)}`.slice(0, 500),
+          message: `资源加载失败: ${target.tagName} ${normalizeResourceName(url, window.location.origin, 160)}`.slice(
+            0,
+            500,
+          ),
         },
       });
       return;
@@ -432,8 +439,7 @@ function setup(): () => void {
       init?: Parameters<typeof fetch>[1],
     ): Promise<Response> => {
       const method = (
-        init?.method ||
-        (typeof Request !== 'undefined' && input instanceof Request ? input.method : 'GET')
+        init?.method || (typeof Request !== 'undefined' && input instanceof Request ? input.method : 'GET')
       ).toUpperCase();
       const rawUrl =
         typeof input === 'string'

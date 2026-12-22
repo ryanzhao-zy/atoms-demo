@@ -24,7 +24,8 @@ export async function POST(request: NextRequest, ctx: Ctx) {
   const project = await store.getProject(id);
   const owner = getOwner(request);
   if (!project || !owner || project.owner !== owner) return jsonError('NOT_FOUND', '项目不存在', { traceId });
-  if (project.status !== 'ready') return jsonError('STATE_CONFLICT', `当前状态不可回滚（status=${project.status}）`, { traceId });
+  if (project.status !== 'ready')
+    return jsonError('STATE_CONFLICT', `当前状态不可回滚（status=${project.status}）`, { traceId });
   const version = await store.getVersionMeta(versionId);
   if (!version || version.projectId !== id) return jsonError('NOT_FOUND', '版本不存在', { traceId });
 

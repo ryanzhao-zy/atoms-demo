@@ -12,9 +12,7 @@ test('parseCompletionJson: 常规 delta 文本', () => {
 });
 
 test('parseCompletionJson: 只带 reasoning_content 的块不产出文本', () => {
-  const chunk = parseCompletionJson(
-    JSON.stringify({ choices: [{ delta: { reasoning_content: '思考中…' } }] }),
-  );
+  const chunk = parseCompletionJson(JSON.stringify({ choices: [{ delta: { reasoning_content: '思考中…' } }] }));
   assert.equal(chunk.text, undefined);
 });
 

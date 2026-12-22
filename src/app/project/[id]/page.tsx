@@ -13,7 +13,11 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
   await reapStale(store).catch(() => {});
   const project = await store.getProject(id);
   if (!project) notFound();
-  const [messages, versions, plans] = await Promise.all([store.listMessages(id), store.listVersions(id), store.listPlans(id)]);
+  const [messages, versions, plans] = await Promise.all([
+    store.listMessages(id),
+    store.listVersions(id),
+    store.listPlans(id),
+  ]);
   const initial: ProjectDetailDTO = { project, messages, versions, plans };
   const llm = getLlmMode();
   return <WorkspaceClient initial={initial} llmMode={llm} />;

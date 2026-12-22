@@ -17,7 +17,9 @@ export default async function PublishedPage({ params }: { params: Promise<{ slug
   if (!project) notFound();
   // 发布环境：pinned → 固定版本；latest → 跟随 current
   const versionId =
-    project.publishMode === 'pinned' && project.publishedVersionId ? project.publishedVersionId : project.currentVersionId;
+    project.publishMode === 'pinned' && project.publishedVersionId
+      ? project.publishedVersionId
+      : project.currentVersionId;
   if (!versionId) notFound();
   return <PublishedView projectId={project.id} title={project.title} versionId={versionId} />;
 }

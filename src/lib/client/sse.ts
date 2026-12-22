@@ -71,7 +71,7 @@ export async function streamPost(url: string, body: unknown, opts: StreamPostOpt
   let eventCount = 0;
   let firstEventMs: number | null = null;
   const types: Record<string, number> = {};
-  // 性能调试台：记录流式请求总耗时 / 首事件延迟 / 事件类型分布（总线关闭时 emit 为零开销 no-op）
+  // Web 性能调试：记录流式请求总耗时 / 首事件延迟 / 事件类型分布（总线关闭时 emit 为零开销 no-op）
   emitPerfEvent({ channel: 'stream', name: 'sse', status: 'start', data: { url } });
   try {
     const res = await fetch(url, {
@@ -85,8 +85,14 @@ export async function streamPost(url: string, body: unknown, opts: StreamPostOpt
       kind = 'json';
       const data = (await res.json().catch(() => null)) as unknown;
       if (!res.ok) {
-        const err = new Error(extractErrorMessage(data, `请求失败（${res.status}）`)) as Error & { code?: string; status?: number };
-        const code = data && typeof data === 'object' ? ((data as { error?: { code?: string } }).error?.code ?? undefined) : undefined;
+        const err = new Error(extractErrorMessage(data, `请求失败（${res.status}）`)) as Error & {
+          code?: string;
+          status?: number;
+        };
+        const code =
+          data && typeof data === 'object'
+            ? ((data as { error?: { code?: string } }).error?.code ?? undefined)
+            : undefined;
         err.code = code;
         err.status = res.status;
         throw err;

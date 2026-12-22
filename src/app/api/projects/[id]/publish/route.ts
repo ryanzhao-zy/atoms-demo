@@ -20,7 +20,8 @@ export async function POST(request: NextRequest, ctx: Ctx) {
     return jsonError('INVALID_ARGUMENT', '请求格式错误', { traceId });
   }
   const mode = body.mode;
-  if (mode !== 'latest' && mode !== 'pinned') return jsonError('INVALID_ARGUMENT', 'mode 必须为 latest | pinned', { traceId });
+  if (mode !== 'latest' && mode !== 'pinned')
+    return jsonError('INVALID_ARGUMENT', 'mode 必须为 latest | pinned', { traceId });
 
   const store = getStore();
   const project = await store.getProject(id);
@@ -33,7 +34,8 @@ export async function POST(request: NextRequest, ctx: Ctx) {
   if (mode === 'pinned') {
     const versionId = typeof body.versionId === 'string' ? body.versionId : '';
     const version = versionId ? await store.getVersionMeta(versionId) : null;
-    if (!version || version.projectId !== id) return jsonError('INVALID_ARGUMENT', '固定版本需要有效的 versionId', { traceId });
+    if (!version || version.projectId !== id)
+      return jsonError('INVALID_ARGUMENT', '固定版本需要有效的 versionId', { traceId });
     await store.updateProject(id, { publishMode: 'pinned' satisfies PublishMode, publishedVersionId: version.id });
     return Response.json({ ok: true, publishMode: 'pinned', publishedVersionId: version.id });
   }

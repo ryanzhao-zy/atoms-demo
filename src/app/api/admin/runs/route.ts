@@ -30,10 +30,16 @@ export async function GET(request: NextRequest) {
   const succeeded = runs.filter((r) => r.status === 'succeeded').length;
   const failed = runs.filter((r) => r.status === 'failed').length;
   const durations = llmRuns.map((r) => r.durationMs).sort((a, b) => a - b);
-  const ttfts = llmRuns.map((r) => r.ttftMs).filter((n) => n > 0).sort((a, b) => a - b);
+  const ttfts = llmRuns
+    .map((r) => r.ttftMs)
+    .filter((n) => n > 0)
+    .sort((a, b) => a - b);
   const errorCounts = new Map<string, number>();
   for (const r of runs) if (r.errorCode) errorCounts.set(r.errorCode, (errorCounts.get(r.errorCode) ?? 0) + 1);
-  const errorTop = [...errorCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([code, count]) => ({ code, count }));
+  const errorTop = [...errorCounts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 8)
+    .map(([code, count]) => ({ code, count }));
   const todayStart = new Date();
   todayStart.setHours(0, 0, 0, 0);
   const summary = {

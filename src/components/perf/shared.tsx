@@ -5,15 +5,7 @@ import type { PerfEvent } from '@/lib/perf/types';
 import { formatMs, formatTime } from '@/lib/perf/metrics';
 import { cn, copyToClipboard } from '@/lib/client-utils';
 
-export function Section({
-  title,
-  children,
-  right,
-}: {
-  title: string;
-  children: ReactNode;
-  right?: ReactNode;
-}) {
+export function Section({ title, children, right }: { title: string; children: ReactNode; right?: ReactNode }) {
   return (
     <section className="rounded-lg border border-line bg-panel-2/60 p-2.5">
       <div className="flex items-center justify-between gap-2">

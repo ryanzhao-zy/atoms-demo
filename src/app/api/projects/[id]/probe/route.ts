@@ -36,7 +36,7 @@ function sanitizeIssues(raw: unknown): VerifyIssue[] {
 
 /** 探测结果回报：ok → ready；runtime-error → Healer 自愈 → 新版本再探测（SSE） */
 export async function POST(request: NextRequest, ctx: Ctx) {
-  const traceId = crypto.randomUUID();
+  let traceId = crypto.randomUUID();
   const { id } = await ctx.params;
   let body: { versionId?: unknown; ok?: unknown; issues?: unknown };
   try {
@@ -56,6 +56,8 @@ export async function POST(request: NextRequest, ctx: Ctx) {
   const ownerOk = Boolean(owner && project && project.owner === owner);
   const seedOk = Boolean(project && project.isSeed && project.owner === 'seed');
   if (!project || (!ownerOk && !seedOk)) return jsonError('NOT_FOUND', '项目不存在', { traceId });
+  // 探测回报归属到启动该轮构建 / 自愈的 traceId（= activeRunId）
+  if (project.activeRunId) traceId = project.activeRunId;
   if (project.status !== 'verifying' || !project.activeRunId) {
     return jsonError('STATE_CONFLICT', `当前状态不接受探测结果（status=${project.status}）`, { traceId });
   }

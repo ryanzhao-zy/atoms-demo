@@ -32,11 +32,7 @@ import {
   subscribePerfEvents,
   withPerfSpan,
 } from './bus.ts';
-import {
-  PERF_INCIDENT_KIND,
-  buildPerfIncidentBundle,
-  buildPerfSummary,
-} from './report.ts';
+import { PERF_INCIDENT_KIND, buildPerfIncidentBundle, buildPerfSummary } from './report.ts';
 import { PERF_PROBE_SCRIPT, injectPerfProbe } from './preview-probe.ts';
 import { BRIDGE_SCRIPT } from '../bridge.ts';
 import { injectBridge } from '../html.ts';
@@ -108,7 +104,7 @@ test('summarizeFrameTimestamps: 帧率 / 帧间隔分位 / 60fps 预算 / 掉帧
   assert.equal(stats.windowMs, 500);
   assert.ok(Math.abs(stats.avgFrameMs - 500 / 29) < 0.01);
   assert.ok(Math.abs(stats.p95FrameMs - 500 / 29) < 0.01);
-  assert.ok(Math.abs(stats.budgetPct - ((500 / 29) / FRAME_BUDGET_60_MS) * 100) < 0.01);
+  assert.ok(Math.abs(stats.budgetPct - (500 / 29 / FRAME_BUDGET_60_MS) * 100) < 0.01);
   assert.equal(stats.droppedFrames, 0);
   assert.equal(stats.jankFrames, 0);
 
@@ -159,7 +155,14 @@ test('summarizeLongTasks / summarizeResources: 阻塞时间与慢资源 Top N', 
   const records: ResourceRecord[] = [
     { name: '/a.js', initiatorType: 'script', startTime: 10, durationMs: 120, transferBytes: 1000, decodedBytes: 3000 },
     { name: '/b.css', initiatorType: 'link', startTime: 20, durationMs: 40, transferBytes: 500, decodedBytes: 2000 },
-    { name: '/a2.js', initiatorType: 'script', startTime: 30, durationMs: 300, transferBytes: 2000, decodedBytes: 6000 },
+    {
+      name: '/a2.js',
+      initiatorType: 'script',
+      startTime: 30,
+      durationMs: 300,
+      transferBytes: 2000,
+      decodedBytes: 6000,
+    },
   ];
   const summary = summarizeResources(records, 2);
   assert.equal(summary.count, 3);
@@ -173,8 +176,14 @@ test('summarizeLongTasks / summarizeResources: 阻塞时间与慢资源 Top N', 
 });
 
 test('normalizeResourceName / 格式化函数', () => {
-  assert.equal(normalizeResourceName('http://localhost:3000/api/projects?x=1', 'http://localhost:3000'), '/api/projects?x=1');
-  assert.equal(normalizeResourceName('https://cdn.example.com/lib/x.js', 'http://localhost:3000'), 'cdn.example.com/lib/x.js');
+  assert.equal(
+    normalizeResourceName('http://localhost:3000/api/projects?x=1', 'http://localhost:3000'),
+    '/api/projects?x=1',
+  );
+  assert.equal(
+    normalizeResourceName('https://cdn.example.com/lib/x.js', 'http://localhost:3000'),
+    'cdn.example.com/lib/x.js',
+  );
   assert.equal(normalizeResourceName('data:image/png;base64,xxxx'), 'data:…');
   const long = normalizeResourceName('https://cdn.example.com/' + 'a'.repeat(200), 'http://localhost:3000', 40);
   assert.equal(long.length, 40);
@@ -342,7 +351,14 @@ function buildSnapshot(): PerfSnapshot {
     },
     longTasks: summarizeLongTasks([{ startTime: 100, duration: 80 }]),
     resources: summarizeResources([
-      { name: '/app.js', initiatorType: 'script', startTime: 1, durationMs: 120, transferBytes: 1000, decodedBytes: 3000 },
+      {
+        name: '/app.js',
+        initiatorType: 'script',
+        startTime: 1,
+        durationMs: 120,
+        transferBytes: 1000,
+        decodedBytes: 3000,
+      },
     ]),
     preview: buildPreviewReport(PREVIEW_PAYLOAD, 5000),
     environment: {
@@ -363,7 +379,15 @@ function buildSnapshot(): PerfSnapshot {
 const SAMPLE_EVENTS: PerfEvent[] = [
   { id: 'r:0', runId: 'r', at: 1000, channel: 'debug', name: 'run-start', status: 'info' },
   { id: 'r:1', runId: 'r', at: 1100, channel: 'perf', name: 'frame', status: 'info', data: { fps: 60 } },
-  { id: 'r:2', runId: 'r', at: 1200, channel: 'error', name: 'runtime-error', status: 'error', data: { message: 'boom' } },
+  {
+    id: 'r:2',
+    runId: 'r',
+    at: 1200,
+    channel: 'error',
+    name: 'runtime-error',
+    status: 'error',
+    data: { message: 'boom' },
+  },
 ];
 
 test('incident bundle: 默认剔除 frame 采样、截断保留最新、摘要包含关键现场', () => {

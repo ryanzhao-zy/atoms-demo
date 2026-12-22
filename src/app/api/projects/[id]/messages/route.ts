@@ -14,7 +14,7 @@ type Ctx = { params: Promise<{ id: string }> };
 
 /** 对话迭代：基于当前版本 HTML + 修改要求 → 新候选版本 → verifying + probe_request（SSE） */
 export async function POST(request: NextRequest, ctx: Ctx) {
-  const traceId = crypto.randomUUID();
+  let traceId = crypto.randomUUID();
   const { id } = await ctx.params;
   let body: { content?: unknown };
   try {
@@ -40,14 +40,24 @@ export async function POST(request: NextRequest, ctx: Ctx) {
   if (!rl.ok) return jsonError('RATE_LIMITED', rl.message, { traceId, headers: { 'Retry-After': '60' } });
 
   const runId = crypto.randomUUID();
-  const moved = await store.casUpdateProject(id, { status: 'ready', activeRunId: null }, { status: 'building', activeRunId: runId });
+  const moved = await store.casUpdateProject(
+    id,
+    { status: 'ready', activeRunId: null },
+    { status: 'building', activeRunId: runId },
+  );
   if (!moved) return jsonError('STATE_CONFLICT', '状态冲突：项目正在处理中', { traceId });
+  traceId = runId;
 
   await store.addMessage({ projectId: id, role: 'user', kind: 'edit', content }).catch(() => {});
 
   const deps = getDeps();
   const stream = sseStream(async (emit, signal) => {
-    await runEdit(deps, { project: { ...project, status: 'building', activeRunId: runId }, current, instruction: content, runId }, emit, signal);
+    await runEdit(
+      deps,
+      { project: { ...project, status: 'building', activeRunId: runId }, current, instruction: content, runId },
+      emit,
+      signal,
+    );
   }, request.signal);
   return sseResponse(stream);
 }

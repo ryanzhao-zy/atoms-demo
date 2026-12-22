@@ -1,4 +1,4 @@
-import type { AgentId, ModelRole } from '../types.ts';
+import type { ModelRole } from '../types.ts';
 import type { LLMProvider } from './types.ts';
 import { createMockProvider } from './mock.ts';
 import { createOpenAIProvider } from './openai.ts';
@@ -27,25 +27,6 @@ function envNum(name: string, fallback: number): number {
   return Number.isFinite(n) ? n : fallback;
 }
 
-export function modelRoleForAgent(agent: AgentId): ModelRole {
-  switch (agent) {
-    case 'mike':
-    case 'emma':
-    case 'bob':
-      return 'fast';
-    case 'alex':
-    case 'editor':
-    case 'healer':
-      return 'coder';
-    case 'judge':
-      return 'judge';
-    case 'iris':
-      return 'research';
-    default:
-      return 'fast';
-  }
-}
-
 export function getLlmMode(): { mode: LlmMode; model: string } {
   const forced = env('LLM_PROVIDER').toLowerCase();
   const hasKey = env('LLM_API_KEY').length > 0;
@@ -62,7 +43,15 @@ export function getModelRegistry(): Record<ModelRole, ModelSpec> {
   const priceInPerM = envNum('LLM_PRICE_IN_PER_M', 0);
   const priceOutPerM = envNum('LLM_PRICE_OUT_PER_M', 0);
   if (mode === 'mock') {
-    const mock: ModelSpec = { id: 'mock', baseUrl: 'mock://', model: 'mock-1', priceInPerM: 0, priceOutPerM: 0, maxOutputTokens, roles: ['fast', 'coder', 'judge', 'research'] };
+    const mock: ModelSpec = {
+      id: 'mock',
+      baseUrl: 'mock://',
+      model: 'mock-1',
+      priceInPerM: 0,
+      priceOutPerM: 0,
+      maxOutputTokens,
+      roles: ['fast', 'coder', 'judge', 'research'],
+    };
     return { fast: mock, coder: mock, judge: mock, research: mock };
   }
   const coder = env('LLM_MODEL') || DEFAULT_MODEL;
@@ -88,7 +77,11 @@ export function resolveModel(role: ModelRole): ModelSpec {
   return getModelRegistry()[role];
 }
 
-export function estimateCost(promptTokens: number, completionTokens: number, spec: { priceInPerM: number; priceOutPerM: number }): number {
+export function estimateCost(
+  promptTokens: number,
+  completionTokens: number,
+  spec: { priceInPerM: number; priceOutPerM: number },
+): number {
   const cost = (promptTokens * spec.priceInPerM + completionTokens * spec.priceOutPerM) / 1_000_000;
   return Math.round(cost * 10000) / 10000;
 }
@@ -103,7 +96,8 @@ const g = globalThis as unknown as { __nucleusProvider?: { key: string; provider
 
 export function getProvider(): ResolvedProvider {
   const { mode } = getLlmMode();
-  const key = mode === 'mock' ? 'mock' : `openai:${env('LLM_BASE_URL')}:${env('LLM_MODEL')}:${env('LLM_API_KEY').length}`;
+  const key =
+    mode === 'mock' ? 'mock' : `openai:${env('LLM_BASE_URL')}:${env('LLM_MODEL')}:${env('LLM_API_KEY').length}`;
   if (g.__nucleusProvider && g.__nucleusProvider.key === key) {
     return { provider: g.__nucleusProvider.provider, mode };
   }

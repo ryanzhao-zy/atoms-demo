@@ -13,11 +13,22 @@ import {
 import { analyzeDebugOutput } from './analyze.ts';
 import { parseDebugInput } from './parse.ts';
 import { PROMPT_VERSION } from '../contracts/policy.ts';
-import { BOB_SYSTEM, BUILDER_SYSTEM, EDIT_SYSTEM, EMMA_SYSTEM, HEAL_SYSTEM, MIKE_SYSTEM, buildUserMessage } from '../llm/prompts.ts';
+import {
+  BOB_SYSTEM,
+  BUILDER_SYSTEM,
+  EDIT_SYSTEM,
+  EMMA_SYSTEM,
+  HEAL_SYSTEM,
+  MIKE_SYSTEM,
+  buildUserMessage,
+} from '../llm/prompts.ts';
 
 test('assembleDebugContext: 6 个角色均能装配 system + user，且与 prompts.ts 单一事实源一致', () => {
   const agents = getDebugAgents();
-  assert.deepEqual(agents.map((a) => a.key), DEBUG_AGENT_KEYS);
+  assert.deepEqual(
+    agents.map((a) => a.key),
+    DEBUG_AGENT_KEYS,
+  );
   for (const a of agents) {
     const ctx = assembleDebugContext({ agent: a.key, prompt: '做一个记账本' });
     assert.equal(ctx.promptVersion, PROMPT_VERSION);
@@ -81,15 +92,27 @@ test('getDebugAgent / normalizeDebugPlan / parseDebugInput: 输入校验与计�
 });
 
 test('analyzeDebugOutput: 按角色解析 + HTML 契约校验（合格 / 缺 HTML / 外链阻断）', () => {
-  const triage = analyzeDebugOutput('mike', '{"complexity":"complex","roles":[{"id":"emma","reason":"规划"},{"id":"bob","reason":"蓝图"},{"id":"alex","reason":"实现"}],"summary":"组队"}', 'p');
+  const triage = analyzeDebugOutput(
+    'mike',
+    '{"complexity":"complex","roles":[{"id":"emma","reason":"规划"},{"id":"bob","reason":"蓝图"},{"id":"alex","reason":"实现"}],"summary":"组队"}',
+    'p',
+  );
   assert.equal(triage?.kind, 'triage');
   assert.equal(triage?.kind === 'triage' && triage.parsed.complexity, 'complex');
 
-  const plan = analyzeDebugOutput('emma', '{"title":"记账本","summary":"记收支","features":["记一笔"]}', '做一个记账本');
+  const plan = analyzeDebugOutput(
+    'emma',
+    '{"title":"记账本","summary":"记收支","features":["记一笔"]}',
+    '做一个记账本',
+  );
   assert.equal(plan?.kind, 'plan');
   assert.equal(plan?.kind === 'plan' && plan.parsed.title, '记账本');
 
-  const bp = analyzeDebugOutput('bob', '{"pages":[{"name":"主页","purpose":"列表"}],"dataModel":[],"interactions":[]}', 'p');
+  const bp = analyzeDebugOutput(
+    'bob',
+    '{"pages":[{"name":"主页","purpose":"列表"}],"dataModel":[],"interactions":[]}',
+    'p',
+  );
   assert.equal(bp?.kind, 'blueprint');
   assert.ok(bp?.kind === 'blueprint' && bp.parsed?.pages.length === 1);
 

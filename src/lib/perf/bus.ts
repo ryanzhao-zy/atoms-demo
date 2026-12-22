@@ -1,12 +1,7 @@
-import type {
-  PerfChannel,
-  PerfEvent,
-  PerfExport,
-  PerfStatus,
-} from './types.ts';
+import type { PerfChannel, PerfEvent, PerfExport, PerfStatus } from './types.ts';
 
 /**
- * 前端性能调试总线（浏览器侧，默认关闭）。
+ * Web 性能调试总线（浏览器侧，默认关闭）。
  *
  * 设计约束（与参考工程 debugBus 对齐）：
  * - 关闭时 emit 只做一次布尔判断，生产链路零副作用；
@@ -131,11 +126,7 @@ export function exportPerfJson(): string {
     runId,
     events: [...events],
   };
-  return JSON.stringify(
-    payload,
-    (_key, value: unknown) => (typeof value === 'bigint' ? value.toString() : value),
-    2,
-  );
+  return JSON.stringify(payload, (_key, value: unknown) => (typeof value === 'bigint' ? value.toString() : value), 2);
 }
 
 function isPerfChannel(value: unknown): value is PerfChannel {

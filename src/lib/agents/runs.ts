@@ -3,7 +3,8 @@ import type { Store } from '../store/types.ts';
 import type { AgentId, ModelRole, RunKind, ToolName } from '../types.ts';
 import { PROMPT_VERSION } from '../contracts/policy.ts';
 import { estimateCost, resolveModel } from '../llm/models.ts';
-import { AppError, toErrorCode } from '../errors.ts';
+import { toErrorCode } from '../errors.ts';
+import { canUseTool } from './registry.ts';
 
 export interface Deps {
   store: Store;
@@ -92,7 +93,9 @@ export async function callLLM(opts: CallLLMOpts): Promise<LLMResult> {
         costEst,
         durationMs,
         ttftMs,
-        metaJson: opts.meta ? JSON.stringify({ ...opts.meta, purpose: opts.purpose, role: opts.modelRole }) : JSON.stringify({ purpose: opts.purpose, role: opts.modelRole }),
+        metaJson: opts.meta
+          ? JSON.stringify({ ...opts.meta, purpose: opts.purpose, role: opts.modelRole })
+          : JSON.stringify({ purpose: opts.purpose, role: opts.modelRole }),
       })
       .catch(() => {});
     return { text, model: spec.model, promptTokens, completionTokens, costEst, durationMs, ttftMs };
@@ -137,6 +140,8 @@ export interface ToolRunInput {
 
 /** 确定性工具 / 校验 / 探测的 trace 行（best-effort，不阻塞主流程） */
 export async function recordToolRun(input: ToolRunInput): Promise<void> {
+  // 工具白名单（ADR-002）：带 agent 的工具调用必须在该角色的允许列表内
+  if (input.agent && !canUseTool(input.agent, input.tool)) return;
   await input.deps.store
     .addRun({
       projectId: input.projectId,
@@ -151,8 +156,4 @@ export async function recordToolRun(input: ToolRunInput): Promise<void> {
       metaJson: input.meta ? JSON.stringify(input.meta) : null,
     })
     .catch(() => {});
-}
-
-export function abortIfNeeded(signal: AbortSignal): void {
-  if (signal.aborted) throw new AppError('请求已取消', 'CANCELLED');
 }

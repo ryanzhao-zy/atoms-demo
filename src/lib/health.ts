@@ -14,7 +14,12 @@ export async function healthReadyResponse(): Promise<Response> {
     });
   } catch (err) {
     return Response.json(
-      { ok: false, db: getStoreKind(), error: err instanceof Error ? err.message : 'unknown error', time: new Date().toISOString() },
+      {
+        ok: false,
+        db: getStoreKind(),
+        error: err instanceof Error ? err.message : 'unknown error',
+        time: new Date().toISOString(),
+      },
       { status: 503, headers: { 'Cache-Control': 'no-store' } },
     );
   }

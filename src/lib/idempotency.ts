@@ -23,21 +23,41 @@ export function replayResponse(record: IdempotencyRecord): Response {
   });
 }
 
-export type BeginResult =
-  | { kind: 'proceed' }
-  | { kind: 'replay'; response: Response }
-  | { kind: 'conflict' };
+export type IdempotencyResult = { kind: 'proceed' } | { kind: 'replay'; response: Response } | { kind: 'conflict' };
 
-/** 幂等准入：已存在 → 同 hash 重放 / 不同 hash 冲突；不存在 → 原子占位（resourceId 预先生成） */
-export async function beginIdempotent(
+function classify(existing: IdempotencyRecord | null, requestHash: string): IdempotencyResult {
+  if (!existing) return { kind: 'proceed' };
+  if (existing.requestHash !== requestHash) return { kind: 'conflict' };
+  return { kind: 'replay', response: replayResponse(existing) };
+}
+
+/**
+ * 只读检查（准入前）：已有记录 → 同 hash 重放 / 不同 hash 冲突；不写库、不产生副作用。
+ * 重放 / 冲突应在限流、配额、状态校验之前短路，避免重复请求被再次计费或误报 409。
+ */
+export async function lookupIdempotent(
   store: Store,
-  input: { owner: string; key: string; endpoint: string; requestHash: string; resourceId: string; responseBody: string; now?: number },
-): Promise<BeginResult> {
-  const existing = await store.getIdempotency(input.owner, input.key);
-  if (existing) {
-    if (existing.requestHash !== input.requestHash) return { kind: 'conflict' };
-    return { kind: 'replay', response: replayResponse(existing) };
-  }
+  input: { owner: string; key: string; requestHash: string },
+): Promise<IdempotencyResult> {
+  return classify(await store.getIdempotency(input.owner, input.key), input.requestHash);
+}
+
+/**
+ * 原子占位（准入通过后、写资源前）：插入成功 → proceed；并发已存在 → 重放 / 冲突。
+ * 注意：占位之后若资源创建失败，必须调用 releaseIdempotent 回滚记录。
+ */
+export async function reserveIdempotent(
+  store: Store,
+  input: {
+    owner: string;
+    key: string;
+    endpoint: string;
+    requestHash: string;
+    resourceId: string;
+    responseBody: string;
+    now?: number;
+  },
+): Promise<IdempotencyResult> {
   const inserted = await store.insertIdempotency({
     owner: input.owner,
     key: input.key,
@@ -49,8 +69,10 @@ export async function beginIdempotent(
     createdAt: input.now ?? Date.now(),
   });
   if (inserted) return { kind: 'proceed' };
-  const again = await store.getIdempotency(input.owner, input.key);
-  if (!again) return { kind: 'proceed' };
-  if (again.requestHash !== input.requestHash) return { kind: 'conflict' };
-  return { kind: 'replay', response: replayResponse(again) };
+  return classify(await store.getIdempotency(input.owner, input.key), input.requestHash);
+}
+
+/** 占位后失败回滚：删除记录，避免失败请求留下可重放的 200 响应（best-effort） */
+export async function releaseIdempotent(store: Store, owner: string, key: string): Promise<void> {
+  await store.deleteIdempotency(owner, key).catch(() => {});
 }

@@ -12,7 +12,10 @@ import path from 'node:path';
 const BASE = (process.env.BASE_URL || 'http://localhost:3000').replace(/\/+$/, '');
 const args = process.argv.slice(2);
 const argPromptIdx = args.indexOf('--prompt');
-const PROMPT = argPromptIdx >= 0 && args[argPromptIdx + 1] ? args[argPromptIdx + 1] : '做一个极简待办清单，支持分类、状态筛选和进度统计';
+const PROMPT =
+  argPromptIdx >= 0 && args[argPromptIdx + 1]
+    ? args[argPromptIdx + 1]
+    : '做一个极简待办清单，支持分类、状态筛选和进度统计';
 const WITH_EDIT = args.includes('--edit');
 const EDIT_PROMPT = '把主题色改成绿色，并在页面标题下方加一行副标题“由 Nucleus 生成”';
 const SHOTS = path.join(process.cwd(), '.screenshots');
@@ -79,7 +82,9 @@ async function main() {
   const health = await (await fetch(`${BASE}/api/health/ready`)).json();
   console.log(`  health: db=${health.db} llm=${health.llm?.mode}/${health.llm?.model}`);
   if (health.llm?.mode !== 'live') {
-    console.error('  ✗ 当前是 Mock 模式：请先在 .env.local 配置 LLM_PROVIDER=openai / LLM_API_KEY / LLM_MODEL 并重启服务');
+    console.error(
+      '  ✗ 当前是 Mock 模式：请先在 .env.local 配置 LLM_PROVIDER=openai / LLM_API_KEY / LLM_MODEL 并重启服务',
+    );
     process.exit(2);
   }
 
@@ -128,7 +133,9 @@ async function main() {
     console.error(`  ✗ 构建失败: ${err2?.message ?? 'no probe_request'}`);
     process.exit(1);
   }
-  console.log(`\n  [构建] firstDelta@${firstDeltaAt}ms  total=${(buildMs / 1000).toFixed(1)}s  → probe_request v=${probeReq.versionId.slice(0, 8)}…`);
+  console.log(
+    `\n  [构建] firstDelta@${firstDeltaAt}ms  total=${(buildMs / 1000).toFixed(1)}s  → probe_request v=${probeReq.versionId.slice(0, 8)}…`,
+  );
 
   // ── 请求 3：probe ok → ready ────────────────────────────────────────────
   const probeEvents = await probeOk(pid, probeReq.versionId, cookie);
@@ -140,7 +147,9 @@ async function main() {
   }
   const html = versionEv.version.html;
   const q = inspectHtml(html);
-  console.log(`    version: v${versionEv.version.number} kind=${versionEv.version.kind} tokens=${versionEv.version.promptTokens}+${versionEv.version.completionTokens} model=${versionEv.version.model}`);
+  console.log(
+    `    version: v${versionEv.version.number} kind=${versionEv.version.kind} tokens=${versionEv.version.promptTokens}+${versionEv.version.completionTokens} model=${versionEv.version.model}`,
+  );
   console.log(`    html: ${q.bytes} bytes / ${q.lines} lines  ${JSON.stringify(q)}`);
   fs.writeFileSync(path.join(SHOTS, 'live-v1.html'), html);
   assert.equal(q.doctype, true, '应有 doctype');
@@ -177,7 +186,9 @@ async function main() {
     }
     const q2 = inspectHtml(v2.version.html);
     console.log(`\n  [迭代修改] "${EDIT_PROMPT}"  total=${((Date.now() - t2) / 1000).toFixed(1)}s`);
-    console.log(`    version: v${v2.version.number} kind=${v2.version.kind} tokens=${v2.version.promptTokens}+${v2.version.completionTokens}`);
+    console.log(
+      `    version: v${v2.version.number} kind=${v2.version.kind} tokens=${v2.version.promptTokens}+${v2.version.completionTokens}`,
+    );
     console.log(`    html: ${q2.bytes} bytes / ${q2.lines} lines  ${JSON.stringify(q2)}`);
     fs.writeFileSync(path.join(SHOTS, 'live-v2.html'), v2.version.html);
     assert.equal(v2.version.kind, 'edit');

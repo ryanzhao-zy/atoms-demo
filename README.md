@@ -6,6 +6,21 @@
 
 **在线 Demo**：<https://nucleus-atoms-demo.onrender.com>（Render 免费版 · Singapore · Neon Postgres；当前 `llm=mock`，15 分钟无访问会休眠，首次访问需等 30–60s 唤醒）
 
+## 定位与关键取舍
+
+Nucleus v1.0 不是 Atoms 的功能平替，而是「AI 应用生成可信交付链路」的**垂直切片**：Atoms 用广度（Race / Cloud / Visual Editor / 增长 Agent）覆盖从想法到上线运营；v1.0 只保留能证明「每一步可解释、可恢复、可度量」的最小闭环。
+
+| 决策点 | 本期选择 | 主动放弃的代价 | 升级触发 |
+|---|---|---|---|
+| 生成物 | 单文件 HTML（可抽取 / 校验 / 快照 / 沙箱渲染） | 无真实后端与共享数据；复杂多页面工程做不了；迭代整页重写 | 真实 DB / 登录 / 支付 / 多文件工程成为主需求 → v2.0 多文件 + 真实沙箱 |
+| 可靠性 | 生成后 9 项确定性校验 + 2.5s 运行时探测 + 自愈 ≤1 次/版本 | 无多候选择优（Race）；首轮质量依赖单模型 | 通过率不达标 / 并发取消基建就绪 → v1.1 Race-lite |
+| 执行模型 | 同步 SSE + 审批门两段请求 + CAS fencing + reaper | 无任务队列 / 断线续传；单请求需在 300s 内 | 长任务或断线恢复成为刚需 → v1.2 jobs + worker + SSE 订阅 |
+| 探测 | 客户端隐藏 iframe（第二 origin + bridge） | 依赖工作台在线；2.5s 窗口只认 runtime-error | 需要离线 / 无头保证 → 服务端 Playwright 补充 |
+| 平台能力 | 只做可信主链路（无账号 / 无 Cloud / 无计费） | 无 Atoms Cloud 的后端托管；发布为应用内 `/p/[slug]` 展示 | 主链路 DoD 通过后按 v1.1–v2.0 逐项补前置地基 |
+| 存储 | 本地默认 SQLite（`node:sqlite`，零依赖 / 可离线）；线上 `DATABASE_URL` 切 Postgres（`pg` Pool，Neon）；同一 `Store` 接口 + 共享契约测试（PGlite 真实 PG 引擎跑同一套断言） | 每条查询 / 迁移双实现 + 契约对齐；不能依赖单库独有特性（JSONB / GIN 等） | 本地需 PG 特性 / 压测 → `docker compose` 或 `pnpm pg:test-server` 走 PG；多实例 / Serverless 线上只用 Postgres |
+
+完整决策记录（备选方案 / 代价 / 验证证据 / 升级触发 / 与 Atoms 逐项对照 / 评审追问速答）见 [立项文档 §5 关键取舍](docs/nucleus-v1.0-立项文档.md)；库表设计（8 表 ER / 字段 / 索引 / 跨驱动类型映射 / 迁移纪律）见 [立项文档 §5 数据模型与库表设计](docs/nucleus-v1.0-立项文档.md)；竞品与 Atoms 拆解见 [docs/atoms-competitive-research.md](docs/atoms-competitive-research.md)。
+
 ## 截图
 
 > 来自真实 `qwen3.8-flash`（live）运行：工作台为「极简分类待办」（初始生成 → 迭代改绿色主题 → 运行时错误自愈，共 3 个版本）；调试工具台的一次真实试跑 50.4s / 739+6,472 tokens / 契约校验通过。
@@ -26,8 +41,10 @@
 - **发布模式**：`latest`（始终最新）/ `pinned`（固定版本）；`/p/[slug]` 公开访问；版本时间线可预览、回滚。
 - **服务端可靠性基线**：统一错误信封 `{code, message, retryable, traceId}`；`Idempotency-Key` + 唯一约束 + 响应重放；对象级授权（写接口校验 owner，跨 owner 404）；配额准入 hold → 失败/取消/中断按 runId 返还；reaper 回收非终态超时（`INTERRUPTED`）与过期计划（`CONFIRM_EXPIRED`）；`/api/health/live` + `/api/health/ready`；显式迁移（生产不自动建表）。
 - **可观测闭环**：`runs` 记录每次 LLM / 工具调用（agent、tool、model、prompt_version、tokens、cost_est、duration、ttft、error_code）；`/admin` 线上运维台（`ADMIN_TOKEN`，成功率、P50/P95/P99、TTFT、成本、失败 Top）；`pnpm eval` 评测 harness（10 prompts + 真实浏览器探测，报告落 `docs/eval/`）。
-- **调试工具台（`/debug`）**：面向产研的上下文调试——按角色（Mike / Emma / Bob / Alex / Editor / Healer）预览将发给模型的 system / user 上下文（字符数、预估 tokens、上下文来源、请求体 JSON）；可临时覆盖 system / user 与 `max_tokens` 后真实试跑一次，查看原始输出、解析结果与 9 项契约校验，便于迭代提示词与上下文装配；不写 runs、不计配额，`ADMIN_TOKEN` 保护。
-- **前端性能调试控制台**（参考 ai3d-lab-demo 的 LabDebugConsole / debugBus）：全局右下角「性能」浮窗——快捷键 `Ctrl/⌘+Shift+D` 开关，`?perf=1`（或 `?perf=events`）直达；支持浮窗 / 停靠右侧 / 收起 / 拖拽 / 缩放，布局持久化。**性能** Tab：rAF 实时帧率与帧间隔分位、60fps 预算、主线程心跳（250ms 定时器延迟）、长任务、Core Web Vitals（LCP / CLS / INP≈ / FCP / TTFB）、资源慢表、JS heap / DOM 节点、原始采样复制，以及**可见预览 iframe（生成的应用本身）**经 postMessage 上报的帧率 / 长任务 / 运行错误 / load / DOM 等指标。**事件** Tab：黑匣子事件总线（nav / frame / longtask / slow-interaction / fetch / SSE stream / runtime & console error / preview），一键复制事故包 / 摘要 / 原始 JSON、下载与导入回放。**帮助** Tab：30 秒上手 + 按现象找 Tab + 口径说明。开发环境默认开启；生产构建默认关闭，`NEXT_PUBLIC_NUCLEUS_PERF=1` 时开启（仅此时为可见预览 iframe 追加 `perf=1` 注入性能探针，查看源码 / 下载 / 隐藏探测 iframe 不受影响）。
+- **调试工具台（`/debug`）**：面向产研的上下文调试——两种视图：**Trace 调试**（输入 `traceId` = `runId`，从一次用户动作一路查看 span 瀑布 / 耗时 / tokens / 关联产物 / 重建上下文，并一键带入试跑；失败卡片与 `/admin` runId 均可直达）+ **模板调试**（按角色 Mike / Emma / Bob / Alex / Editor / Healer 预览将发给模型的 system / user 上下文，可临时覆盖 system / user 与 `max_tokens` 后真实试跑一次，查看原始输出、解析结果与 9 项契约校验）；不写 runs、不计配额，`ADMIN_TOKEN` 保护。
+- **Web 性能调试**（参考 ai3d-lab-demo 的 LabDebugConsole / debugBus；代码标识沿用 `PerfConsole` / `src/lib/perf` / `?perf=1` / `NEXT_PUBLIC_NUCLEUS_PERF`）：全局右下角「Web 性能」浮窗——快捷键 `Ctrl/⌘+Shift+D` 开关，`?perf=1`（或 `?perf=events`）直达；支持浮窗 / 停靠右侧 / 收起 / 拖拽 / 缩放，布局持久化。**性能** Tab：rAF 实时帧率与帧间隔分位、60fps 预算、主线程心跳（250ms 定时器延迟）、长任务、Core Web Vitals（LCP / CLS / INP≈ / FCP / TTFB）、资源慢表、JS heap / DOM 节点、原始采样复制，以及**可见预览 iframe（生成的应用本身）**经 postMessage 上报的帧率 / 长任务 / 运行错误 / load / DOM 等指标。**事件** Tab：黑匣子事件总线（nav / frame / longtask / slow-interaction / fetch / SSE stream / runtime & console error / preview），一键复制事故包 / 摘要 / 原始 JSON、下载与导入回放。**帮助** Tab：30 秒上手 + 按现象找 Tab + 口径说明。开发环境默认开启；生产构建默认关闭，`NEXT_PUBLIC_NUCLEUS_PERF=1` 时开启（仅此时为可见预览 iframe 追加 `perf=1` 注入性能探针，查看源码 / 下载 / 隐藏探测 iframe 不受影响）。
+- **Agent 体验层**（产品体验 × 前端架构，参考 `snapmaker-lab-web` 的 agent-v2 交互，设计见 [docs/nucleus-v1.0-产品体验与前端架构设计.md](docs/nucleus-v1.0-产品体验与前端架构设计.md)）：首页提交后原地 **LaunchSequence**（分诊角色卡 + 阶段轨道 + 迷你计划卡，不展示 raw HTML）再进入工作台；工作台 **StageRail** 步骤胶囊（286×44 / 可展开时间线 / 完成后 5s 自动收起）、**PlanCard 2.0**（阅读 / 编辑 / 批准收据 / 过期态，保留「待你确认」「保存修改并生成」等 E2E 文本契约）、**BuildSketch** 施工素描（里程碑块 + 真实行数 / 字节 / 控件数遥测，原始输出默认收进 disclosure）、**ProbeHud** 运行时自检雷达（按真实 `windowMs` 倒计时）、**HealCard** 自愈叙事（修复中 → 重新自检 → 已修复 / 熔断）、**PreviewFrame** 新版本揭晓遮罩 + 桌面 / 手机平滑过渡、**Toast** 全局反馈 + 发布成功轻量一次性粒子（`reduced-motion` / 低端设备 / 后台标签页不渲染）、2D Canvas **星尘**氛围、Agent 头像 / Nucleus Core 思考标识；动效 CSS-first（不引动画库，`prefers-reduced-motion` 全量降级）；`src/lib/view/*` 纯函数视图层（workspace reducer / StageRail 推导 / BuildSketch / PlanCard / 文案与 Agent 元数据）。
+- **Agent 体验层 P1（2026-12-22）**：建议条完整版（快速修改填充 + 「对比上一版本」+「发布应用」，可关闭）、版本对比 / Healer 修复明细弹窗（`VersionCompareModal`：修复前问题 + 行级 LCS diff + 自动滚到首处差异）、消息 hover 操作（用户消息再编辑 / 复制；结果卡复制 / 失败时重试上一次修改）、发布弹层分享卡（缩略 iframe / 标题 / `/p/slug`）与复制反馈动画、版本胶片 hover 缩略预览浮窗、移动端「协作 / 预览」双视图切换 + 版本抽屉（bottom sheet，safe-area 适配）、View Transitions API 渐进增强（`navigateWithTransition`，不支持 / reduced-motion 回退 CSS）、计划卡功能行增删 + 蓝图三栏 mini 视图（页面 / 数据 / 交互）、AbortSignal 全链路取消（含 2.5s 客户端探测等待；取消中转圈 + 取消 toast 含配额返还提示）。
 
 ## 快速开始
 
@@ -53,9 +70,10 @@ pnpm dev                        # http://localhost:3000
 | `POST /api/projects/:id/heal` | 手动修复（每版本 ≤1 次熔断） |
 | `POST /api/projects/:id/rollback` `{versionId}` | 回滚当前版本（不删历史） |
 | `POST /api/projects/:id/publish` `{mode: latest\|pinned, versionId?}` | 切换发布模式 |
-| `GET /api/versions/:id/raw?bridge=1\|0&perf=1\|0` | 版本 HTML（预览 / 源码 / 下载）；`perf=1` 额外汇入前端性能探针（仅性能调试台可用时由可见预览 iframe 携带） |
+| `GET /api/versions/:id/raw?bridge=1\|0&perf=1\|0` | 版本 HTML（预览 / 源码 / 下载）；`perf=1` 额外汇入性能探针（仅 Web 性能调试可用时由可见预览 iframe 携带） |
 | `GET /api/admin/runs` | 线上运维台数据（`x-admin-token`） |
 | `GET /api/debug/meta` | 调试工具台元数据：角色目录 + 当前模型 / max_tokens、评测集、示例输入（`x-admin-token`） |
+| `GET /api/debug/trace/[runId]` | Trace 调试：按 traceId（= 一次用户动作的 runId）返回链路摘要 + span 列表 + 关联版本 + 按记录引用重建的试跑输入（`x-admin-token`） |
 | `POST /api/debug/context` `{agent, prompt, plan?, currentHtml?, instruction?, errorMessage?}` | 按角色装配上下文（system / user），不调用模型（`x-admin-token`） |
 | `POST /api/debug/run` 同上 + `systemOverride? / userOverride? / maxOutputTokens?` | 真实试跑一次：返回原始输出、解析结果 / 契约校验、tokens、TTFT、耗时；不写 runs、不计配额（`x-admin-token`） |
 | `GET /api/health/live` · `/api/health/ready` · `/api/health` | 存活 / 就绪 / 兼容别名 |
@@ -67,11 +85,15 @@ SSE 事件为封套 `{v:1, ts, type, …}`：`project` `stage` `triage` `plan_dr
 | 检查 | 结果 |
 |---|---|
 | `pnpm typecheck` / `pnpm build` | ✅ |
-| 单元测试 `pnpm test` | ✅ 49 项：契约解析兜底、静态校验规则、SQLite + Postgres（PGlite）仓储契约（plans / runs / quotas / idempotency / CAS / reaper）、orchestrator（审批门 / 校验重试 / 自愈 / 熔断 / 失败返还）、调试工具台（上下文装配与 prompt 单一事实源一致 / 计划校验 / 试跑解析）、前端性能调试台（帧率/长任务/资源/Vitals 统计、事件总线环与导入导出、事故包摘要、预览探针注入） |
-| HTTP 冒烟 `pnpm smoke` | ✅ 17 项（mock，SQLite；Postgres 后端同样 17 项通过） |
-| 浏览器 E2E `pnpm e2e` | ✅ 11 项：计划编辑批准 → 构建 → 客户端探测 → ready → 沙箱/交互 → 刷新持久化 → 注入 bug → 探测 → 自愈 → 回滚 → 发布 pinned → 源码 → `/admin` → 移动端 |
+| Lint / 格式 `pnpm lint` / `pnpm format:check` | ✅ ESLint（Next `core-web-vitals` + TypeScript + React Hooks；`react-hooks/set-state-in-effect` 暂留 warning）+ Prettier（单引号 / 120 列 / LF） |
+| 黄金集 `pnpm golden` | ✅ 36 项（确定性、无需服务）：契约 fixtures 25（Triage / Plan / Blueprint / PlanEdit 解析归一 + 9 项静态校验 blocker / warning 黄金样例）+ 编排场景 7（fast / replan / 静态重试 / 自愈熔断 / 取消返还 / 手动修复 / 重试耗尽）+ 幂等 4；完整用例表见 [docs/golden-test-cases.md](docs/golden-test-cases.md) |
+| 单元测试 `pnpm test` | ✅ 113 项（含黄金集 36 项）：契约解析兜底、静态校验规则、SQLite + Postgres（PGlite）仓储契约（plans / runs / quotas / idempotency / CAS / reaper）、orchestrator（审批门 / 校验重试 / 自愈 / 熔断 / 失败返还）、调试工具台（上下文装配与 prompt 单一事实源一致 / 计划校验 / 试跑解析 / trace 聚合·span 产物关联·重建上下文与版本不一致标记）、Web 性能调试（帧率/长任务/资源/Vitals 统计、事件总线环与导入导出、事故包摘要、预览探针注入）、Agent 体验层（workspace reducer 事件归约与取消 / StageRail 步骤推导 / BuildSketch 里程碑与遥测 / PlanCard 草稿与功能行 / 错误文案与 Agent 元数据 / 行级 diff 与版本对比基线 / 建议条） |
+| HTTP 冒烟 `pnpm smoke` | ✅ 21 项（mock，SQLite；Postgres 后端（PGlite，`PG_POOL_MAX=1`）同样 21 项通过；含手动修复闭环） |
+| 浏览器 E2E `pnpm e2e` | ✅ 22 项：计划编辑批准 → 构建 → 客户端探测 → ready → 体验链路（LaunchSequence / PlanCard / StageRail / BuildSketch / ProbeHud / 预览揭晓）→ 沙箱/交互 → 刷新持久化 → 注入 bug → 探测 → 自愈 → 自愈叙事（HealCard）→ 回滚 → 发布 pinned / 发布 toast → 源码 → `/admin` → 移动端（协作 / 预览切换 + 版本抽屉）→ reduced-motion；P1 覆盖消息再编辑 / Heal 修复明细 / 版本对比 / 版本胶片 hover 预览 / 取消链路（AbortSignal + toast）/ 分享卡与复制反馈 |
 | 真实模型 `pnpm check:live --edit` | ✅ `qwen3.8-flash`：规划 3.2s（分诊 + 计划）；构建 45.0s / 6,417 tokens / 436 行 HTML；迭代 44.0s |
 | 评测 `pnpm eval`（live，10 prompts） | ✅ 可运行率 **10/10**；自愈触发 1 次且成功；TTFT P50 611ms；构建 P50 55.2s；吞吐 94,301 tokens（[基线报告](docs/eval/report-2026-12-21-live-baseline.md)）。调优（自检清单 + Healer 全局修复规则）后复测 dashboard/todo/ledger 3/3 一次通过，dashboard 不再触发自愈（[对比](docs/eval/report-2026-12-21-live-baseline.md#调优对比nuc-1242026-12-21)） |
+
+> 黄金集（Golden Set）用例表、分层与发版门禁见 [docs/golden-test-cases.md](docs/golden-test-cases.md)；`pnpm golden` 为 L1–L3 确定性门禁（无网络、无需起服务），与 `eval` 活体评测互补。
 
 ## 评测
 
@@ -131,7 +153,7 @@ LLM_API_KEY=... NEXT_PUBLIC_PREVIEW_ORIGIN=https://preview.example.com docker co
 
 ### CI
 
-`.github/workflows/ci.yml`：push / PR → `pnpm install` → `pnpm db:migrate` → `typecheck` → `test` → `build` → 启动 mock 服务 → `smoke` + `e2e`（Ubuntu + Chrome）。最近 4 次 `main` push（Render Blueprint、线上运维台/调试工具台、README 截图）均 **success**（`gh run list -R ryanzhao-zy/atoms-demo` 可查）。
+`.github/workflows/ci.yml`：push / PR → `pnpm install` → `pnpm db:migrate` → `typecheck` → `lint` → `format:check` → `test` → `build` → 启动 mock 服务 → `smoke` + `e2e`（Ubuntu + Chrome）。最近 4 次 `main` push（Render Blueprint、线上运维台/调试工具台、README 截图）均 **success**（`gh run list -R ryanzhao-zy/atoms-demo` 可查）。
 
 ## 目录
 
@@ -142,14 +164,18 @@ src/lib/verify.ts    产物契约校验（静态 9 项）
 src/lib/reaper.ts    非终态超时 / 待审批过期回收（返还配额）
 src/lib/idempotency.ts  Idempotency-Key 准入与重放
 src/lib/llm/         models（模型注册表 + 角色路由）、openai、mock、prompts
-src/lib/debug/       调试工具台：上下文装配（与 orchestrator 同源）、试跑解析、请求校验、ADMIN_TOKEN 门禁
-src/lib/perf/        前端性能调试台：纯函数统计（metrics/report）、事件总线（bus）、浏览器采集器（monitor）、预览 iframe 探针（preview-probe）
+src/lib/debug/       调试工具台：上下文装配（与 orchestrator 同源）、试跑解析、请求校验、trace 链路聚合与上下文重建、ADMIN_TOKEN 门禁
+src/lib/perf/        Web 性能调试：纯函数统计（metrics/report）、事件总线（bus）、浏览器采集器（monitor）、预览 iframe 探针（preview-probe）
+src/lib/view/        Agent 体验层纯函数视图模型：workspace reducer / StageRail 步骤与 LaunchSequence 推导 / BuildSketch 里程碑 / PlanCard 草稿与功能行 / 行级 diff / 版本对比基线 / 建议条 / 错误文案 / Agent 元数据（+ 单测）
 src/lib/store/       Store 接口 + sqlite / pg 双驱动 + 契约测试
 src/app/api/         projects / plan / probe / messages / heal / rollback / publish / admin/runs / debug/* / health
 src/app/admin        /admin 线上运维台（runs 汇总 + 明细）
-src/app/debug        /debug 调试工具台（上下文预览 + 试跑 + 校验）
+src/app/debug        /debug 调试工具台（模板调试 + Trace 调试 / 试跑 / 校验）
 src/components/      HomeClient、WorkspaceClient（计划审批卡 + 客户端探测）、AdminClient、DebugClient、PublishedView
 src/components/perf/ PerfConsole（浮窗 shell）+ PerformanceTab / EventsTab / HelpTab（挂载在根布局，开发 / NEXT_PUBLIC_NUCLEUS_PERF=1 时可用）
+src/components/studio/ 工作台体验组件：StageRail / PlanCard / BuildSketch / ProbeHud / HealCard / PreviewFrame / Composer / VersionFilmstrip / AgentMessage / LaunchSequence / ToastViewport / hooks
+src/components/agent/  AgentAvatar / AgentBadge / AgentCore（角色人格与思考态标识）
+src/components/motion/ Starfield（2D Canvas 星尘）/ sparkBurst（发布粒子）/ useReducedMotion / useLowEndDevice
 scripts/             migrate.ts、smoke.mjs、e2e.mjs、eval.mjs、live-check.mjs、seed.mjs、fake-openai-server.mjs、pg-test-server.mjs
 ```
 
