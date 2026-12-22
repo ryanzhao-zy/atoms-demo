@@ -22,19 +22,9 @@
 
 ## 2. 架构总览
 
-```
-Client（Next.js App Router）  Home · Workspace（对话 / 计划卡 / 时间线 / 预览 / Probe Executor）· /admin · /debug · /billing · /p/[slug]
-        │ REST + SSE                                                          │ 隐藏 iframe（第二 origin + bridge）→ POST /probe
-API 层（Route Handler · Node runtime）  参数校验 → 幂等 / 授权 → 限流 / 配额 / 积分冻结 → CAS 占位 → 入队 job → 订阅事件流
-        │
-任务队列 + worker（jobs / run_events）  claimJob 原子领取 + 租约 / 心跳 / 取消 → 调 Orchestrator → SSE 帧（id: + data:）落 run_events
-        │
-Orchestrator（唯一编排层）  7 状态机 + CAS fencing + 预算计数 + 审批挂起 / 恢复 + 探测握手 + 重试 / 自愈封顶
-        │
-Agent Runtime + Registry + Tools + LLM  受约束角色（mike/emma/bob/alex/editor/healer）· 工具闭集（project.read / app.write / html.validate / runtime.probe / version.snapshot）· OpenAI 兼容 / Mock
-        │
-Store（SQLite / Postgres 双驱动）  projects / plans / messages / versions / runs / quotas / idempotency_keys + jobs / run_events / rate_limits + wallets / credit_ledger + analytics_events
-```
+![系统架构](diagrams/05-architecture.svg)
+
+*图：请求从 API 入队，经 worker 调 Orchestrator / Agent / 工具，结果落 Store 并通过事件流返回客户端。*
 
 三条硬边界：**密钥与模型调用只在服务端**；**Store 是唯一事实源（SQLite / Postgres 双驱动平权）**；**生成物只在第二 origin 的 sandbox iframe 里运行**。
 
@@ -57,15 +47,22 @@ Store（SQLite / Postgres 双驱动）  projects / plans / messages / versions /
 
 ## 4. 一次创建（review 模式）时序
 
-1. `POST /api/projects {prompt, mode:'review'}`（可带 `Idempotency-Key`）→ 校验 / 准入 / 积分冻结 → 建项目 `planning`（新 `runId` 写入 `active_run_id`）→ 入队 planning job。
-2. worker 调 `runPlanning`：Mike 分诊 → `TriageResult` 校验 / 兜底 → SSE `triage`；Emma 计划（`complex` 时追加 Bob 蓝图）→ `plans(draft)` 入库 → CAS `planning → awaiting_approval` → SSE `plan_draft` + `done(awaiting_approval)`。
-3. `POST /api/projects/:id/plan {action:'approve'|'edit'|'replan'}`：CAS 校验 `status + active_run_id`；`replan` 回规划；`approve/edit` → 计划定稿 → `building` → SSE `plan_approved` → 入队 build job。
-4. worker 调 `runBuild`：Alex 流式输出（SSE `delta`）→ `html.validate`（SSE `verify(static)`）；有 blocker 且未重试 → 回灌 `VerifyReport` 修复（≤1 次）；通过后写候选版本（`current_version_id` 暂不切换）→ `verifying` → SSE `probe_request {versionId, windowMs: 2500}` + `done(verifying)`。
-5. 客户端隐藏 iframe 加载 `/api/versions/:id/raw?bridge=1` → bridge 采集 `runtime-error`（忽略 `ResizeObserver` 噪音）→ `POST /api/projects/:id/probe {versionId, ok, issues}`。
-6. 探测 ok → 切 `current_version_id` → `ready` → SSE `verify(probe)` · `version` · `done(ready)`；有运行时错误且该版本未自愈过 → `healing` → Healer（当前 HTML + 错误）→ 新版本 → 校验 → 再探测；heal 版本 / 已有 heal 子版本则熔断，保留旧版本并标注「自检未通过」。
-7. 其他链路：`/messages` → `runEdit`（Editor，复用同一校验 / 探测 / 自愈闭环）；`/heal` → `runManualHeal`；`/rollback` 仅切 `current_version_id`；`/publish` 切 `latest / pinned`；`/cancel` 标记取消并 abort 当前 worker，收口走 `finalizeFailure(CANCELLED)`，断流只停订阅不取消。
+![一次创建（review 模式）主要时序](diagrams/05-review-sequence.svg)
+
+*图：规划与构建两段请求的时序；探测与续传说明见图下注释。*
+
+其他链路：`/messages` → `runEdit`（Editor，复用同一校验 / 探测 / 自愈闭环）；`/heal` → `runManualHeal`；`/rollback` 仅切 `current_version_id`；`/publish` 切 `latest / pinned`；`/cancel` 标记取消并 abort 当前 worker，收口走 `finalizeFailure(CANCELLED)`，断流只停订阅不取消。
 
 ## 5. Agent Runtime 与工具
+
+| 角色 | 职责（模型决策） | 工具 | 产物 |
+|---|---|---|---|
+| Mike（Lead） | 分诊复杂度与角色、出 brief、发起审批、汇总 | `project.read` | `TriageResult` + `Brief` |
+| Emma（产品） | 把想法收敛为可执行规格 / 计划（可被用户编辑） | `project.read` | `Plan` |
+| Bob（架构，按需） | 复杂需求的页面 / 数据 / 交互蓝图 | `project.read` | `Blueprint` |
+| Alex（工程） | 流式生成；根据校验 / 探测结果重写或修复 | `project.read` `app.write` `html.validate` `runtime.probe` | `AppArtifact` |
+| Healer（修复） | 依据错误与上下文最小修复 | 同上 | `AppArtifact` |
+| Editor（迭代） | 按修改要求生成新版本 | 同上 | `AppArtifact` |
 
 | 阶段 | 行为 |
 |---|---|
@@ -89,14 +86,11 @@ Store（SQLite / Postgres 双驱动）  projects / plans / messages / versions /
 
 ## 6. 状态、可靠性与数据
 
-- **状态机**：`planning → awaiting_approval → building → verifying → healing → ready / error`（`racing` 预留 v1.1）；终态无出边，非法转移 409 `STATE_CONFLICT`；非终态超时由 reaper 回收为 `error(INTERRUPTED)`，过期计划 `CONFIRM_EXPIRED`。
-- **唯一写者**：所有迁移走 `casUpdateProject`（匹配 `status + active_run_id`，rowcount=1 才生效）；`active_run_id` 即 fencing token，旧 worker 写入落空。
-- **幂等与错误**：`Idempotency-Key` + `idempotency_keys UNIQUE(owner, key)` 响应重放；HTTP 与 SSE 统一错误信封 `{code, message, retryable, traceId}`，run 启动后 `traceId = runId`（可进 `/debug?trace=`）。
-- **队列与 SSE 续传（ADR-003）**：长动作只经 `jobs` 队列执行（Web 内联 worker 或 `pnpm worker`；`claimJob` 原子领取 + 租约 / 心跳 + 取消标记，at-least-once）；事件落 `run_events`，`GET /api/projects/:id/events` 支持 `Last-Event-ID` / `after` / `run`；断流≠取消，取消只经 `/cancel`；限流落 `rate_limits`；可选 OTLP APM（`traceId = runId`）；缓存仅限不可变版本 HTML（`ETag`/304）；只读副本仅报表 / Gallery。
-- **配额与计费（ADR-004）**：每日次数配额 + 积分钱包双准入；准入冻结 hold（规划 8 / fast 32 / 构建 24 / 迭代 16 / 修复 16 / 探测兜底 8），收口按 `runs` 实际 tokens 结算并退差额，失败 / 取消 / 中断 / 熔断 / reaper 全额退回（按 `runId` 幂等）；余额 0 或不足 → 402 `INSUFFICIENT_CREDITS`；种子项目跳过；充值码 = `ADMIN_TOKEN`（不落库）。
-- **埋点（ADR-005 · 精简版）**：只统计 5 类消费 token 动作（`planning / build / replan / edit / heal`）的 PV / UV。纯服务端：路由在准入成功后经 `recordTokenAction` best-effort 记录（`POST /projects` → planning，`/plan` approve/edit → build，`/plan` replan → replan，`/messages` → edit，`/heal` → heal），探测失败触发的自动自愈在 `runProbeResult` 开始 healing 时记 heal；未通过准入 / 幂等重放 / 种子项目不计入。无前端 SDK / 公开上报接口 / 页面浏览 / 漏斗 / props；UV 复用匿名 owner cookie；`analytics_events` 仅存 `id / name / owner / day / created_at`，默认保留 180 天由 reaper 清理。
-- **数据模型**：14 张表与双驱动约定见 [立项文档 §2 数据模型与库表](04-立项文档.md)；迁移脚本 `scripts/migrate.ts`（expand、只增不删、运行时 `autoSchema: false` 只校验版本，生产不自动建表）；`deleteProject` 应用层级联删除（`runs` / `jobs` / `run_events` 一并删除；积分账本与 `analytics_events` 按 owner 保留）；`versions` 只增不删，回滚 / 发布只切指针。
-- **可观测**：`runs` 记录 `run_id / kind / agent / tool / model / prompt_version / tokens / cost_est / duration_ms / ttft_ms / error_code / meta_json`；`/admin` 聚合成功率、P50/P95/P99、TTFT、成本、失败 Top，并展示「Token 消耗动作（PV / UV）」表（5 类动作 × 今日 / 近 7 天 / 累计 + 跨动作去重合计）；`/debug` 支持 Trace 与模板调试；`eval` 产报告。
+- **状态机与唯一写者**：7 状态 + CAS（匹配 `status + active_run_id`，rowcount=1）+ reaper；`active_run_id` 即 fencing token；状态图与迁移见 [立项文档](04-立项文档.md)。
+- **幂等与错误**：`Idempotency-Key` 响应重放；HTTP / SSE 统一错误信封 `{code, message, retryable, traceId}`，run 启动后 `traceId = runId`；完整契约见 [ADR-002](adr/ADR-002-agent-progressive-delivery-contracts.md)。
+- **队列与事件流**：长动作经 `jobs` + worker，事件落 `run_events` 并支持 `Last-Event-ID` / `after` 续传；断流≠取消（[ADR-003](adr/ADR-003-infrastructure-hardening.md)）。
+- **计费与埋点**：准入冻结 hold，收口按 runs tokens 结算 / 失败取消全额退回（[ADR-004](adr/ADR-004-credits-billing.md)）；5 类消费 token 动作的 PV / UV 纯服务端记录（[ADR-005](adr/ADR-005-analytics.md)）。
+- **数据与可观测**：14 张表、迁移与双驱动契约见 [立项文档 §2 数据模型](04-立项文档.md)；`runs` 记录每次调用并供 `/admin`、`/debug`、`eval` 共用；`deleteProject` 级联删除 `runs / jobs / run_events`，账本与 `analytics_events` 按 owner 保留。
 
 ## 7. 安全边界
 
@@ -105,10 +99,6 @@ Store（SQLite / Postgres 双驱动）  projects / plans / messages / versions /
 - 写接口校验 owner（跨 owner 404）；`/admin`、`/debug` 需 `ADMIN_TOKEN`；`/probe` 只接受当前 `runId` / `versionId` 的上报。
 - 输入长度限制、DB 限流、全站日上限、每日配额与积分余额。
 
-## 8. 演进（同一架构，加节点 / 加工具）
+## 8. 演进
 
-| 版本 | 变化 |
-|---|---|
-| v1.1 | Race-lite：构建分支扇出 N 路 + 评分采纳；Visual Editor：预览 inspector → `element.edit`；步骤账本 / 断点续跑 |
-| v1.2 | Cloud 工具（`cloud.data.*` / `cloud.deploy.*`）+ Cloud Lite 数据集合；商业化 Phase 2（Stripe Checkout / Webhook）；worker 池 / Redis 限流 |
-| v2.0 | 新增 `iris / sarah / adrian / david` 角色；多模态；Alex 工具升级为真实工作区（文件系统 / 终端 / 构建 / 部署） |
+演进沿用同一架构，只加角色、工具与节点：Race-lite / Visual Editor / 步骤账本（v1.1）、Cloud 工具与商业化 Phase 2（v1.2）、增长专家与多模态（v2.0）。版本路线见 [立项文档 §6](04-立项文档.md)。

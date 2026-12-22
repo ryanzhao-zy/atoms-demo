@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1136" height="376" viewBox="0 0 1136 376" role="img">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b"/></marker>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#2563eb"/></marker>
+    <marker id="arrow-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#059669"/></marker>
+    <marker id="arrow-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#dc2626"/></marker>
+  </defs>
+  <rect x="1" y="1" width="1134" height="374" rx="18" fill="#ffffff" stroke="#e2e8f0" stroke-width="2"/>
+  <g font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, system-ui, sans-serif" fill="#1e293b">
+    <text x="32" y="42" font-size="18" fill="#0f172a" font-weight="700" text-anchor="start">测试分层：从确定性门禁到真实模型评测</text>
+    <rect x="30" y="78" width="352" height="224" rx="14" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
+    <rect x="42" y="90" width="328" height="38" rx="9" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.5"/>
+    <text x="206.0" y="114" font-size="13" fill="#1d4ed8" font-weight="600" text-anchor="middle">确定性门禁 · 无网络</text>
+    <text x="48" y="150" font-size="11.5" fill="#0f172a" font-weight="600" text-anchor="start">L1 契约黄金集</text>
+    <text x="48" y="167" font-size="10.6" fill="#64748b" font-weight="400" text-anchor="start">25 项 · 解析归一 + 9 项静态校验</text>
+    <text x="48" y="202" font-size="11.5" fill="#0f172a" font-weight="600" text-anchor="start">L2 编排黄金场景</text>
+    <text x="48" y="219" font-size="10.6" fill="#64748b" font-weight="400" text-anchor="start">7 项 · fast / replan / 重试 / 自愈熔断 / 取消 / 手动修复</text>
+    <text x="48" y="254" font-size="11.5" fill="#0f172a" font-weight="600" text-anchor="start">L3 幂等 · 存储契约</text>
+    <text x="48" y="271" font-size="10.6" fill="#64748b" font-weight="400" text-anchor="start">4 + 2 项 · SQLite 与 PGlite 同一套断言</text>
+    <text x="48" y="286" font-size="10.8" fill="#1d4ed8" font-weight="500" text-anchor="start">pnpm golden · 36 项 · 约 0.3s</text>
+    <rect x="402" y="78" width="352" height="224" rx="14" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
+    <rect x="414" y="90" width="328" height="38" rx="9" fill="#ecfdf5" stroke="#86efac" stroke-width="1.5"/>
+    <text x="578.0" y="114" font-size="13" fill="#047857" font-weight="600" text-anchor="middle">真实服务与浏览器 · mock</text>
+    <text x="420" y="150" font-size="11.5" fill="#0f172a" font-weight="600" text-anchor="start">L4 HTTP 冒烟</text>
+    <text x="420" y="167" font-size="10.6" fill="#64748b" font-weight="400" text-anchor="start">pnpm smoke · 26 项 · SQLite 与 Postgres 两端</text>
+    <text x="420" y="202" font-size="11.5" fill="#0f172a" font-weight="600" text-anchor="start">L5 浏览器 E2E</text>
+    <text x="420" y="219" font-size="10.6" fill="#64748b" font-weight="400" text-anchor="start">pnpm e2e · 24 项 · 本机 Chrome / Edge</text>
+    <text x="420" y="254" font-size="11.5" fill="#0f172a" font-weight="600" text-anchor="start">覆盖</text>
+    <text x="420" y="271" font-size="10.6" fill="#64748b" font-weight="400" text-anchor="start">审批门 / 探测自愈 / 计费 / 埋点 / 体验 / 移动端 / reduced-motion</text>
+    <text x="420" y="286" font-size="10.8" fill="#047857" font-weight="500" text-anchor="start">起 mock 服务后运行</text>
+    <rect x="774" y="78" width="356" height="224" rx="14" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
+    <rect x="786" y="90" width="332" height="38" rx="9" fill="#f5f3ff" stroke="#c4b5fd" stroke-width="1.5"/>
+    <text x="952.0" y="114" font-size="13" fill="#6d28d9" font-weight="600" text-anchor="middle">真实模型 · live</text>
+    <text x="792" y="150" font-size="11.5" fill="#0f172a" font-weight="600" text-anchor="start">L6 活体评测</text>
+    <text x="792" y="167" font-size="10.6" fill="#64748b" font-weight="400" text-anchor="start">pnpm eval · 10 条 prompts · Playwright 真实浏览器探测</text>
+    <text x="792" y="202" font-size="11.5" fill="#0f172a" font-weight="600" text-anchor="start">L7 真实模型自检</text>
+    <text x="792" y="219" font-size="10.6" fill="#64748b" font-weight="400" text-anchor="start">pnpm check:live --edit · 规划和构建 + 迭代</text>
+    <text x="792" y="254" font-size="11.5" fill="#0f172a" font-weight="600" text-anchor="start">关注指标</text>
+    <text x="792" y="271" font-size="10.6" fill="#64748b" font-weight="400" text-anchor="start">可运行率 / 自愈率 / TTFT / P50·P95 / tokens</text>
+    <text x="792" y="286" font-size="10.8" fill="#6d28d9" font-weight="500" text-anchor="start">改动提示词 / 模型 / 端点时跑</text>
+    <line x1="386" y1="190" x2="398" y2="190" stroke="#94a3b8" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <line x1="758" y1="190" x2="770" y2="190" stroke="#94a3b8" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="30" y="318" width="1100" height="44" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="580" y="345" font-size="11.5" fill="#475569" font-weight="500" text-anchor="middle">提交 / 发版门禁：typecheck · lint · format · golden · test · build → smoke + e2e；改提示词 / 模型加跑 eval；改存储复跑 Postgres。</text>
+  </g>
+</svg>

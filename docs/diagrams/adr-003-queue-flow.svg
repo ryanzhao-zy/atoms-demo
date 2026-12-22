@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="390" viewBox="0 0 1160 390" role="img">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b"/></marker>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#2563eb"/></marker>
+    <marker id="arrow-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#059669"/></marker>
+    <marker id="arrow-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#dc2626"/></marker>
+  </defs>
+  <rect x="1" y="1" width="1158" height="388" rx="18" fill="#ffffff" stroke="#e2e8f0" stroke-width="2"/>
+  <g font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, system-ui, sans-serif" fill="#1e293b">
+    <text x="32" y="42" font-size="18" fill="#0f172a" font-weight="700" text-anchor="start">持久化队列 + worker + 事件流</text>
+    <rect x="30" y="88" width="196" height="112" rx="10" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.5"/>
+    <text x="128.0" y="126.5" font-size="13" fill="#1d4ed8" font-weight="600" text-anchor="middle">API Route</text>
+    <text x="128.0" y="143.5" font-size="10.4" fill="#475569" font-weight="400" text-anchor="middle">校验 / 幂等 / 授权</text>
+    <text x="128.0" y="158.5" font-size="10.4" fill="#475569" font-weight="400" text-anchor="middle">限流 / 配额 / 积分冻结</text>
+    <text x="128.0" y="173.5" font-size="10.4" fill="#475569" font-weight="400" text-anchor="middle">CAS 占位</text>
+    <rect x="252" y="88" width="178" height="112" rx="10" fill="#fffbeb" stroke="#fcd34d" stroke-width="1.5"/>
+    <text x="341.0" y="126.5" font-size="13" fill="#b45309" font-weight="600" text-anchor="middle">enqueue job</text>
+    <text x="341.0" y="143.5" font-size="10.4" fill="#475569" font-weight="400" text-anchor="middle">写入 jobs</text>
+    <text x="341.0" y="158.5" font-size="10.4" fill="#475569" font-weight="400" text-anchor="middle">入队前事件作为 preEvents</text>
+    <text x="341.0" y="173.5" font-size="10.4" fill="#475569" font-weight="400" text-anchor="middle">（project / plan_approved）</text>
+    <rect x="456" y="88" width="196" height="112" rx="10" fill="#ecfdf5" stroke="#86efac" stroke-width="1.5"/>
+    <text x="554.0" y="126.5" font-size="13" fill="#047857" font-weight="600" text-anchor="middle">Worker</text>
+    <text x="554.0" y="143.5" font-size="10.4" fill="#475569" font-weight="400" text-anchor="middle">claimJob 原子领取</text>
+    <text x="554.0" y="158.5" font-size="10.4" fill="#475569" font-weight="400" text-anchor="middle">租约 + 心跳续租</text>
+    <text x="554.0" y="173.5" font-size="10.4" fill="#475569" font-weight="400" text-anchor="middle">取消标记检查</text>
+    <rect x="678" y="88" width="196" height="112" rx="10" fill="#fffbeb" stroke="#fcd34d" stroke-width="1.5"/>
+    <text x="776.0" y="126.5" font-size="13" fill="#b45309" font-weight="600" text-anchor="middle">Orchestrator</text>
+    <text x="776.0" y="143.5" font-size="10.4" fill="#475569" font-weight="400" text-anchor="middle">7 状态机 + CAS fencing</text>
+    <text x="776.0" y="158.5" font-size="10.4" fill="#475569" font-weight="400" text-anchor="middle">预算 / 审批 / 探测握手</text>
+    <text x="776.0" y="173.5" font-size="10.4" fill="#475569" font-weight="400" text-anchor="middle">失败收口 finalizeFailure</text>
+    <rect x="900" y="88" width="230" height="112" rx="10" fill="#f5f3ff" stroke="#c4b5fd" stroke-width="1.5"/>
+    <text x="1015.0" y="126.5" font-size="13" fill="#6d28d9" font-weight="600" text-anchor="middle">run_events → SSE</text>
+    <text x="1015.0" y="143.5" font-size="10.4" fill="#475569" font-weight="400" text-anchor="middle">事件追加到 run_events</text>
+    <text x="1015.0" y="158.5" font-size="10.4" fill="#475569" font-weight="400" text-anchor="middle">SSE 帧 id: + data: + 心跳</text>
+    <text x="1015.0" y="173.5" font-size="10.4" fill="#475569" font-weight="400" text-anchor="middle">GET /events 支持续传</text>
+    <line x1="228" y1="144" x2="248" y2="144" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <line x1="432" y1="144" x2="452" y2="144" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <line x1="654" y1="144" x2="674" y2="144" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <line x1="876" y1="144" x2="896" y2="144" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="30" y="238" width="360" height="100" rx="10" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.5"/>
+    <text x="210.0" y="270.5" font-size="12.5" fill="#1d4ed8" font-weight="600" text-anchor="middle">断线续传</text>
+    <text x="210.0" y="287.5" font-size="10.4" fill="#475569" font-weight="400" text-anchor="middle">客户端断开只停止订阅，不取消任务</text>
+    <text x="210.0" y="302.5" font-size="10.4" fill="#475569" font-weight="400" text-anchor="middle">Last-Event-ID / ?after / ?run</text>
+    <text x="210.0" y="317.5" font-size="10.4" fill="#475569" font-weight="400" text-anchor="middle">回放后继续跟随；5s 详情轮询兜底</text>
+    <rect x="396" y="238" width="360" height="100" rx="10" fill="#fef2f2" stroke="#fca5a5" stroke-width="1.5"/>
+    <text x="576.0" y="270.5" font-size="12.5" fill="#b91c1c" font-weight="600" text-anchor="middle">显式取消</text>
+    <text x="576.0" y="287.5" font-size="10.4" fill="#475569" font-weight="400" text-anchor="middle">POST /api/projects/:id/cancel</text>
+    <text x="576.0" y="302.5" font-size="10.4" fill="#475569" font-weight="400" text-anchor="middle">置 cancel_requested + 进程内 abort</text>
+    <text x="576.0" y="317.5" font-size="10.4" fill="#475569" font-weight="400" text-anchor="middle">finalizeFailure(CANCELLED) 收口并退回</text>
+    <rect x="762" y="238" width="360" height="100" rx="10" fill="#ecfdf5" stroke="#86efac" stroke-width="1.5"/>
+    <text x="942.0" y="270.5" font-size="12.5" fill="#047857" font-weight="600" text-anchor="middle">租约与重领</text>
+    <text x="942.0" y="287.5" font-size="10.4" fill="#475569" font-weight="400" text-anchor="middle">租约过期可被其他 worker 重领</text>
+    <text x="942.0" y="302.5" font-size="10.4" fill="#475569" font-weight="400" text-anchor="middle">基础设施重试 ≤ maxAttempts</text>
+    <text x="942.0" y="317.5" font-size="10.4" fill="#475569" font-weight="400" text-anchor="middle">at-least-once：CAS fencing 兜底唯一写者</text>
+    <text x="32" y="368" font-size="11" fill="#64748b" font-weight="400" text-anchor="start">限流落 rate_limits（固定窗口，多实例一致）；可选 OTLP APM（traceId = runId）；缓存仅用于不可变版本 HTML。</text>
+  </g>
+</svg>

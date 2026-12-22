@@ -7,6 +7,10 @@
 
 **背景**：v1.0 初版只有免费每日次数配额（`quotas`）+ 内部成本估算（`runs.cost_est`），缺少商业化能力。LLM 调用有真实成本，公开可访问的原型也不能让任意访客无限制消耗额度。本 ADR 记录 Phase 1（不依赖真实支付凭据、可上线 / 演示 / 测试）的实现与边界；真实收款（Stripe Checkout / Subscription / Webhook）留 Phase 2。
 
+![积分计费生命周期](../diagrams/adr-004-credit-flow.svg)
+
+*图：准入 hold 后的三条收口路径与按 runId 幂等的账本写入。*
+
 ## 1. 决策
 
 ### 1.1 数据模型（迁移 `003_billing`）
@@ -59,10 +63,4 @@
 
 ## 4. 验证
 
-| 检查 | 结果 |
-|---|---|
-| `pnpm typecheck` / `pnpm lint` / `pnpm format:check` / `pnpm build` | ✅ |
-| `pnpm golden` | ✅ 36 项 |
-| `pnpm test`（含 `billing.test.ts` 6 项 + 双驱动钱包 / 账本契约） | ✅ 当前 132 项 |
-| `pnpm smoke`（mock，SQLite 与 Postgres / PGlite，含 402 准入与充值码） | ✅ 当前 26 项 |
-| `pnpm e2e`（含 `/billing` 错误码 → 充值 → 余额与流水） | ✅ 当前 24 项 |
+验证记录见 [黄金集与验证](../06-golden-test-cases.md)：`pnpm golden` 36 项、`pnpm test` 132 项（含 `billing.test.ts` 6 项与双驱动钱包 / 账本契约）、`pnpm smoke` 26 项（SQLite 与 Postgres，含 402 准入与充值码）、`pnpm e2e` 24 项（含 `/billing` 错误码 → 充值 → 余额与流水）与 `pnpm build` / `typecheck` / `lint` 均通过。

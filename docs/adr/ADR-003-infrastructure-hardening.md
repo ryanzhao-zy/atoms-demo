@@ -7,6 +7,10 @@
 
 **背景**：v1.0 初版采用同步 SSE + 进程内限流，把任务队列 / worker / SSE 断线续传、DB 限流、外部 APM、缓存与读副本列为 v1.2–v1.4。执行解耦、事件持久化、计数落库、观测出口与读扩展边界越晚抽取，后期改动面越大；本 ADR 记录在不破坏 ADR-002 冻结契约前提下的提前落地与边界。
 
+![队列、worker 与事件流](../diagrams/adr-003-queue-flow.svg)
+
+*图：请求入队 → worker 领取执行 → 事件流返回客户端；断线续传、显式取消与租约重领见图下三张卡片。*
+
 ## 1. 决策
 
 ### 1.1 持久化任务队列 + worker + SSE 断线续传（迁移 `002_infra`）
@@ -49,10 +53,4 @@
 
 ## 4. 验证
 
-| 检查 | 结果 |
-|---|---|
-| `pnpm typecheck` / `pnpm lint` / `pnpm format:check` / `pnpm build` | ✅ |
-| `pnpm golden` | ✅ 36 项 |
-| `pnpm test`（含限流 / 缓存 / APM / 队列 worker / 双驱动仓储契约扩展） | ✅ 当前 132 项 |
-| `pnpm smoke`（mock，SQLite 与 Postgres / PGlite，含队列 worker + 事件回放 + 取消） | ✅ 当前 26 项 |
-| `pnpm e2e`（含停止生成 → `/cancel` 收口链路） | ✅ 当前 24 项 |
+验证记录见 [黄金集与验证](../06-golden-test-cases.md)：`pnpm golden` 36 项、`pnpm test` 132 项（含限流 / 缓存 / APM / 队列 worker / 双驱动仓储契约）、`pnpm smoke` 26 项（SQLite 与 Postgres，含队列 worker + 事件回放 + 取消）、`pnpm e2e` 24 项（含 `/cancel` 链路）与 `pnpm build` / `typecheck` / `lint` 均通过。

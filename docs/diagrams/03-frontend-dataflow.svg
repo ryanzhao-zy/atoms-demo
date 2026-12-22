@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1136" height="382" viewBox="0 0 1136 382" role="img">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b"/></marker>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#2563eb"/></marker>
+    <marker id="arrow-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#059669"/></marker>
+    <marker id="arrow-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#d97706"/></marker>
+  </defs>
+  <rect x="1" y="1" width="1134" height="380" rx="18" fill="#ffffff" stroke="#e2e8f0" stroke-width="2"/>
+  <g font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, system-ui, sans-serif" fill="#1e293b">
+    <text x="32" y="42" font-size="18" fill="#0f172a" font-weight="700" text-anchor="start">前端分层：纯函数视图层负责状态推导，组件只负责展示</text>
+    <rect x="32" y="92" width="180" height="78" rx="10" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.5"/>
+    <text x="122.0" y="128.5" font-size="13" fill="#1d4ed8" font-weight="600" text-anchor="middle">Server Component</text>
+    <text x="122.0" y="146.5" font-size="10.5" fill="#475569" font-weight="400" text-anchor="middle">读库注入 DTO</text>
+    <line x1="215" y1="131" x2="239" y2="131" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+    <rect x="244" y="92" width="200" height="78" rx="10" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.5"/>
+    <text x="344.0" y="128.5" font-size="13" fill="#1d4ed8" font-weight="600" text-anchor="middle">Client Shell</text>
+    <text x="344.0" y="146.5" font-size="10.5" fill="#475569" font-weight="400" text-anchor="middle">HomeClient / WorkspaceClient</text>
+    <line x1="447" y1="131" x2="471" y2="131" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+    <rect x="476" y="92" width="190" height="78" rx="10" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.5"/>
+    <text x="571.0" y="128.5" font-size="13" fill="#1d4ed8" font-weight="600" text-anchor="middle">SSE 事件 / 本地动作</text>
+    <text x="571.0" y="146.5" font-size="10.5" fill="#475569" font-weight="400" text-anchor="middle">workspaceReducer 输入</text>
+    <line x1="669" y1="131" x2="693" y2="131" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+    <rect x="698" y="92" width="216" height="78" rx="10" fill="#ecfdf5" stroke="#86efac" stroke-width="1.5"/>
+    <text x="806.0" y="121.0" font-size="13" fill="#047857" font-weight="600" text-anchor="middle">src/lib/view/* 纯函数</text>
+    <text x="806.0" y="139.0" font-size="10.5" fill="#475569" font-weight="400" text-anchor="middle">StageRail · BuildSketch · PlanCard</text>
+    <text x="806.0" y="154.0" font-size="10.5" fill="#475569" font-weight="400" text-anchor="middle">diff · compare · suggestions · copy</text>
+    <line x1="917" y1="131" x2="941" y2="131" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+    <rect x="946" y="92" width="160" height="78" rx="10" fill="#f5f3ff" stroke="#c4b5fd" stroke-width="1.5"/>
+    <text x="1026.0" y="128.5" font-size="13" fill="#6d28d9" font-weight="600" text-anchor="middle">studio / agent / motion</text>
+    <text x="1026.0" y="146.5" font-size="10.5" fill="#475569" font-weight="400" text-anchor="middle">纯展示组件 + CSS 动效</text>
+    <text x="32" y="214" font-size="13" fill="#475569" font-weight="600" text-anchor="start">浏览器侧的三个隔离边界</text>
+    <rect x="32" y="232" width="344" height="104" rx="10" fill="#ecfdf5" stroke="#86efac" stroke-width="1.5"/>
+    <text x="204.0" y="274.0" font-size="13" fill="#047857" font-weight="600" text-anchor="middle">预览沙箱</text>
+    <text x="204.0" y="292.0" font-size="10.5" fill="#475569" font-weight="400" text-anchor="middle">第二 origin + iframe sandbox</text>
+    <text x="204.0" y="307.0" font-size="10.5" fill="#475569" font-weight="400" text-anchor="middle">生成物可原生 localStorage，拿不到宿主 DOM / Cookie</text>
+    <rect x="392" y="232" width="344" height="104" rx="10" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.5"/>
+    <text x="564.0" y="274.0" font-size="13" fill="#1d4ed8" font-weight="600" text-anchor="middle">Probe Executor</text>
+    <text x="564.0" y="292.0" font-size="10.5" fill="#475569" font-weight="400" text-anchor="middle">隐藏 iframe · bridge=1 · 2.5s</text>
+    <text x="564.0" y="307.0" font-size="10.5" fill="#475569" font-weight="400" text-anchor="middle">采集 runtime-error 后 POST /probe；超时 pass-with-warning</text>
+    <rect x="752" y="232" width="344" height="104" rx="10" fill="#fffbeb" stroke="#fcd34d" stroke-width="1.5"/>
+    <text x="924.0" y="274.0" font-size="13" fill="#b45309" font-weight="600" text-anchor="middle">Web 性能调试</text>
+    <text x="924.0" y="292.0" font-size="10.5" fill="#475569" font-weight="400" text-anchor="middle">PerfConsole（?perf=1）</text>
+    <text x="924.0" y="307.0" font-size="10.5" fill="#475569" font-weight="400" text-anchor="middle">仅可见预览 iframe 追加 perf=1 探针；卸载完整还原</text>
+    <text x="32" y="360" font-size="11.5" fill="#64748b" font-weight="400" text-anchor="start">源码 / 下载 / 版本 diff 走 /api/versions/:id/raw?bridge=0（不注入 bridge / perf 探针）。</text>
+  </g>
+</svg>

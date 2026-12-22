@@ -14,32 +14,9 @@ Atoms 的可见形态是「分层多 Agent 团队（Lead 驱动、专家按需�
 
 ## 2. v1.0 落地
 
-### 角色（Agent）
+![受约束的多 Agent 循环](../diagrams/adr-001-bounded-loop.svg)
 
-| 角色 | 职责（模型决策） | 工具 | 产物 |
-|---|---|---|---|
-| **Mike**（Team Lead） | 分诊复杂度与角色、出 brief、发起审批、汇总 | `project.read` | `TriageResult` + `Brief` |
-| **Emma**（产品） | 把想法收敛为可执行规格 / 计划（可被用户编辑） | `project.read` | `Plan` |
-| **Bob**（架构，按需） | 复杂需求的页面 / 数据 / 交互蓝图 | `project.read` | `Blueprint` |
-| **Alex**（工程） | 实现；根据校验 / 探测观察结果重写或修复 | `project.read` `app.write` `html.validate` `runtime.probe` | `AppArtifact` |
-| **Healer**（修复分支） | 依据错误 + 上下文定位根因并最小修复 | 同上 | `AppArtifact` |
-| **Editor**（迭代） | 按修改要求生成新版本 | 同上 | `AppArtifact` |
-
-### 工具（确定性执行）
-
-| 工具 | 类型 | 行为 |
-|---|---|---|
-| `project.read` | 读 | 读计划、当前版本、上轮错误、用户修改要求 |
-| `app.write` | 写 | 写入候选 HTML（流式） |
-| `html.validate` | 验 | 契约 9 项 + 截断检测 |
-| `runtime.probe` | 验 | 隐藏 iframe（第二 origin + bridge）2.5s 捕获 `runtime-error`；eval 用 Playwright |
-| `version.snapshot` | 写 | 由 orchestrator 在通过校验后调用；入库、按结果切 current |
-
-### 循环与边界
-
-```
-[Mike] 分诊/组队 → [Emma (+Bob)] 计划 → ══ HITL 审批门 ══ → [Alex] Act 生成 → Observe 校验/探测 → Repair（模型决定；≤1 重试 / ≤1 自愈）→ 快照 → 预览/迭代/发布
-```
+*图：单个 Agent 的 `Plan → Act → Observe → Repair` 循环与 harness 边界；6 个角色、5 个工具与运行时细节见 [Agent 架构 §5](../05-agent-architecture.md)。*
 
 - **harness 边界**：静态重试 ≤1；自愈 ≤1 次/版本（熔断）；只响应运行时错误；只修当前版本；heal 版本不再自愈；工具白名单与输入输出契约由 runner 校验。
 - **模型决定**：分诊角色、计划内容、代码实现、修复方案（改什么 / 重写 / 放弃）。

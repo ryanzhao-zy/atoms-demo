@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="390" viewBox="0 0 1160 390" role="img">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b"/></marker>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#2563eb"/></marker>
+    <marker id="arrow-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#059669"/></marker>
+    <marker id="arrow-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#d97706"/></marker>
+    <marker id="arrow-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#dc2626"/></marker>
+  </defs>
+  <rect x="1" y="1" width="1158" height="388" rx="18" fill="#ffffff" stroke="#e2e8f0" stroke-width="2"/>
+  <g font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, system-ui, sans-serif" fill="#1e293b">
+    <text x="32" y="42" font-size="18" fill="#0f172a" font-weight="700" text-anchor="start">积分计费：hold → settle / refund</text>
+    <text x="32" y="66" font-size="11.5" fill="#64748b" font-weight="400" text-anchor="start">1 积分 = CREDIT_TOKEN_UNIT tokens（默认 1000）；实际消耗 = ceil((prompt + completion) / unit)</text>
+    <rect x="30" y="94" width="200" height="76" rx="10" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.5"/>
+    <text x="130.0" y="114.5" font-size="13" fill="#1d4ed8" font-weight="600" text-anchor="middle">准入 hold</text>
+    <text x="130.0" y="131.5" font-size="10.2" fill="#475569" font-weight="400" text-anchor="middle">按动作冻结预估积分</text>
+    <text x="130.0" y="146.5" font-size="10.2" fill="#475569" font-weight="400" text-anchor="middle">规划 8 / fast 32 / 构建 24</text>
+    <text x="130.0" y="161.5" font-size="10.2" fill="#475569" font-weight="400" text-anchor="middle">迭代 16 / 修复 16 / 探测 8</text>
+    <rect x="30" y="220" width="200" height="76" rx="10" fill="#fef2f2" stroke="#fca5a5" stroke-width="1.5"/>
+    <text x="130.0" y="240.5" font-size="12.5" fill="#b91c1c" font-weight="600" text-anchor="middle">不足 → 402</text>
+    <text x="130.0" y="257.5" font-size="10.2" fill="#475569" font-weight="400" text-anchor="middle">INSUFFICIENT_CREDITS</text>
+    <text x="130.0" y="272.5" font-size="10.2" fill="#475569" font-weight="400" text-anchor="middle">不建项目 / 不迁移状态</text>
+    <text x="130.0" y="287.5" font-size="10.2" fill="#475569" font-weight="400" text-anchor="middle">不占幂等键</text>
+    <line x1="130" y1="173" x2="130" y2="216" stroke="#dc2626" stroke-width="1.8" marker-end="url(#arrow-red)" stroke-dasharray="5 4"/>
+    <rect x="300" y="88" width="240" height="88" rx="10" fill="#fffbeb" stroke="#fcd34d" stroke-width="1.5"/>
+    <text x="420.0" y="122.0" font-size="13" fill="#b45309" font-weight="600" text-anchor="middle">running job</text>
+    <text x="420.0" y="139.0" font-size="10.4" fill="#475569" font-weight="400" text-anchor="middle">worker 执行中；一个 run 可覆盖</text>
+    <text x="420.0" y="154.0" font-size="10.4" fill="#475569" font-weight="400" text-anchor="middle">build → probe → heal 多个阶段</text>
+    <line x1="233" y1="132" x2="296" y2="132" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="700" y="74" width="220" height="76" rx="10" fill="#ecfdf5" stroke="#86efac" stroke-width="1.5"/>
+    <text x="810.0" y="102.0" font-size="12.5" fill="#047857" font-weight="600" text-anchor="middle">done(verifying)</text>
+    <text x="810.0" y="119.0" font-size="10.3" fill="#475569" font-weight="400" text-anchor="middle">保留 hold，等待 probe 收口</text>
+    <text x="810.0" y="134.0" font-size="10.3" fill="#475569" font-weight="400" text-anchor="middle">（不结算，不退回）</text>
+    <line x1="543" y1="114" x2="696" y2="114" stroke="#059669" stroke-width="1.8" marker-end="url(#arrow-green)"/>
+    <rect x="300" y="220" width="280" height="78" rx="10" fill="#ecfdf5" stroke="#86efac" stroke-width="1.5"/>
+    <text x="440.0" y="249.0" font-size="12.5" fill="#047857" font-weight="600" text-anchor="middle">done(ready / awaiting_approval)</text>
+    <text x="440.0" y="266.0" font-size="10.3" fill="#475569" font-weight="400" text-anchor="middle">settle：按 runs 实际 tokens 结算</text>
+    <text x="440.0" y="281.0" font-size="10.3" fill="#475569" font-weight="400" text-anchor="middle">上限 hold，退回差额写 settle 流水</text>
+    <line x1="420" y1="179" x2="420" y2="216" stroke="#059669" stroke-width="1.8" marker-end="url(#arrow-green)"/>
+    <rect x="700" y="220" width="430" height="78" rx="10" fill="#fef2f2" stroke="#fca5a5" stroke-width="1.5"/>
+    <text x="915.0" y="249.0" font-size="12.5" fill="#b91c1c" font-weight="600" text-anchor="middle">失败 / 取消 / 中断 / 熔断 / reaper</text>
+    <text x="915.0" y="266.0" font-size="10.3" fill="#475569" font-weight="400" text-anchor="middle">refund：全额退回 hold，写 refund 流水</text>
+    <text x="915.0" y="281.0" font-size="10.3" fill="#475569" font-weight="400" text-anchor="middle">reaper 回收超时时按 active_run_id 同步退回</text>
+    <path d="M 543 154 L 660 154 L 660 259 L 696 259" fill="none" stroke="#dc2626" stroke-width="1.8" marker-end="url(#arrow-red)"/>
+    <rect x="30" y="328" width="1100" height="44" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="580" y="347" font-size="11.2" fill="#475569" font-weight="500" text-anchor="middle">幂等：hold / settle / refund 按 runId 幂等；credit_ledger UNIQUE(owner, type, ref_id)；同一 runId 不重复记账。</text>
+    <text x="580" y="364" font-size="11.2" fill="#475569" font-weight="500" text-anchor="middle">Mock 充值：code === ADMIN_TOKEN → starter 100 / standard 500 / pro 1200 积分 → recharge 流水；充值码不落库 / 不回显。</text>
+  </g>
+</svg>

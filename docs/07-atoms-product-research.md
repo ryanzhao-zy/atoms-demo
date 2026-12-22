@@ -19,6 +19,10 @@
 
 ## 01 定位、用户与核心旅程
 
+![Atoms 产品链路与角色](diagrams/07-atoms-journey.svg)
+
+*图：Atoms 从 Home 到上线后增长的链路、8 个角色与 Atoms Cloud。*
+
 - **定位**：面向非技术创业者与小团队的全链路平台，覆盖调研、规划、架构、实现、发布与增长；官网口径 “Build websites & apps with AI, no code needed”。
 - **创建**：主页输入框可选 **Build**（直接生成）或 **Plan**（先梳理）；More 菜单含 Team Mode、Deep Research、Race Mode、模板、Theme、Connectors、Automations、附件等；另有 Discover / Projects / Templates。
 - **Project chat**：Mike 读需求产出 brief 并 @ 指派专家；每次任务以 **Activity card「Processed N steps」** 展开步骤与工具卡片；结束给变更摘要 + 命名 **Version card**；迭代只说差异；进行中的消息进入队列（可编辑 / 删除 / 调序）；Stop 保留已完成工作；关闭浏览器后任务可在云端继续（build task resume）。

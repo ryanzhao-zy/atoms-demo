@@ -5,7 +5,11 @@
 | 状态 | 已定（v1.0.x 落地）· 2026-12-22 |
 | 关联 | [ADR-004 商业化](ADR-004-credits-billing.md) · [立项文档](../04-立项文档.md) · [黄金集与验证](../06-golden-test-cases.md) |
 
-**背景**：LLM 调用有真实成本，但原型阶段不打算接入第三方分析工具（GA / Plausible / Segment）。需求很明确：**只需要会消费 token 的动作有 PV / UV 统计**——知道创建规划、构建、重新规划、迭代、修复这些动作分别被触发多少次、多少用户在做即可。页面浏览、点击漏斗、留存、渠道等一律不做。
+**背景**：LLM 调用有真实成本，但原型阶段不打算接入第三方分析工具（GA / Plausible / Segment）。需求很明确：**只需要会消费 token 的动作有 PV / UV 统计**——知道创建规划、构建、重新规划、迭代、修复这些动作分别被触发多少次、多少用户在做即可。页面浏览、点击漏斗、留存、渠道等不做。
+
+![消费 token 动作 PV / UV 埋点](../diagrams/adr-005-action-analytics.svg)
+
+*图：5 类动作在服务端记录，聚合接口直接服务 `/admin` 的 PV / UV 表；无前端 SDK 与公开上报接口。*
 
 ## 1. 决策
 
@@ -72,14 +76,8 @@
 - **UV 为 owner cookie 口径**：清 cookie / 换浏览器算新用户；同一用户多标签算 1；无跨设备识别。
 - **准入即计数**：动作被接受即记一次（后续取消 / 失败不扣回）；`fast` 创建同时完成规划与构建只记 1 次 `planning`。
 - **种子项目不计入**，且每次动作只在服务端记录一条（幂等重放不重复计数）；自动自愈与手动修复都归入 `heal`。
-- **自研聚合**：按需 SQL `GROUP BY` 在 demo 数据量下足够；数据量上来后加日汇总表或导出到分析库。
+- **自研聚合**：按需 SQL `GROUP BY` 在当前原型的数据量下足够；数据量上来后加日汇总表或导出到分析库。
 
 ## 4. 验证
 
-| 检查 | 结果 |
-|---|---|
-| `pnpm typecheck` / `pnpm lint` / `pnpm format:check` / `pnpm build` | ✅ |
-| `pnpm golden` | ✅ 36 项 |
-| `pnpm test`（含 `analytics.test.ts` 3 项 + 双驱动动作 PV/UV 契约） | ✅ 当前 132 项 |
-| `pnpm smoke`（mock，SQLite 与 Postgres / PGlite，含 5 类动作 PV/UV 报告） | ✅ 当前 26 项 |
-| `pnpm e2e`（含 `/admin` Token 消耗动作 PV/UV 表：规划 / 构建 / 迭代 / 修复） | ✅ 当前 24 项 |
+验证记录见 [黄金集与验证](../06-golden-test-cases.md)：`pnpm golden` 36 项、`pnpm test` 132 项（含 `analytics.test.ts` 3 项与双驱动动作 PV/UV 契约）、`pnpm smoke` 26 项（SQLite 与 Postgres，含 5 类动作 PV/UV 报告）、`pnpm e2e` 24 项（含 `/admin` PV/UV 表）与 `pnpm build` / `typecheck` / `lint` 均通过。

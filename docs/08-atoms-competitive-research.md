@@ -14,8 +14,11 @@
 
 ## 01 竞争格局
 
-- **竞争分层**：规模领跑者 Lovable（UI 质感 + 规模）、Replit（Agent + IDE + 托管）、Base44（Wix 渠道 + 一体化后端）、Bolt（浏览器内 WebContainer）、v0（Vercel 的 React / Next.js 生成）；同构挑战者 Atoms、Emergent、Same.new、Rocket.new、Zite、Manus；相邻替代为传统 no-code（Bubble / Softr / Glide / Airtable / Retool）与专业代码工具（Cursor / Claude Code / Codex）。
-- **贴身对手**：Base44（同样卖一体化后端）与 Emergent（同样面向小企业）；v0 偏 React 开发者，不构成直接竞争。
+![Atoms 竞争格局与差异](diagrams/08-competitive-landscape.svg)
+
+*图：竞争分层与 Atoms 的三点差异；数据截至 2026-12-21，Atoms 未披露 ARR。*
+
+- **贴身对手**：Base44（同样提供一体化后端）与 Emergent（同样面向小企业）；v0 偏 React 开发者，不构成直接竞争。
 - **ARR 对照**：Lovable ≈ $600M（2026-09 公开披露）；Replit ≈ $500M（2026-04 第三方估算）；Base44 ≈ $250M（Wix 2026 Q3 财报）；Emergent ≈ $120M（公司披露 2026-07）；Atoms 未披露。
 
 | 维度 | Atoms | Lovable | Base44 | Replit | Bolt | v0 | Emergent |
