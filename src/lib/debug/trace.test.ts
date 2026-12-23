@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildDebugTrace } from './trace.ts';
+import { PROMPT_VERSION } from '../contracts/policy.ts';
 import { summarizeProjectTraces, traceActionLabel, TRACE_KIND_LABELS } from '../traces.ts';
 import type { MessageDTO, PlanDTO, ProjectDTO, RunDTO, VersionMetaDTO } from '../types.ts';
 
@@ -34,7 +35,7 @@ function makeRun(id: string, overrides: Partial<RunDTO> = {}): RunDTO {
     tool: null,
     status: 'succeeded',
     model: 'mock-1',
-    promptVersion: 'v1.0.0',
+    promptVersion: PROMPT_VERSION,
     promptTokens: 100,
     completionTokens: 200,
     costEst: 0.01,
@@ -212,7 +213,7 @@ test('buildDebugTrace: editor / healer 按时间点取基础版本 HTML 与消�
     messages,
     plans: [makePlan()],
     versionHtml: { 'v1-id': '<html>base v1</html>', 'v2-id': '<html>base v2</html>' },
-    currentPromptVersion: 'v1.0.0',
+    currentPromptVersion: PROMPT_VERSION,
   });
 
   const editSpan = trace.spans.find((s) => s.id === 'edit-span')!;

@@ -49,8 +49,8 @@
 - **at-least-once**：租约过期可重领，业务错误不自动重试（仅基础设施级租约重试 ≤ `maxAttempts`），极端情况可能重复版本；步骤账本 / exactly-once 留后续。
 - **限流 / 缓存 / APM**：固定窗口非滑动；缓存为进程内（仅不可变数据）；APM 仅 OTLP/HTTP JSON 导出、无批量聚合 / 重试 / 告警。
 - **读副本弱一致**：只开放报表 / Gallery 读；副本 schema 需随主库迁移。
-- **迁移**：脚本仍为单版本（当前最终版本 `004_analytics`，含本 ADR 的 `002_infra`）；多版本化与回滚留后续。
+- **迁移**：脚本仍为单版本（当前最终版本 `005_multi_file`，含本 ADR 的 `002_infra`）；多版本化与回滚留后续。
 
 ## 4. 验证
 
-验证记录见 [黄金集与验证](../06-golden-test-cases.md)：`pnpm golden` 36 项、`pnpm test` 139 项（含限流 / 缓存 / APM / 队列 worker / 双驱动仓储契约）、`pnpm smoke` 26 项（SQLite 与 Postgres，含队列 worker + 事件回放 + 取消）、`pnpm e2e` 25 项（含 `/cancel` 链路）与 `pnpm build` / `typecheck` / `lint` 均通过。
+验证记录见 [黄金集与验证](../06-golden-test-cases.md)：`pnpm golden` 36 项、`pnpm test` 146 项（含限流 / 缓存 / APM / 队列 worker / 双驱动仓储契约）、`pnpm smoke` 26 项（SQLite 与 Postgres，含队列 worker + 事件回放 + 取消）、`pnpm e2e` 25 项（含 `/cancel` 链路）与 `pnpm build` / `typecheck` / `lint` 均通过。

@@ -31,7 +31,7 @@ Atoms 的可见形态是「分层多 Agent 团队（Lead 驱动、专家按需�
 | 流程 | plan → delegate → implement → validate | 分诊 → 计划 → 审批门 → 构建 → 校验 / 探测 → 自愈 |
 | HITL | 计划可编辑审批、Ask Human | 计划审批门 `review / fast`，`edit / replan / approve` |
 | 可靠性 | Race 事前择优 + 生成后检查 / 修复 / 恢复 | 生成后 9 项校验 + 探测 + ≤1 次自愈（同一命题的另一种解法） |
-| 工具与资源 | 终端 / 文件 / 浏览器 / Cloud / 增长工具 | 5 个确定性工具，单文件 HTML 产物；Cloud 留后续 |
+| 工具与资源 | 终端 / 文件 / 浏览器 / Cloud / 增长工具 | 5 个确定性工具；产物交付为单页 HTML（源码可为多文件 React 工程，平台内联打包）；Cloud 留后续 |
 | 经费 | 订阅 + credits 双轨 + Cloud 钱包 | 每日配额 + 积分钱包 / 账本 / hold→settle/refund + Mock 充值（Phase 1） |
 
 完整的选型对照（域 · 组织 · 流程 / 选型 · 事前 / 事后可靠性 · 工具 / 副作用治理）见 [设计思路 §3.3「与真实 Atoms 的选型对照」](../02-设计思路.md#33-与真实-atoms-的选型对照)。

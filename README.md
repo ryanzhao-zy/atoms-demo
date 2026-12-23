@@ -69,8 +69,9 @@ SSE 事件封套 `{v:1, ts, type, …}`：`project` `stage` `triage` `plan_draft
 | 检查 | 结果 |
 |---|---|
 | `pnpm typecheck` / `pnpm lint` / `pnpm format:check` / `pnpm build` | ✅（lint 0 errors，保留既有 `set-state-in-effect` warnings） |
-| `pnpm golden`（36 项确定性黄金集） / `pnpm test`（139 项） | ✅ 全过（含仓储双驱动契约、基础设施 10、计费 6、埋点 3） |
+| `pnpm golden`（36 项确定性黄金集） / `pnpm test`（146 项） | ✅ 全过（含仓储双驱动契约、基础设施 10、计费 6、埋点 3） |
 | `pnpm smoke`（26 项，SQLite 与 Postgres/PGlite 两端） / `pnpm e2e`（25 项，本机 Chrome/Edge） | ✅ 全过 |
+| `pnpm check:multifile`（多文件 React 产物验收 10 项，`MOCK_PROJECT_FILES=1` 独立实例） | ✅ 全过（四件套契约、esbuild 内联无外链、edit / heal 保持多文件、发布可用） |
 | `pnpm perf:api`（核心接口压测，9 场景 / 784 请求，mock 实例） | ✅ 全过（健康 / raw 缓存 / 详情 / 事件回放 / admin / debug / probe 409） |
 | `pnpm perf:web`（Web 端性能验收，8 项检查，本机 Chrome/Edge） | ✅ 全过（首页 / 工作台 TTFB·FCP·LCP·CLS、长任务、rAF、交互、390px、reduced-motion） |
 | `pnpm check:live --edit` / `pnpm eval`（live，10 条） | ✅ `qwen3.8-flash`：规划 3.2s、构建 45.0s / 6,417 tokens / 436 行；eval 可运行率 10/10，调优后 dashboard/todo/ledger 3/3 一次通过（[基线](docs/eval/report-2026-12-21-live-baseline.md) · [复测](docs/eval/report-2026-12-21-live-tuned.md)） |
@@ -82,11 +83,11 @@ SSE 事件封套 `{v:1, ts, type, …}`：`project` `stage` `triage` `plan_draft
 - **线上**：Render Web Service（Blueprint [`render.yaml`](render.yaml) · Singapore free）+ Neon Postgres；启动先 `scripts/migrate.ts` 再 `next start`；健康检查 `/api/health/ready`；`DATABASE_URL` / `ADMIN_TOKEN` / `LLM_API_KEY` 在控制台配置。当前 `llm=mock` 且 `NEXT_PUBLIC_PREVIEW_ORIGIN` 为空（预览退化为同源），补齐后重新部署即可恢复 live 与跨 origin 隔离。
 - **Render 免费版休眠与保活**：免费 Web Service 15 分钟无入站请求会被休眠回收，下次访问冷启动约 30–60s（数据在 Neon 不受影响；进行中的 SSE 长连接算入站流量，异常中断由 jobs 租约 + reaper 兜底）。仓库内置 [`.github/workflows/keepalive.yml`](.github/workflows/keepalive.yml)，每 10 分钟请求 `/api/health/live` 保活：public 仓库定时 Actions 免费；可在仓库 Settings → Variables 配 `KEEPALIVE_URL` 覆盖地址，或手动 `workflow_dispatch` 演示前预热。只打 liveness 不查库，避免唤醒 Neon 消耗免费计算额度。GitHub `schedule` 为 best-effort 且 60 天无仓库活动会停用，需要严格在线可用 UptimeRobot / cron-job.org 5 分钟监控兜底，或升级 Render Starter / 用 `Dockerfile` 自托管。免费额度为 750 实例小时/月/workspace，单服务 24h 常驻约 730–744h，同一 workspace 不要再跑其他常驻免费服务。
 - **自托管 / 备选**：`Dockerfile` + `docker-compose.yml`（app + Postgres）或单机 SQLite 卷；`NEXT_PUBLIC_PREVIEW_ORIGIN` 为构建期 build arg（需第二域名）。
-- **CI**：`.github/workflows/ci.yml`：install → `db:migrate` → typecheck → lint → format:check → test → build → mock 服务 → smoke + perf:api + perf:web + e2e。
+- **CI**：`.github/workflows/ci.yml`：install → `db:migrate` → typecheck → lint → format:check → test → build → mock 服务 → smoke + perf:api + perf:web + e2e → 独立 3001 多文件实例 → `check:multifile`。
 
 ## 已知限制
 
-- 匿名 cookie 归属，无 OIDC / 多租户 / 审计；生成物仅单文件 HTML + `localStorage`。
+- 匿名 cookie 归属，无 OIDC / 多租户 / 审计；交付为单页 HTML + `localStorage`（源码可为多文件 React 工程，由平台 esbuild 内联打包，仍无真实后端 / 沙箱与多页面部署）。
 - 计费仅 Phase 1 Mock 充值（无真实支付 / 订阅 / 发票 / 订单表）；每日次数配额与积分余额并存。
 - 埋点精简为服务端动作统计：只记录 5 类消费 token 动作的 PV / UV（无页面浏览 / 漏斗 / 第三方分析）；UV 为匿名 owner cookie 口径；种子项目不计入，动作被接受即计数（取消 / 失败不扣回）。
 - 执行侧为 at-least-once 租约重领；缺步骤账本 / exactly-once / worker 池 / Redis 限流；缓存为进程内，只读副本仅报表与 Gallery 弱一致读。
@@ -99,7 +100,7 @@ SSE 事件封套 `{v:1, ts, type, …}`：`project` `stage` `triage` `plan_draft
 - **项目性质**：Nucleus 是一个「Atoms 风格」的 AI 应用生成原型，用于展示 Agent 编排、可靠性工程与可观测性的设计取舍。与 Atoms 官方无任何关联、合作或授权背书；文中提及的 Atoms 及其他产品名称、商标归其权利人所有。产品与竞品调研基于公开资料整理，可能随时间变化或存在偏差。
 - **非商业服务 / 无 SLA**：线上演示环境（Render 免费实例 + Neon Postgres）为个人演示用途，不对外提供正式服务，不承诺可用性、持久性、备份或响应时效；实例可能休眠、冷启动（30–60s）、被平台回收，演示数据可能随时被重置或清理。演示中出现的限流、超时、中断或 5xx 属正常现象。
 - **计费为 Mock**：商业化仅实现 Phase 1 演示：积分为虚拟演示积分，充值码为演示 token，**不涉及任何真实收款、支付、结算、订阅或发票**，不构成购买或消费关系；上线演示环境的模型调用费用由项目所有者自行承担，每日配额与积分仅用于演示与限流。
-- **AI 生成内容**：生成结果由大模型产出，可能存在事实错误、不完整、不安全或不可运行的代码；生成物为单文件 HTML 原型，运行于 iframe 沙箱，仅供演示与评估，**不得直接用于生产环境、重要决策或商业用途**，使用前请自行审查。
+- **AI 生成内容**：生成结果由大模型产出，可能存在事实错误、不完整、不安全或不可运行的代码；生成物为单页 HTML 原型（多文件工程也在服务端内联打包为单页），运行于 iframe 沙箱，仅供演示与评估，**不得直接用于生产环境、重要决策或商业用途**，使用前请自行审查。
 - **数据与隐私**：项目使用匿名 cookie 标识 owner，无真实登录、多租户隔离或审计能力；埋点仅在服务端统计 5 类消费 token 动作的 PV / UV（不存 IP / UA / prompt）。请勿在演示环境中输入个人敏感信息、账号密码、密钥、公司机密或任何不宜公开的内容；发布页 `/p/[slug]` 为公开访问链接，发布前请自行确认内容。
 - **运行与安全边界**：演示环境可能采用简化配置（如第二预览域名为空时退回同源 iframe + sandbox、Mock 与真实模型模式切换等），不等同生产级隔离与安全加固；密钥仅存于服务端环境变量，不写入前端或数据库。
 - **第三方依赖**：项目依赖的开源软件遵循各自许可证；若启用真实 LLM，调用行为及费用受对应模型服务方条款约束。

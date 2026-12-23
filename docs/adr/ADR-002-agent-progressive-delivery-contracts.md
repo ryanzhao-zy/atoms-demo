@@ -20,9 +20,9 @@
 | P1 | v1.1 | Race-lite、Visual Editor、步骤账本 | `judge`；`race.score` `element.edit` | 事件 `race_*`；状态 `racing`；`runs.kind: race_candidate/judge/visual_edit`；`versions.kind: race` |
 | P2 | v1.2 | Cloud Lite、商业化 Phase 2、worker 池 / Redis 限流 | `cloud.data.*` `cloud.deploy.*` | 云工具、订单 / 订阅相关表 |
 | P3 | v1.3 | Discover / Remix / 模板、账号协作、自定义域名、GitHub 导出 | `project.export_github` | `projects` 追加 `is_public / remix_of / tags` |
-| P4 | v2.0 | 增长 Agent、多模态、多文件真实工作区 | `iris/sarah/adrian/david`；工作区工具 | 新 Artifact / `runs.kind` / `ModelRole: research/vision` |
+| P4 | v2.0 | 增长 Agent、多模态、真实工作区与沙箱（多文件产物源码已在 v1.0 落地，交付仍内联为单页 HTML） | `iris/sarah/adrian/david`；工作区工具 | 新 Artifact / `runs.kind` / `ModelRole: research/vision` |
 
-> 提前落地（均为加法，不破坏本 ADR）：ADR-003 的 `jobs / run_events / rate_limits` 与 `GET /events` / `POST /cancel`；ADR-004 的 `wallets / credit_ledger` 与 `INSUFFICIENT_CREDITS`（402）。
+> 提前落地（均为加法，不破坏本 ADR）：ADR-003 的 `jobs / run_events / rate_limits` 与 `GET /events` / `POST /cancel`；ADR-004 的 `wallets / credit_ledger` 与 `INSUFFICIENT_CREDITS`（402）；产物层多文件工程（`versions.files_json` + `AppArtifact.files` + `GET /api/versions/:id/files`，迁移 `005_multi_file`），同时 `PROMPT_VERSION` 由 `v1.0.0` 升到 `v1.1.1`（构建契约改为「多文件工程优先 / 单 HTML 兜底」，旧 run 在 `/debug` 试跑会标 `promptVersionMismatch`）。
 
 ## 2. 冻结总则
 
@@ -60,8 +60,8 @@
 | 工具 | 输入 → 输出 | 说明 |
 |---|---|---|
 | `project.read` | `{projectId, kinds?}` → `ProjectContext` | 读计划 / 当前版本 / 上轮错误 / 修改要求 |
-| `app.write` | `{projectId, html, kind, parentVersionId?}` → `{artifactRef}` | 写候选产物，不改 current |
-| `html.validate` | `{html}` → `VerifyReport`（static） | 契约 9 项 + 截断检测 |
+| `app.write` | `{projectId, html, files?, kind, parentVersionId?}` → `{artifactRef}` | 写候选产物，不改 current |
+| `html.validate` | `{html, rawText}` → `VerifyReport`（static） | 单 HTML：契约 9 项 + 截断检测；project 围栏多文件：先 esbuild 内联为单 HTML，再在源码文件集上判定（构建失败 / 残留 `<script src>` → `BUILD_FAILED` blocker） |
 | `runtime.probe` | `{versionId}` → `VerifyReport`（probe） | 客户端隐藏 iframe + bridge 2.5s → `POST /probe`；eval 用 Playwright |
 | `version.snapshot` | `{projectId, artifactRef, kind, summary, meta}` → `VersionRef` | 入库、按结果切 current |
 
@@ -69,7 +69,7 @@
 
 - `ArtifactType = TriageResult | Brief | Plan | Blueprint | AppArtifact | VerifyReport | HumanDecision | Instruction`（预留 `ResearchReport / CandidateScore / DataChange / DeployResult / GrowthReport`）。
 - 封套：`ArtifactEnvelope<T> { type, schemaVersion: 1, id, projectId, createdAt, data: T }`。
-- 关键结构：`TriageResult { complexity: simple|standard|complex; roles; skipped; summary }`；`Plan { title, summary, features[], interactions[], blueprint? }`；`Blueprint { pages[], dataModel[], interactions[], techNotes[] }`；`AppArtifact { html, kind: initial|edit|heal }`；`VerifyReport { stage: static|probe, ok, issues[] }`。
+- 关键结构：`TriageResult { complexity: simple|standard|complex; roles; skipped; summary }`；`Plan { title, summary, features[], interactions[], blueprint? }`；`Blueprint { pages[], dataModel[], interactions[], techNotes[] }`；`AppArtifact { html, files?: Record<string,string> | null, kind: initial|edit|heal }`（`files` 为可选增量字段：project 围栏的多文件源码，`html` 始终是平台内联打包后的交付文档，缺省即单 HTML）；`VerifyReport { stage: static|probe, ok, issues[] }`。
 
 ### 3.4 Handoff / 编排
 

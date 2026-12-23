@@ -30,11 +30,12 @@
 | L4 HTTP 冒烟 | `scripts/smoke.mjs` | 26 | `pnpm smoke`（需 mock 服务） |
 | L4.5 核心接口压测 | `scripts/perf-api.mjs` | 9 场景 · 784 请求 | `pnpm perf:api`（需 mock 服务） |
 | L4.6 Web 端性能验收 | `scripts/perf-web.mjs` | 8 项检查 | `pnpm perf:web`（需 mock 服务 + 本机 Chrome/Edge） |
+| L4.7 多文件产物验收 | `scripts/check-multifile.mjs` | 10 | `pnpm check:multifile`（需以 `MOCK_PROJECT_FILES=1` + 独立 `DATABASE_PATH` 起实例；CI 跑在 3001） |
 | L5 浏览器 E2E | `scripts/e2e.mjs` | 25 | `pnpm e2e`（需 mock 服务 + 本机 Chrome/Edge） |
 | L6 活体评测 | `scripts/eval.mjs` + `docs/eval/prompts.json` | 10 | `pnpm eval` |
 | L7 真实模型自检 | `scripts/live-check.mjs` | 1 条链路（`--edit` 含迭代） | `pnpm check:live --edit` |
 
-> `pnpm golden` 是 L1–L3 的快速确定性门禁（36 项，无网络、无需起服务）；`pnpm test` 共 139 项（含 `pnpm golden` 36 项 + L3.5 10 项 + L3.6 6 项 + L3.7 3 项 + 其余模块单测）。
+> `pnpm golden` 是 L1–L3 的快速确定性门禁（36 项，无网络、无需起服务）；`pnpm test` 共 146 项（含 `pnpm golden` 36 项 + L3.5 10 项 + L3.6 6 项 + L3.7 3 项 + 其余模块单测）。
 
 ## 2. 确定性黄金集（L1–L3）
 
@@ -90,22 +91,26 @@
 2. **HTTP 冒烟**：mock 服务下 `pnpm smoke`（26 项）全过；存储层改动用 `pg:test-server` + `DATABASE_URL` 在 Postgres 端复跑；
 3. **核心接口压测**：mock 服务下 `pnpm perf:api`（9 场景 · 784 请求，P95 与错误率门禁）全过；CI 已接入；
 4. **Web 端性能验收**：mock 服务下 `pnpm perf:web`（8 项检查：TTFB / FCP / LCP / CLS、长任务、rAF、交互响应、移动端无溢出、reduced-motion）全过；CI 已接入；完整路径 / 慢网 / live 验收按 [上线收尾与性能专项](09-上线收尾与性能专项.md) 上线前执行；
-5. **浏览器 E2E**：`pnpm e2e`（25 项）全过；
-6. **真实模型**：提示词 / 模型 / 校验策略改动 → `pnpm eval`（可运行率 ≥ 95%）；端点 / 环境变量改动 → `pnpm check:live --edit`；
-7. 任一 P0 用例失败 = 阻断提交 / 发布；P1 失败需记录原因与修复计划。
+5. **多文件产物验收**：以 `MOCK_PROJECT_FILES=1` + 独立 `DATABASE_PATH` 起实例跑 `pnpm check:multifile`（10 项：React 四件套契约、esbuild 内联产物无外链、edit / heal 保持多文件形态、发布可用）；默认单 HTML 契约由 L4 / L5 继续守住；
+6. **浏览器 E2E**：`pnpm e2e`（25 项）全过；
+7. **真实模型**：提示词 / 模型 / 校验策略改动 → 先升 `PROMPT_VERSION`（当前 `v1.1.1`）再 `pnpm eval`（可运行率 ≥ 95%）；端点 / 环境变量改动 → `pnpm check:live --edit`；
+8. 任一 P0 用例失败 = 阻断提交 / 发布；P1 失败需记录原因与修复计划。
 
-## 7. 最近一次运行证据（2026-12-22，mock + SQLite 隔离库）
+## 7. 最近一次运行证据（2026-12-24，mock + 隔离库；SQLite 与 Postgres/PGlite 双端）
 
 | 命令 | 结果 |
 |---|---|
-| `pnpm golden` / `pnpm test` | ✅ 36 / 36；✅ 139 / 139 |
-| `pnpm typecheck` / `pnpm build` / `pnpm lint` / `pnpm format:check` | ✅ |
+| `pnpm golden` / `pnpm test` | ✅ 36 / 36；✅ 146 / 146 |
+| `pnpm typecheck` / `pnpm build` / `pnpm lint` / `pnpm format:check` | ✅（lint 0 errors，24 条既有 React Hooks warnings） |
+| `pnpm db:migrate` | ✅ SQLite 与 Postgres 均登记 `005_multi_file` |
 | `pnpm smoke`（mock，SQLite；含计费准入 402、充值码、消费 token 动作 PV/UV 报告、重命名 / 删除、队列 worker、事件回放） | ✅ 26 / 26 |
 | `pnpm smoke`（mock，Postgres / PGlite，`PG_POOL_MAX=1`） | ✅ 26 / 26 |
+| `pnpm check:multifile`（`MOCK_PROJECT_FILES=1` 独立实例） | ✅ 10 / 10（SQLite 独立库与 Postgres / PGlite 各一遍） |
 | `pnpm e2e` | ✅ 25 / 25（取消链路走 `/cancel`；`/admin` 含 Token 消耗动作 PV/UV 表；含详情页运行链路弹窗与项目列表 traceId 入口） |
-| `pnpm perf:api`（mock，SQLite 隔离库；2026-12-22 本地实测） | ✅ 9 / 9 场景 · 784 请求（健康 / raw 缓存 / 详情 / 事件回放 / admin / debug / probe 409） |
-| `pnpm perf:web`（mock，SQLite 隔离库；2026-12-22 本地实测） | ✅ 8 / 8 项（首页 / 工作台 TTFB·FCP·LCP·CLS·长任务·rAF、发布交互、390px 无溢出、reduced-motion） |
-| `pnpm eval`（live）/ `pnpm check:live` | 历史记录见 [评测报告](eval/report-2026-12-21-live-baseline.md) 与 README（本次未重跑，避免消耗额度） |
+| `pnpm perf:api`（mock，SQLite 隔离库） | ✅ 9 / 9 场景 · 784 请求（健康 / raw 缓存 / 详情 / 事件回放 / admin / debug / probe 409） |
+| `pnpm perf:web`（mock，SQLite 隔离库） | ✅ 8 / 8 项（首页 / 工作台 TTFB·FCP·LCP·CLS·长任务·rAF、发布交互、390px 无溢出、reduced-motion） |
+| GitHub Actions CI | ✅ 全绿（含独立 3001 多文件实例的 Multi-file React artifact check） |
+| `pnpm eval`（live）/ `pnpm check:live` | 历史记录见 [评测报告](eval/report-2026-12-21-live-baseline.md) 与 README（多文件提示词 `v1.1.1` 尚未用真实模型复跑，上线前需补 `pnpm check:live --edit` 与 `pnpm eval`） |
 
 ## 8. 维护规则
 

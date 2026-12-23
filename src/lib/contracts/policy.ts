@@ -1,6 +1,7 @@
 // v1.0 锁定的策略与常量（ADR-002 §3.7）
 export const CONTRACT_VERSION = 1;
-export const PROMPT_VERSION = 'v1.0.0';
+// v1.1.1：构建契约明确「指定 React / Vue 等框架时必须走路线 A（禁 CDN 单 HTML 壳）」，静态重试回灌附按错误码的修复指引
+export const PROMPT_VERSION = 'v1.1.1';
 
 export const AGENT_POLICY = {
   maxRolesPerRun: 4,

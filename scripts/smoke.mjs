@@ -193,8 +193,8 @@ async function main() {
     '应有 plan run',
   );
   assert.ok(
-    projRuns1.every((r) => r.promptVersion === 'v1.0.0'),
-    'runs 记录 prompt_version',
+    projRuns1.every((r) => /^v\d+\.\d+\.\d+$/.test(r.promptVersion || '')),
+    `runs 记录 prompt_version（实际 ${[...new Set(projRuns1.map((r) => r.promptVersion))].join(', ')}）`,
   );
   ok('GET /api/projects/:id：awaiting_approval / plans(draft) / runs(triage,plan)');
 
