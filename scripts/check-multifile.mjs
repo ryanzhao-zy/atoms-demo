@@ -54,14 +54,6 @@ async function readSSE(res) {
   return events;
 }
 
-const summarize = (events) => {
-  const c = {};
-  for (const e of events) c[e.type] = (c[e.type] || 0) + 1;
-  return Object.entries(c)
-    .map(([k, v]) => `${k}×${v}`)
-    .join(' ');
-};
-
 const REACT_FILES = ['index.html', 'src/App.tsx', 'src/index.css', 'src/main.tsx'].sort();
 
 /** 通过版本 files 接口读取多文件产物 */
