@@ -16,6 +16,7 @@ jobs:
       DATABASE_PATH: ./data/app.db
       NEXT_TELEMETRY_DISABLED: '1'
       NEXT_PUBLIC_NUCLEUS_PERF: '1'
+      CHROME_PATH: /usr/bin/google-chrome
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -47,21 +48,33 @@ jobs:
       - name: Build
         run: pnpm build
 
-      - name: Start server + smoke + e2e (mock)
-        env:
-          CHROME_PATH: /usr/bin/google-chrome
+      - name: Install Google Chrome (for perf-web / e2e)
         run: |
-          pnpm start > /tmp/nucleus.log 2>&1 &
+          wget -q https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb -O /tmp/chrome.deb
+          sudo apt-get install -y /tmp/chrome.deb || { sudo dpkg -i --force-depends /tmp/chrome.deb; sudo apt-get -f install -y; }
+          google-chrome --version
+
+      - name: Start Next server (mock)
+        run: |
+          nohup pnpm start > /tmp/nucleus.log 2>&1 &
+          disown
           for i in $(seq 1 40); do
-            if curl -sf http://localhost:3000/api/health/ready > /dev/null; then break; fi
+            if curl -sf http://localhost:3000/api/health/ready > /dev/null; then echo "server ready"; exit 0; fi
             sleep 1
           done
-          curl -sf http://localhost:3000/api/health/ready
-          echo
-          pnpm smoke
-          pnpm perf:api
-          pnpm perf:web
-          pnpm e2e
+          echo "server failed to start"; tail -n 40 /tmp/nucleus.log; exit 1
+
+      - name: Smoke
+        run: pnpm smoke
+
+      - name: Perf API
+        run: pnpm perf:api
+
+      - name: Perf Web
+        run: pnpm perf:web
+
+      - name: E2E
+        run: pnpm e2e
 
       - name: Server log on failure
         if: failure()

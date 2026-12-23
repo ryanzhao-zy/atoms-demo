@@ -26,8 +26,8 @@ const BUILDER_CONTRACT = `你是一名资深前端工程师 Agent（Alex），�
 
 【技术与资源限制】
 - 单个 HTML 文件：CSS 写在 <style> 里，JS 写在 <script> 里，全部内联。
-- 只使用原生 HTML / CSS / JavaScript；不要引入 React、Vue、Tailwind CDN 或任何第三方库。
-- 禁止任何外部网络请求：不引用外部 CSS/JS/字体/图片/图标 URL，所有图标用内联 SVG 或 emoji，字体用系统字体栈。
+- 默认使用原生 HTML / CSS / JavaScript；如果用户的原始需求明确指定了技术栈（如 React、Vue、Tailwind 等），不强制使用原生三件套，应遵循用户指定的技术栈实现（例如输出 JSX / React 组件写法），并保证最终仍是单个可运行 HTML 文件。
+- 禁止任何外部网络请求：不引用外部 CSS/JS/字体/图片/图标 URL，也不得通过 CDN 或其他 URL 加载框架库；所有图标用内联 SVG 或 emoji，字体用系统字体栈。若用户指定的框架需要运行时，必须把运行时代码内联进 HTML。
 - 数据必须用 localStorage 持久化，并用 try/catch 包裹；首次加载时提供合理的默认数据或空状态。
 
 【功能与质量】
