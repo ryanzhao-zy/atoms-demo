@@ -76,6 +76,32 @@ jobs:
       - name: E2E
         run: pnpm e2e
 
+      # 多文件产物（React 工程）验收：独立端口 + 独立 SQLite，避免与主实例（3000 / app.db）抢锁
+      - name: Migrate multifile db
+        env:
+          DATABASE_PATH: ./data/multifile.db
+        run: pnpm db:migrate
+
+      - name: Start multifile server (port 3001)
+        env:
+          MOCK_PROJECT_FILES: '1'
+          DATABASE_PATH: ./data/multifile.db
+        run: |
+          nohup pnpm exec next start -p 3001 > /tmp/nucleus-multifile.log 2>&1 &
+          disown
+          for i in $(seq 1 40); do
+            if curl -sf http://localhost:3001/api/health/ready > /dev/null; then echo "multifile server ready"; exit 0; fi
+            sleep 1
+          done
+          echo "multifile server failed"; tail -n 40 /tmp/nucleus-multifile.log; exit 1
+
+      - name: Multi-file React artifact check
+        env:
+          BASE_URL: http://localhost:3001
+        run: pnpm check:multifile
+
       - name: Server log on failure
         if: failure()
-        run: tail -n 120 /tmp/nucleus.log || true
+        run: |
+          tail -n 120 /tmp/nucleus.log || true
+          tail -n 60 /tmp/nucleus-multifile.log || true
