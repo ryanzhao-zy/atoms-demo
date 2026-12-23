@@ -17,18 +17,20 @@ concurrency:
 jobs:
   ping:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - name: Ping liveness endpoint
         env:
           # 默认线上地址；可在仓库 Settings → Variables 配 KEEPALIVE_URL 覆盖
           KEEPALIVE_URL: ${{ vars.KEEPALIVE_URL || 'https://nucleus-atoms-demo.onrender.com/api/health/live' }}
         run: |
-          # 冷启动最长约 60s，curl 超时给足；失败（含实例启动中 502/503）重试
-          for attempt in 1 2 3; do
-            code=$(curl -sS -m 75 -o /dev/null -w '%{http_code}' "$KEEPALIVE_URL" || true)
-            echo "attempt $attempt -> HTTP ${code:-000}"
+          # Render 免费实例休眠后首个请求会触发唤醒，启动期间返回 502/503（约 30–60s，偶尔更久）。
+          # 最多重试 10 次 × 间隔 10s，覆盖约 90–100s 冷启动窗口；每次请求本身也会续上唤醒。
+          for attempt in $(seq 1 10); do
+            code=$(curl -sS -m 60 -o /dev/null -w '%{http_code}' "$KEEPALIVE_URL" || true)
+            echo "attempt $attempt/10 -> HTTP ${code:-000}"
             if [ "$code" = "200" ]; then exit 0; fi
-            sleep 10
+            if [ "$attempt" -lt 10 ]; then sleep 10; fi
           done
+          echo "keepalive failed: service did not return 200 after 10 attempts"
           exit 1
