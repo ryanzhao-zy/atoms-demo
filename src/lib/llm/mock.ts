@@ -1,7 +1,15 @@
 import type { Blueprint, Plan } from '../types.ts';
 import type { ChatChunk, ChatRequest, LLMProvider } from './types.ts';
 import { deriveFallbackTitle } from './prompts.ts';
-import { applyMockEdit, applyMockHeal, buildMockApp } from './mock-template.ts';
+import { formatProjectText, parseProjectText } from '../artifact.ts';
+import {
+  applyMockEdit,
+  applyMockHeal,
+  applyMockProjectEdit,
+  applyMockProjectHeal,
+  buildMockApp,
+  buildMockProjectFiles,
+} from './mock-template.ts';
 import { extractMockQuestion, heuristicHomeIntent, heuristicIntent } from '../agents/chat.ts';
 
 function delay(ms: number, signal?: AbortSignal): Promise<void> {
@@ -114,16 +122,30 @@ export function buildMockHomeChatReply(question: string): string {
 export interface MockProviderOptions {
   chunkDelayMs?: number;
   chunkSize?: number;
+  /**
+   * build/edit/heal 输出形态：false（默认）输出单文件 ```html 围栏；
+   * true 输出多文件 ```project 围栏（标准 React 工程）。
+   * 也可通过环境变量 MOCK_PROJECT_FILES=1 开启，二者取 or。
+   */
+  projectFiles?: boolean;
 }
 
 /**
- * Mock Provider：输出与真实模型同构的原始文本（JSON / ```html 围栏），
+ * Mock Provider：输出与真实模型同构的原始文本（JSON / ```html 围栏 / ```project 围栏），
  * 让解析、校验、持久化与 SSE 事件在无 Key 时也能被完整地端到端验证。
  */
 export function createMockProvider(options: MockProviderOptions = {}): LLMProvider {
   const envDelay = Number(process.env.MOCK_DELAY_MS);
   const chunkDelayMs = options.chunkDelayMs ?? (Number.isFinite(envDelay) ? envDelay : 14);
   const chunkSize = options.chunkSize ?? 160;
+  const projectFiles = options.projectFiles ?? /^(1|true|yes)$/i.test(process.env.MOCK_PROJECT_FILES ?? '');
+
+  /** mock 输出：单 HTML 或 ```html 围栏 */
+  const wrapHtml = (html: string) => '```html\n' + html + '\n```';
+  /** mock 输出：多文件 ```project 围栏 */
+  const wrapProject = (files: Record<string, string>) => formatProjectText(files);
+  /** 从用户消息提取多文件输入（```project 围栏），无则回退 null */
+  const extractProjectInput = (userMsg: string): Record<string, string> | null => parseProjectText(userMsg);
 
   async function* streamChat(req: ChatRequest): AsyncGenerator<ChatChunk> {
     const lastUser = [...req.messages].reverse().find((m) => m.role === 'user')?.content ?? '';
@@ -149,24 +171,43 @@ export function createMockProvider(options: MockProviderOptions = {}): LLMProvid
       const titleMatch = /标题：([^\n]+)/.exec(lastUser);
       const prompt = promptMatch ? promptMatch[1] : lastUser;
       const title = titleMatch ? titleMatch[1].trim() : deriveFallbackTitle(prompt);
-      output = '```html\n' + buildMockApp({ title, prompt }) + '\n```';
+      output = projectFiles
+        ? wrapProject(buildMockProjectFiles({ title, prompt }))
+        : wrapHtml(buildMockApp({ title, prompt }));
     } else if (req.purpose === 'edit') {
-      const html = extractHtmlFromUserMessage(lastUser);
       const instructionMatch = /用户的修改要求：([\s\S]*)$/.exec(lastUser);
       const instruction = instructionMatch ? instructionMatch[1].trim() : '优化界面';
-      output = '```html\n' + applyMockEdit(html, instruction) + '\n```';
+      const projectInput = extractProjectInput(lastUser);
+      if (projectInput) {
+        // 当前版本为多文件工程：按多文件形态迭代
+        output = wrapProject(applyMockProjectEdit(projectInput, instruction));
+      } else {
+        const html = extractHtmlFromUserMessage(lastUser);
+        output = wrapHtml(applyMockEdit(html, instruction));
+      }
     } else {
       // heal（运行错误 / 校验问题修复）
-      const html = extractHtmlFromUserMessage(lastUser);
-      const healed = applyMockHeal(html);
-      if (!healed.fixed) {
-        const notice = '\n<!-- mock-heal: no-op -->';
-        output =
-          '```html\n' +
-          (html.includes('</body>') ? html.replace(/<\/body>/i, `${notice}\n</body>`) : html + notice) +
-          '\n```';
+      const projectInput = extractProjectInput(lastUser);
+      if (projectInput) {
+        // 当前版本为多文件工程：按多文件形态自愈
+        const healed = applyMockProjectHeal(projectInput);
+        if (!healed.fixed) {
+          const notice = '\n<!-- mock-heal: no-op -->';
+          const html = healed.files['index.html'] ?? '';
+          healed.files['index.html'] = html.includes('</body>')
+            ? html.replace(/<\/body>/i, `${notice}\n</body>`)
+            : html + notice;
+        }
+        output = wrapProject(healed.files);
       } else {
-        output = '```html\n' + healed.html + '\n```';
+        const html = extractHtmlFromUserMessage(lastUser);
+        const healed = applyMockHeal(html);
+        if (!healed.fixed) {
+          const notice = '\n<!-- mock-heal: no-op -->';
+          output = wrapHtml(html.includes('</body>') ? html.replace(/<\/body>/i, `${notice}\n</body>`) : html + notice);
+        } else {
+          output = wrapHtml(healed.html);
+        }
       }
     }
 

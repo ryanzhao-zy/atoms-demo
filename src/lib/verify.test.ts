@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { validateHtmlStatic } from './verify.ts';
+import { validateArtifactStatic, validateHtmlStatic } from './verify.ts';
+import { applyMockProjectEdit, applyMockProjectHeal, buildMockProjectFiles } from './llm/mock-template.ts';
+import { formatProjectText } from './artifact.ts';
 
 const GOOD = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>t</title><style>
 body{font-family:sans-serif;background:#fff;color:#111;padding:24px} .card{border:1px solid #ddd;border-radius:12px;padding:16px}
@@ -60,4 +62,183 @@ test('validateHtmlStatic: 自动补齐 viewport 不重复', () => {
   const r = validateHtmlStatic(bare);
   assert.equal(r.report.ok, true);
   assert.equal(r.html?.match(/name="viewport"/g)?.length, 1);
+});
+
+const REACT_PROJECT = [
+  '```project',
+  '<file:index.html>',
+  `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>清单</title></head><body><div id="root"></div><script src="/src/main.tsx"></script></body></html>`,
+  '<file:src/main.tsx>',
+  `import { StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
+import App from './App';
+
+const el = document.getElementById('root');
+if (el) createRoot(el).render(<StrictMode><App /></StrictMode>);`,
+  '<file:src/App.tsx>',
+  `import { useEffect, useState } from 'react';
+import './index.css';
+
+export default function App() {
+  const [items, setItems] = useState<string[]>([]);
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('k') || '[]');
+      if (Array.isArray(saved)) setItems(saved);
+    } catch { /* ignore */ }
+  }, []);
+  useEffect(() => {
+    try { localStorage.setItem('k', JSON.stringify(items)); } catch { /* ignore */ }
+  }, [items]);
+  return (
+    <main>
+      <h1>待办清单</h1>
+      <input id="a" placeholder="添加" />
+      <button id="b" onClick={() => setItems((v) => [...v, (document.getElementById('a') as HTMLInputElement)?.value || '']) }>添加</button>
+      <button id="c" onClick={() => setItems([])}>清除</button>
+      <ul id="list">{items.map((i, idx) => <li key={idx}>{i}</li>)}</ul>
+    </main>
+  );
+}`,
+  '<file:src/index.css>',
+  `body{font-family:sans-serif;width:min(100%, 640px);margin:0 auto;padding:16px}
+button{padding:8px 14px;border-radius:8px;border:0;background:#6d5efc;color:#fff}
+input{padding:8px;border:1px solid #ddd;border-radius:8px}
+${'.x{color:#333}'.repeat(60)}`,
+  '```',
+].join('\n');
+
+test('validateArtifactStatic: 多文件 React 工程构建通过且返回 files', async () => {
+  const r = await validateArtifactStatic(REACT_PROJECT);
+  assert.equal(r.report.ok, true, r.report.issues.map((i) => `${i.code}:${i.message}`).join('\n'));
+  assert.equal(r.report.stage, 'static');
+  assert.ok(r.html && r.html.startsWith('<!doctype html>'), '构建产物应是单 HTML 文档');
+  assert.ok(r.html && /<\/script>/.test(r.html), '构建产物应内联打包脚本');
+  const skeleton = (r.html ?? '').replace(/<script\b[\s\S]*?<\/script>/gi, '');
+  assert.ok(!/<script\b[^>]*\bsrc\s*=\s*["']/.test(skeleton), '入口 src script 应被替换为内联');
+  assert.deepEqual(Object.keys(r.files ?? {}).sort(), ['index.html', 'src/App.tsx', 'src/index.css', 'src/main.tsx']);
+});
+
+test('validateArtifactStatic: 缺 index.html 的工程返回 BUILD_FAILED', async () => {
+  const noIndex = '```project\n<file:src/x.ts>\nconsole.log(1)\n```';
+  const r = await validateArtifactStatic(noIndex);
+  assert.equal(r.report.ok, false);
+  assert.ok(r.report.issues.some((i) => i.code === 'BUILD_FAILED' && i.severity === 'blocker'));
+  assert.ok(r.files && 'src/x.ts' in r.files, '构建失败时 files 应保留给模型回灌');
+});
+
+test('validateArtifactStatic: 工程构建失败返回 BUILD_FAILED blocker（保留 files 回灌）', async () => {
+  const broken =
+    '```project\n<file:index.html>\n' +
+    '<!doctype html><html><body><div id="root"></div><script src="/src/main.tsx"></script></body></html>' +
+    '\n<file:src/main.tsx>\nimport { Missing } from "./nope";\nconsole.log(Missing);\n```';
+  const r = await validateArtifactStatic(broken);
+  assert.equal(r.report.ok, false);
+  assert.ok(r.report.issues.some((i) => i.code === 'BUILD_FAILED' && i.severity === 'blocker'));
+  assert.ok(r.files && 'src/main.tsx' in r.files, '构建失败时 files 应保留给模型回灌');
+});
+
+test('validateArtifactStatic: 原生 JS 多文件工程可构建', async () => {
+  const vanilla = [
+    '```project',
+    '<file:index.html>',
+    `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>待办清单</title></head><body>
+<h1>待办清单</h1>
+<input id="a" placeholder="输入待办" />
+<button id="b" type="button">添加</button>
+<button id="c" type="button">清空</button>
+<ul id="list"></ul>
+<script src="app.js"></script></body></html>`,
+    '<file:app.js>',
+    `const input = document.getElementById('a');
+const list = document.getElementById('list');
+const addBtn = document.getElementById('b');
+const clearBtn = document.getElementById('c');
+function render(items) {
+  list.innerHTML = '';
+  for (const it of items) {
+    const li = document.createElement('li');
+    li.textContent = it;
+    list.appendChild(li);
+  }
+}
+function load() {
+  try {
+    const raw = localStorage.getItem('todos');
+    return raw ? JSON.parse(raw) : [];
+  } catch { return []; }
+}
+function save(items) { try { localStorage.setItem('todos', JSON.stringify(items)); } catch {} }
+addBtn.onclick = () => {
+  const v = input.value.trim();
+  if (!v) return;
+  const items = load();
+  items.push(v);
+  save(items);
+  render(items);
+  input.value = '';
+};
+clearBtn.onclick = () => { save([]); render([]); };
+addBtn.click();`,
+    '```',
+  ].join('\n');
+  const r = await validateArtifactStatic(vanilla);
+  assert.equal(r.report.ok, true, r.report.issues.map((i) => `${i.code}:${i.message}`).join('\n'));
+  assert.ok(r.html && /<\/script>/.test(r.html));
+  assert.deepEqual(Object.keys(r.files ?? {}).sort(), ['app.js', 'index.html']);
+});
+
+// ─── Mock 模式多文件升级：默认单 HTML 兼容，可选 ```project 围栏（标准 React 工程） ───
+
+test('mock 多文件: buildMockProjectFiles 产物可构建且通过契约校验', async () => {
+  const files = buildMockProjectFiles({ title: '待办清单', prompt: '做一个待办清单' });
+  const keys = Object.keys(files).sort();
+  assert.deepEqual(keys, ['index.html', 'src/App.tsx', 'src/index.css', 'src/main.tsx']);
+  assert.ok(files['index.html'].includes('<script src="/src/main.tsx"></script>'));
+
+  const r = await validateArtifactStatic(formatProjectText(files));
+  assert.equal(r.report.ok, true, r.report.issues.map((i) => `${i.code}:${i.message}`).join('\n'));
+  assert.equal(r.report.stage, 'static');
+  assert.ok(r.html && /<\/script>/.test(r.html), 'React 工程应打包为内联脚本');
+  assert.deepEqual(Object.keys(r.files ?? {}).sort(), keys, 'files 元数据应完整保留');
+});
+
+test('mock 多文件: edit 注入 bug / 样式，heal 闭环移除，保持可构建', async () => {
+  const files = buildMockProjectFiles({ title: '待办清单', prompt: '做一个待办清单' });
+
+  // 多文件 edit：注入模拟 bug + 暗色样式
+  const edited = applyMockProjectEdit(files, '切换成暗色主题并且加一个 bug');
+  assert.ok(edited['index.html'].includes('id="mock-dark"'));
+
+  let r = await validateArtifactStatic(formatProjectText(edited));
+  assert.equal(r.report.ok, true, r.report.issues.map((i) => `${i.code}:${i.message}`).join('\n'));
+  assert.ok(r.html && r.html.includes('id="mock-bug"'), '构建产物应保留注入的模拟错误脚本');
+
+  // 多文件 heal：自愈移除 bug，保留非 bug 改动
+  const healed = applyMockProjectHeal(edited);
+  assert.equal(healed.fixed, true);
+  assert.ok(!healed.files['index.html'].includes('id="mock-bug"'), '自愈后应移除模拟错误脚本');
+  assert.ok(healed.files['index.html'].includes('id="mock-dark"'), '非 bug 改动应保留');
+
+  r = await validateArtifactStatic(formatProjectText(healed.files));
+  assert.equal(r.report.ok, true, r.report.issues.map((i) => `${i.code}:${i.message}`).join('\n'));
+  assert.ok(r.html && !r.html.includes('id="mock-bug"'));
+
+  // heal no-op：无 bug 时不重复自愈
+  const noop = applyMockProjectHeal(healed.files);
+  assert.equal(noop.fixed, false);
+});
+
+test('mock 多文件: 持续 edit/heal 后仍能通过契约校验（多轮迭代闭环）', async () => {
+  let files = buildMockProjectFiles({ title: '待办清单', prompt: '做一个待办清单' });
+  for (let i = 0; i < 3; i += 1) {
+    files = applyMockProjectEdit(files, i % 2 === 0 ? '切换成暗色主题' : '加一个 bug');
+    if (i % 2 === 1) {
+      const healed = applyMockProjectHeal(files);
+      files = healed.files;
+    }
+  }
+  const r = await validateArtifactStatic(formatProjectText(files));
+  assert.equal(r.report.ok, true, r.report.issues.map((i) => `${i.code}:${i.message}`).join('\n'));
+  assert.ok(r.html && /<\/script>/.test(r.html));
 });

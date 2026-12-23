@@ -16,7 +16,7 @@ import { AGENT_POLICY, llmMaxOutputTokens } from '../contracts/policy.ts';
 import { fallbackTriage, parseBlueprint, parsePlan, parseTriage } from '../contracts/validate.ts';
 import { callLLM, recordToolRun, type Deps } from './runs.ts';
 import { recordTokenAction } from '../analytics/index.ts';
-import { validateHtmlStatic, issuesToMessage } from '../verify.ts';
+import { validateArtifactStatic, issuesToMessage } from '../verify.ts';
 import { AppError, isRetryable, toErrorCode, toErrorMessage, truncate } from '../errors.ts';
 import {
   BOB_SYSTEM,
@@ -94,6 +94,8 @@ interface GenerateOpts {
 
 interface GeneratedArtifact {
   html: string;
+  /** 多文件产物源码（可选）：模型输出 ```project 工程时给出，单 HTML 时为 null */
+  files: Record<string, string> | null;
   model: string;
   promptTokens: number;
   completionTokens: number;
@@ -133,7 +135,7 @@ async function generateWithVerify(opts: GenerateOpts): Promise<GeneratedArtifact
 
   for (let attempt = 0; ; attempt++) {
     const validateStart = Date.now();
-    const validation = validateHtmlStatic(res.text);
+    const validation = await validateArtifactStatic(res.text);
     await recordToolRun({
       deps,
       projectId,
@@ -153,6 +155,7 @@ async function generateWithVerify(opts: GenerateOpts): Promise<GeneratedArtifact
     if (validation.report.ok && validation.html) {
       return {
         html: validation.html,
+        files: validation.files,
         model,
         promptTokens,
         completionTokens,
@@ -169,8 +172,8 @@ async function generateWithVerify(opts: GenerateOpts): Promise<GeneratedArtifact
         'RETRY_EXHAUSTED',
       );
     }
-    // 把 VerifyReport 回灌给模型，由模型决定修复（次数由 harness 封顶）
-    const prevHtml = validation.html ?? truncate(res.text, 12000);
+    // 把 VerifyReport 回灌给模型，由模型决定修复（次数由 harness 封顶）。
+    // 多文件工程优先回灌源码；单 HTML 回灌归一化文档或截断原文。
     res = await callLLM({
       deps,
       projectId,
@@ -182,9 +185,11 @@ async function generateWithVerify(opts: GenerateOpts): Promise<GeneratedArtifact
         { role: 'system', content: HEAL_SYSTEM },
         {
           role: 'user',
-          content: healUserMessage(prevHtml, {
-            message: `静态校验未通过：\n${issuesToMessage(blockers.length ? blockers : validation.report.issues)}`,
-          }),
+          content: healUserMessage(
+            validation.html ?? truncate(res.text, 12000),
+            { message: `静态校验未通过：\n${issuesToMessage(blockers.length ? blockers : validation.report.issues)}` },
+            validation.files,
+          ),
         },
       ],
       maxOutputTokens: llmMaxOutputTokens(),
@@ -367,6 +372,7 @@ export async function runBuild(deps: Deps, opts: BuildOpts, emit: Emit, signal: 
       projectId,
       kind: 'initial',
       html: art.html,
+      files: art.files,
       summary: plan.summary || '初始版本',
       plan,
       model: art.model,
@@ -457,7 +463,7 @@ export async function runEdit(deps: Deps, opts: EditOpts, emit: Emit, signal: Ab
       agent: 'editor',
       basePurpose: 'edit',
       systemPrompt: EDIT_SYSTEM,
-      userContent: editUserMessage(current.html, instruction),
+      userContent: editUserMessage(current.html, instruction, current.files),
       signal,
       emit,
       meta: { step: 'edit' },
@@ -468,6 +474,7 @@ export async function runEdit(deps: Deps, opts: EditOpts, emit: Emit, signal: Ab
       projectId,
       kind: 'edit',
       html: art.html,
+      files: art.files,
       summary: `已更新：${truncate(instruction, 26)}`,
       model: art.model,
       promptTokens: art.promptTokens,
@@ -615,7 +622,7 @@ export async function runProbeResult(
       purpose: 'heal',
       messages: [
         { role: 'system', content: HEAL_SYSTEM },
-        { role: 'user', content: healUserMessage(currentFull.html, { message: errorsText }) },
+        { role: 'user', content: healUserMessage(currentFull.html, { message: errorsText }, currentFull.files) },
       ],
       maxOutputTokens: llmMaxOutputTokens(),
       signal,
@@ -624,7 +631,7 @@ export async function runProbeResult(
     });
 
     const validateStart = Date.now();
-    const validation = validateHtmlStatic(healRes.text);
+    const validation = await validateArtifactStatic(healRes.text);
     await recordToolRun({
       deps,
       projectId,
@@ -649,6 +656,7 @@ export async function runProbeResult(
       projectId,
       kind: 'heal',
       html: validation.html,
+      files: validation.files,
       summary: `自动修复：${truncate(issues[0]?.message ?? errorsText, 26)}`,
       model: healRes.model,
       promptTokens: healRes.promptTokens,
@@ -708,14 +716,15 @@ export async function runManualHeal(deps: Deps, opts: ManualHealOpts, emit: Emit
       purpose: 'heal',
       messages: [
         { role: 'system', content: HEAL_SYSTEM },
-        { role: 'user', content: healUserMessage(current.html, error) },
+        { role: 'user', content: healUserMessage(current.html, error, current.files) },
       ],
       maxOutputTokens: llmMaxOutputTokens(),
       signal,
       onDelta: (text) => send(emit, { type: 'delta', agent: 'healer', text }),
       meta: { step: 'heal', trigger: 'manual' },
     });
-    const validation = validateHtmlStatic(healRes.text);
+    const validateStart = Date.now();
+    const validation = await validateArtifactStatic(healRes.text);
     await recordToolRun({
       deps,
       projectId,
@@ -723,7 +732,7 @@ export async function runManualHeal(deps: Deps, opts: ManualHealOpts, emit: Emit
       kind: 'validate',
       tool: 'html.validate',
       ok: validation.report.ok,
-      durationMs: 0,
+      durationMs: Date.now() - validateStart,
       agent: 'healer',
       errorCode: validation.report.ok ? null : 'VALIDATION_FAILED',
       meta: { stage: 'static', step: 'manual-heal' },
@@ -737,6 +746,7 @@ export async function runManualHeal(deps: Deps, opts: ManualHealOpts, emit: Emit
       projectId,
       kind: 'heal',
       html: validation.html,
+      files: validation.files,
       summary: `自动修复：${truncate(error.message, 26)}`,
       model: healRes.model,
       promptTokens: healRes.promptTokens,

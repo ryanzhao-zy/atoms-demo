@@ -85,6 +85,7 @@ async function runContract(label: string, store: Store) {
     projectId: 'p1',
     kind: 'initial',
     html: '<html>1</html>',
+    files: { 'index.html': '<html>1</html>', 'src/main.tsx': 'console.log(1)' },
     summary: '初始',
     plan: { title: 'T', summary: 'S', features: ['a'] },
     model: 'm',
@@ -104,6 +105,10 @@ async function runContract(label: string, store: Store) {
   assert.equal(v1.completionTokens, 20);
   assert.equal(v1.model, 'm');
   assert.equal(typeof v1.createdAt, 'number');
+  assert.deepEqual((await store.getVersion(v1.id))?.files, {
+    'index.html': '<html>1</html>',
+    'src/main.tsx': 'console.log(1)',
+  });
   assert.equal((await store.getProject('p1'))?.versionCount, 2);
   assert.equal((await store.getVersion(v1.id))?.html, '<html>1</html>');
   assert.equal(await store.getVersion('missing'), null);
@@ -112,10 +117,12 @@ async function runContract(label: string, store: Store) {
     projectId: 'p1',
     kind: 'heal',
     html: '<html>3</html>',
+    files: null,
     summary: '修复',
     parentId: v1.id,
   });
   assert.equal(v3.number, 3);
+  assert.equal((await store.getVersion(v3.id))?.files, null);
   assert.equal(await store.hasHealChild(v1.id), true);
   assert.equal(await store.hasHealChild(v2.id), false);
   assert.deepEqual(

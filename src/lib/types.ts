@@ -184,6 +184,8 @@ export interface VersionMetaDTO {
 
 export interface VersionDTO extends VersionMetaDTO {
   html: string;
+  /** 多文件产物（可选）：文件路径 → 原文。无 files 时为单文件 HTML 版本 */
+  files?: Record<string, string> | null;
 }
 
 export interface PlanDTO {

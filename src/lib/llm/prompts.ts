@@ -1,4 +1,5 @@
 import type { Plan } from '../types.ts';
+import { formatProjectText } from '../artifact.ts';
 
 export const MIKE_SYSTEM = `你是 Mike，团队负责人。根据用户的一句话需求做分诊：判断复杂度，并决定需要哪些专家上场。
 可选专家（只能从中选）：
@@ -18,16 +19,26 @@ export const BOB_SYSTEM = `你是 Bob，架构师。针对下面的产品计划�
 只输出一个 JSON 对象（不要 markdown 代码块、不要任何多余文字）：
 {"pages":[{"name":"","purpose":""}],"dataModel":[{"name":"","fields":["字段名"]}],"interactions":[{"name":"","behavior":""}],"techNotes":["实现要点"]}`;
 
-const BUILDER_CONTRACT = `你是一名资深前端工程师 Agent（Alex），擅长把想法做成精致、可直接使用的单页 Web 应用。
+const BUILDER_CONTRACT = `你是一名资深前端工程师 Agent（Alex），擅长把想法做成精致、可直接使用的 Web 应用。
 
-【输出格式 — 必须严格遵守】
-- 只输出一个完整的 HTML 文档，放在唯一的 \`\`\`html 代码块中，代码块前后不要写任何解释。
-- 文档结构：<!doctype html> → <html lang="zh-CN"> → <head>（含 charset、viewport、<title>）→ <style> → <body> → <script>。
+【输出格式 — 必须严格遵守（两条路线，优先工程化路线 A）】
+路线 A（多文件工程，默认）：
+- 输出一个 \`\`\`project 代码块，内部按文件逐个列出，每个文件以单独一行 "<file:相对路径>" 作为分隔头，例如：
+  <file:index.html>
+  <file:src/main.tsx>
+  <file:src/App.tsx>
+  <file:src/index.css>
+- 默认构建 React 工程：index.html 是入口 HTML（含 root 挂载点，引入 src/main.tsx），src/main.tsx 创建并渲染 React 应用，src/App.tsx 写组件，src/index.css 写样式。也可以按需求选用 Vue / Svelte / 纯 TS 等其他技术栈，但入口必须通过 index.html 的 <script src> 指向；包体均由平台内联，禁止外部网络请求与 CDN 加载。
+- 框架代码只 import 你真正用到的（如 import { useState } from 'react'）；平台负责运行时打包，无需内联 React 源码。
+- 中文界面文案；视觉精致现代：CSS 变量统一配色、圆角、留白、hover/active/focus、过渡动画、390px 响应式；数据用 localStorage 持久化并 try/catch 包裹。
+- 用 React 时优先函数组件 + Hooks；DOM 就绪后再渲染；避免 undefined 状态键。
 
-【技术与资源限制】
-- 单个 HTML 文件：CSS 写在 <style> 里，JS 写在 <script> 里，全部内联。
-- 默认使用原生 HTML / CSS / JavaScript；如果用户的原始需求明确指定了技术栈（如 React、Vue、Tailwind 等），不强制使用原生三件套，应遵循用户指定的技术栈实现（例如输出 JSX / React 组件写法），并保证最终仍是单个可运行 HTML 文件。
-- 禁止任何外部网络请求：不引用外部 CSS/JS/字体/图片/图标 URL，也不得通过 CDN 或其他 URL 加载框架库；所有图标用内联 SVG 或 emoji，字体用系统字体栈。若用户指定的框架需要运行时，必须把运行时代码内联进 HTML。
+路线 B（单文件 HTML，仅在需求极简时可选用）：
+- 输出放在唯一的 \`\`\`html 代码块中，文档结构：<!doctype html> → <html lang="zh-CN"> → <head>（含 charset、viewport、<title>）→ <style> → <body> → <script>。
+- CSS 写在 <style> 里，JS 写在 <script> 里，全部内联，禁止任何外部网络请求。
+
+【两种路线通用】
+- 禁止外部网络请求：不引用外部 CSS/JS/字体/图片/图标 URL，也不得通过 CDN 或其他 URL 加载框架库；图标用内联 SVG 或 emoji，字体用系统字体栈。
 - 数据必须用 localStorage 持久化，并用 try/catch 包裹；首次加载时提供合理的默认数据或空状态。
 
 【功能与质量】
@@ -111,21 +122,30 @@ export function buildUserMessage(prompt: string, plan: Plan): string {
 ${features}${interactions}${blueprint}`;
 }
 
-export function editUserMessage(currentHtml: string, instruction: string): string {
-  return `当前应用代码：
-\`\`\`html
-${currentHtml}
-\`\`\`
+function currentSourceBlock(currentHtml: string, files?: Record<string, string> | null): string {
+  if (files && Object.keys(files).length > 0) return formatProjectText(files);
+  return `\`\`\`html\n${currentHtml}\n\`\`\``;
+}
+
+export function editUserMessage(
+  currentHtml: string,
+  instruction: string,
+  files?: Record<string, string> | null,
+): string {
+  return `当前应用源码：
+${currentSourceBlock(currentHtml, files)}
 
 用户的修改要求：${instruction}`;
 }
 
-export function healUserMessage(currentHtml: string, error: { message: string; stack?: string }): string {
+export function healUserMessage(
+  currentHtml: string,
+  error: { message: string; stack?: string },
+  files?: Record<string, string> | null,
+): string {
   const stack = error.stack ? `\n详细信息：\n${error.stack}\n` : '\n';
-  return `当前应用代码：
-\`\`\`html
-${currentHtml}
-\`\`\`
+  return `当前应用源码：
+${currentSourceBlock(currentHtml, files)}
 
 校验 / 运行错误：
 ${error.message}${stack}

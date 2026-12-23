@@ -51,7 +51,7 @@ export interface PgQueryable {
   query(text: string, params?: unknown[]): Promise<{ rows: Record<string, unknown>[]; rowCount?: number | null }>;
 }
 
-export const MIGRATION_VERSION = '004_analytics';
+export const MIGRATION_VERSION = '005_multi_file';
 
 const CREATE_STATEMENTS: string[] = [
   `CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, applied_at BIGINT NOT NULL)`,
@@ -101,6 +101,7 @@ const CREATE_STATEMENTS: string[] = [
     number INTEGER NOT NULL,
     kind TEXT NOT NULL,
     html TEXT NOT NULL,
+    files_json TEXT,
     summary TEXT NOT NULL DEFAULT '',
     plan_json TEXT,
     model TEXT NOT NULL DEFAULT '',
@@ -110,6 +111,7 @@ const CREATE_STATEMENTS: string[] = [
     parent_id TEXT,
     created_at BIGINT NOT NULL
   )`,
+  `ALTER TABLE versions ADD COLUMN IF NOT EXISTS files_json TEXT`,
   `CREATE INDEX IF NOT EXISTS idx_versions_project ON versions(project_id, number)`,
   `CREATE UNIQUE INDEX IF NOT EXISTS idx_versions_project_number ON versions(project_id, number)`,
   `CREATE TABLE IF NOT EXISTS runs (
@@ -304,6 +306,22 @@ function toVersionMeta(row: Record<string, unknown>): VersionMetaDTO {
     parentId: strOrNull(row.parent_id),
     createdAt: num(row.created_at),
   };
+}
+
+/** 解析 versions.files_json（多文件产物）。损坏 / 空值返回 null，与「无多文件」等价 */
+function parseFilesJson(raw: unknown): Record<string, string> | null {
+  if (raw == null) return null;
+  try {
+    const parsed = JSON.parse(String(raw)) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    const files: Record<string, string> = {};
+    for (const [name, content] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof content === 'string') files[name] = content;
+    }
+    return Object.keys(files).length > 0 ? files : null;
+  } catch {
+    return null;
+  }
 }
 
 function toRun(row: Record<string, unknown>): RunDTO {
@@ -628,13 +646,14 @@ export function createPgStore(client: PgQueryable, options: { autoSchema?: boole
       const id = input.id ?? crypto.randomUUID();
       const now = input.now ?? Date.now();
       await client.query(
-        `INSERT INTO versions (id, project_id, number, kind, html, summary, plan_json, model, prompt_tokens, completion_tokens, duration_ms, parent_id, created_at)
-         SELECT $1, $2, COALESCE(MAX(number), 0) + 1, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12 FROM versions WHERE project_id = $2`,
+        `INSERT INTO versions (id, project_id, number, kind, html, files_json, summary, plan_json, model, prompt_tokens, completion_tokens, duration_ms, parent_id, created_at)
+         SELECT $1, $2, COALESCE(MAX(number), 0) + 1, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13 FROM versions WHERE project_id = $2`,
         [
           id,
           input.projectId,
           input.kind,
           input.html,
+          input.files && Object.keys(input.files).length > 0 ? JSON.stringify(input.files) : null,
           input.summary,
           input.plan ? JSON.stringify(input.plan) : null,
           input.model ?? '',
@@ -652,7 +671,7 @@ export function createPgStore(client: PgQueryable, options: { autoSchema?: boole
       await ready();
       const res = await client.query('SELECT * FROM versions WHERE id = $1', [id]);
       const row = res.rows[0];
-      return row ? { ...toVersionMeta(row), html: str(row.html) } : null;
+      return row ? { ...toVersionMeta(row), html: str(row.html), files: parseFilesJson(row.files_json) } : null;
     },
 
     async getVersionMeta(id: string): Promise<VersionMetaDTO | null> {

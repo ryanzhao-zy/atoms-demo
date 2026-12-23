@@ -50,7 +50,7 @@ import type {
 } from '../types.ts';
 
 export type SqliteDb = DatabaseSync;
-export const MIGRATION_VERSION = '004_analytics';
+export const MIGRATION_VERSION = '005_multi_file';
 
 const FRESH_SCHEMA = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -100,6 +100,7 @@ CREATE TABLE IF NOT EXISTS versions (
   number INTEGER NOT NULL,
   kind TEXT NOT NULL,
   html TEXT NOT NULL,
+  files_json TEXT,
   summary TEXT NOT NULL DEFAULT '',
   plan_json TEXT,
   model TEXT NOT NULL DEFAULT '',
@@ -232,6 +233,9 @@ export function migrateSqlite(db: SqliteDb, now = Date.now()): void {
   addProjectCol('active_run_id', 'active_run_id TEXT');
   addProjectCol('publish_mode', "publish_mode TEXT NOT NULL DEFAULT 'latest'");
   addProjectCol('published_version_id', 'published_version_id TEXT');
+  // versions 表 expand 补列：多文件产物（files_json），老库/旧版本自动兼容
+  const versionCols = cols('versions');
+  if (!versionCols.has('files_json')) db.exec('ALTER TABLE versions ADD COLUMN files_json TEXT');
   db.prepare('INSERT OR REPLACE INTO schema_migrations (version, applied_at) VALUES (?, ?)').run(
     MIGRATION_VERSION,
     now,
@@ -307,6 +311,7 @@ interface VersionRow {
   number: number;
   kind: string;
   html?: string;
+  files_json?: string | null;
   summary: string;
   plan_json?: string | null;
   model: string;
@@ -456,6 +461,22 @@ function toVersionMeta(row: VersionRow): VersionMetaDTO {
     parentId: row.parent_id,
     createdAt: row.created_at,
   };
+}
+
+/** 解析 versions.files_json（多文件产物）。损坏 / 空值返回 null，与「无多文件」等价 */
+function parseFilesJson(raw: string | null | undefined): Record<string, string> | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    const files: Record<string, string> = {};
+    for (const [name, content] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof content === 'string') files[name] = content;
+    }
+    return Object.keys(files).length > 0 ? files : null;
+  } catch {
+    return null;
+  }
 }
 
 function toRun(row: RunRow): RunDTO {
@@ -727,14 +748,15 @@ export function createSqliteStore(db: SqliteDb): Store {
         .get(input.projectId) as unknown as { max: number };
       const number = (maxRow?.max ?? 0) + 1;
       db.prepare(
-        `INSERT INTO versions (id, project_id, number, kind, html, summary, plan_json, model, prompt_tokens, completion_tokens, duration_ms, parent_id, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO versions (id, project_id, number, kind, html, files_json, summary, plan_json, model, prompt_tokens, completion_tokens, duration_ms, parent_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         id,
         input.projectId,
         number,
         input.kind,
         input.html,
+        input.files && Object.keys(input.files).length > 0 ? JSON.stringify(input.files) : null,
         input.summary,
         input.plan ? JSON.stringify(input.plan) : null,
         input.model ?? '',
@@ -750,7 +772,7 @@ export function createSqliteStore(db: SqliteDb): Store {
     async getVersion(id: string): Promise<VersionDTO | null> {
       const row = db.prepare('SELECT * FROM versions WHERE id = ?').get(id) as unknown as VersionRow | undefined;
       if (!row) return null;
-      return { ...toVersionMeta(row), html: row.html ?? '' };
+      return { ...toVersionMeta(row), html: row.html ?? '', files: parseFilesJson(row.files_json) };
     },
 
     async getVersionMeta(id: string): Promise<VersionMetaDTO | null> {

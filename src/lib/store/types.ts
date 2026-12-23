@@ -67,6 +67,8 @@ export interface AddVersionInput {
   kind: VersionKind;
   html: string;
   summary: string;
+  /** 多文件产物（可选）：文件路径 → 原文。存在时优先于 html 作为工程源码展示 */
+  files?: Record<string, string> | null;
   plan?: Plan | null;
   model?: string;
   promptTokens?: number;

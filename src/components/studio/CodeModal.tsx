@@ -1,24 +1,39 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { Check, Code2, Copy, Download, X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Check, Code2, Copy, Download, FileCode2, FolderTree, X } from 'lucide-react';
 import type { VersionMetaDTO } from '@/lib/types';
 import { copyToClipboard } from '@/lib/client-utils';
 
-/** 源码弹窗：展示完整单文件 HTML，支持复制 / 下载 */
+/** 源码弹窗：多文件工程展示文件树，单文件 HTML 展示整篇；均支持复制 / 下载 */
 export function CodeModal({ version, onClose }: { version: VersionMetaDTO; onClose: () => void }) {
-  const [code, setCode] = useState<string | null>(null);
+  const [files, setFiles] = useState<Record<string, string> | null | undefined>(undefined);
+  const [raw, setRaw] = useState<string | null>(null);
+  const [active, setActive] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     let alive = true;
-    fetch(`/api/versions/${version.id}/raw?bridge=0`, { cache: 'no-store' })
-      .then((r) => (r.ok ? r.text() : Promise.reject(new Error('加载失败'))))
-      .then((text) => {
-        if (alive) setCode(text);
+    Promise.all([
+      fetch(`/api/versions/${version.id}/files`, { cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : Promise.reject(new Error('加载失败'))))
+        .then((d: { files: Record<string, string> | null }) => d.files),
+      fetch(`/api/versions/${version.id}/raw?bridge=0`, { cache: 'no-store' })
+        .then((r) => (r.ok ? r.text() : Promise.reject(new Error('加载失败'))))
+        .catch(() => '// 源码加载失败，请关闭后重试'),
+    ])
+      .then(([projFiles, htmlText]) => {
+        if (!alive) return;
+        const hasFiles = projFiles && Object.keys(projFiles).length > 0;
+        setFiles(hasFiles ? projFiles : null);
+        setRaw(htmlText);
+        if (hasFiles) setActive(Object.keys(projFiles)[0] ?? null);
       })
       .catch(() => {
-        if (alive) setCode('// 源码加载失败，请关闭后重试');
+        if (alive) {
+          setFiles(null);
+          setRaw('// 源码加载失败，请关闭后重试');
+        }
       });
     return () => {
       alive = false;
@@ -33,21 +48,38 @@ export function CodeModal({ version, onClose }: { version: VersionMetaDTO; onClo
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
+  const isProject = Boolean(files && Object.keys(files).length > 0);
+  const tree = useMemo(() => (files ? Object.keys(files) : []), [files]);
+  const activeContent = useMemo(() => (active && files ? (files[active] ?? null) : null), [active, files]);
+  const shown = isProject ? activeContent : raw;
+  const lines = shown ? shown.split('\n').length : 0;
+  const bytes = shown ? new Blob([shown]).size : 0;
+
+  async function copy() {
+    if (!shown) return;
+    const target = shown;
+    const ok = await copyToClipboard(target);
+    if (ok) {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    }
+  }
+
   function download() {
-    if (!code) return;
-    const blob = new Blob([code], { type: 'text/html;charset=utf-8' });
+    if (!shown) return;
+    const target = shown;
+    const name =
+      isProject && active ? active.split('/').pop()! : `nucleus-v${version.number}${isProject ? '.txt' : '.html'}`;
+    const blob = new Blob([target], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `nucleus-v${version.number}.html`;
+    a.download = name;
     document.body.appendChild(a);
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
   }
-
-  const lines = code ? code.split('\n').length : 0;
-  const bytes = code ? new Blob([code]).size : 0;
 
   return (
     <div
@@ -55,27 +87,24 @@ export function CodeModal({ version, onClose }: { version: VersionMetaDTO; onClo
       onClick={onClose}
     >
       <div
-        className="flex h-[82vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-line-2 bg-panel shadow-2xl"
+        className="flex h-[82vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-line-2 bg-panel shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex h-12 flex-none items-center gap-2.5 border-b border-line px-4">
           <Code2 className="size-4 text-accent" />
           <span className="text-sm font-semibold">v{version.number} 源码</span>
           <span className="text-[11px] text-dim">
-            {lines > 0 ? `${lines} 行 · ${(bytes / 1024).toFixed(1)} KB · 单文件 HTML` : '加载中…'}
+            {isProject
+              ? `${tree.length} 个文件 · 工程源码`
+              : lines > 0
+                ? `${lines} 行 · ${(bytes / 1024).toFixed(1)} KB · 单文件 HTML`
+                : '加载中…'}
           </span>
           <div className="ml-auto flex items-center gap-1.5">
             <button
               type="button"
-              disabled={!code}
-              onClick={async () => {
-                if (!code) return;
-                const ok = await copyToClipboard(code);
-                if (ok) {
-                  setCopied(true);
-                  window.setTimeout(() => setCopied(false), 1500);
-                }
-              }}
+              disabled={!shown}
+              onClick={() => void copy()}
               className="inline-flex items-center gap-1.5 rounded-lg border border-line-2 bg-panel-2 px-2.5 py-1.5 text-xs text-muted transition hover:text-ink disabled:opacity-40"
             >
               {copied ? <Check className="size-3.5 text-ok" /> : <Copy className="size-3.5" />}
@@ -83,12 +112,12 @@ export function CodeModal({ version, onClose }: { version: VersionMetaDTO; onClo
             </button>
             <button
               type="button"
-              disabled={!code}
+              disabled={!shown}
               onClick={download}
               className="inline-flex items-center gap-1.5 rounded-lg border border-line-2 bg-panel-2 px-2.5 py-1.5 text-xs text-muted transition hover:text-ink disabled:opacity-40"
             >
               <Download className="size-3.5" />
-              下载 HTML
+              {isProject ? '下载文件' : '下载 HTML'}
             </button>
             <button
               type="button"
@@ -100,9 +129,32 @@ export function CodeModal({ version, onClose }: { version: VersionMetaDTO; onClo
             </button>
           </div>
         </div>
-        <pre className="scroll-thin min-h-0 flex-1 overflow-auto whitespace-pre p-4 font-mono text-[12px] leading-relaxed text-muted">
-          {code ?? '加载中…'}
-        </pre>
+        <div className="flex min-h-0 flex-1">
+          {isProject && (
+            <aside className="scroll-thin w-56 flex-none overflow-auto border-r border-line bg-panel-2/50 p-2">
+              <div className="flex items-center gap-1.5 px-1.5 pb-2 text-[11px] font-medium text-dim">
+                <FolderTree className="size-3.5" />
+                文件
+              </div>
+              {tree.map((name) => (
+                <button
+                  key={name}
+                  type="button"
+                  onClick={() => setActive(name)}
+                  className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left font-mono text-[11px] transition ${
+                    active === name ? 'bg-accent/10 text-accent-2' : 'text-muted hover:bg-panel-2 hover:text-ink'
+                  }`}
+                >
+                  <FileCode2 className="size-3.5 shrink-0 text-dim" />
+                  <span className="truncate">{name}</span>
+                </button>
+              ))}
+            </aside>
+          )}
+          <pre className="scroll-thin min-h-0 flex-1 overflow-auto whitespace-pre p-4 font-mono text-[12px] leading-relaxed text-muted">
+            {shown ?? '加载中…'}
+          </pre>
+        </div>
       </div>
     </div>
   );
