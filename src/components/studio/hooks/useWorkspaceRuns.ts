@@ -145,6 +145,8 @@ export interface WorkspaceRunsApi {
  * - startRun：SSE 消费 / delta 合批 / AbortController / probe_request 转交探测循环；
  * - triggerProbe：runClientProbe(2.5s) → POST /probe →（必要时自愈）→ 再探测 循环；
  * - stop：AbortSignal 全链路取消（含等待中的客户端探测）；取消后 dispatch run/cancelled + 配额返还提示 toast。
+ *   注意：stop() 会先等 /cancel 服务端收口再 abort 本地流，快环境下 SSE 可能已随 error(CANCELLED)+done 干净关闭
+ *   （不抛 AbortError）——因此服务端下发 error code=CANCELLED 时同样按取消收口（toast + run/cancelled）。
  */
 export function useWorkspaceRuns({
   projectId,
@@ -193,6 +195,7 @@ export function useWorkspaceRuns({
         let errorSeen = false;
         let doneVersion: string | null = null;
         let aborted = false;
+        let serverCancelled = false;
         const deltas = makeDeltaBatcher(dispatch);
         try {
           await streamPost(
@@ -212,6 +215,7 @@ export function useWorkspaceRuns({
                 else if (ev.type === 'error') {
                   failed = { code: ev.code, message: ev.message };
                   errorSeen = true;
+                  if (ev.code === 'CANCELLED') serverCancelled = true;
                 } else if (ev.type === 'done') {
                   if (ev.status === 'verifying' && ev.versionId) nextProbe = nextProbe ?? ev.versionId;
                 }
@@ -227,14 +231,14 @@ export function useWorkspaceRuns({
           };
         }
         await refreshDetail().catch(() => {});
-        if (nextProbe && !aborted) {
+        if (nextProbe && !aborted && !serverCancelled) {
           versionId = nextProbe;
           continue;
         }
         dispatch({ type: 'run/end' });
         busyRef.current = false;
         abortRef.current = null;
-        if (aborted) {
+        if (aborted || serverCancelled) {
           dispatch({ type: 'run/cancelled' });
           toast.info(CANCELLED_TOAST);
         } else if (failed && !errorSeen) {
@@ -261,6 +265,7 @@ export function useWorkspaceRuns({
       let errorSeen = false;
       let doneVersion: string | null = null;
       let aborted = false;
+      let serverCancelled = false;
       try {
         const res = await streamPost(opts.url, opts.body, {
           headers: opts.headers,
@@ -277,6 +282,7 @@ export function useWorkspaceRuns({
             else if (ev.type === 'error') {
               failed = { code: ev.code, message: ev.message };
               errorSeen = true;
+              if (ev.code === 'CANCELLED') serverCancelled = true;
             } else if (ev.type === 'done') {
               if (ev.status === 'verifying' && ev.versionId) pendingProbe = pendingProbe ?? ev.versionId;
             }
@@ -296,7 +302,7 @@ export function useWorkspaceRuns({
         failed = { message: aborted ? '已取消本次生成' : err instanceof Error ? err.message : '请求失败' };
       }
       await refreshDetail().catch(() => {});
-      if (pendingProbe && !aborted) {
+      if (pendingProbe && !aborted && !serverCancelled) {
         // 探测循环接管（run 由 probe-start 替换，busyRef 保持 true）
         void triggerProbe(pendingProbe);
         return null;
@@ -304,7 +310,7 @@ export function useWorkspaceRuns({
       dispatch({ type: 'run/end' });
       busyRef.current = false;
       abortRef.current = null;
-      if (aborted) {
+      if (aborted || serverCancelled) {
         dispatch({ type: 'run/cancelled' });
         toast.info(CANCELLED_TOAST);
         return '已取消本次生成';
