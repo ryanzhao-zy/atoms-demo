@@ -147,12 +147,14 @@ export async function buildProjectArtifact(files: Record<string, string>): Promi
 
   const escapedJs = chunks.js.replace(/<\/script/gi, '<\\/script');
   const styleTag = chunks.css ? `\n<style>\n${chunks.css}\n</style>` : '';
+  // 替换值必须走函数形式：字符串替换会把产物里的 `$&` / `$1` / `$'` 当成引用展开
+  // （react-dom 内含 `.replace(re, '$&/')`，字符串替换会把它换成被匹配的 <script src> 标签本身）
   let html = indexHtml.replace(
     /<script\b[^>]*\bsrc\s*=\s*["'][^"']+["'][^>]*>\s*<\/script>/i,
-    `<script>${escapedJs}</script>`,
+    () => `<script>${escapedJs}</script>`,
   );
   if (styleTag) {
-    html = /<\/head>/i.test(html) ? html.replace(/<\/head>/i, `${styleTag}\n</head>`) : styleTag + '\n' + html;
+    html = /<\/head>/i.test(html) ? html.replace(/<\/head>/i, () => `${styleTag}\n</head>`) : styleTag + '\n' + html;
   }
   return { html, js: escapedJs };
 }

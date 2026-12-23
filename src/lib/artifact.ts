@@ -7,6 +7,8 @@ export interface ProjectFiles {
 export const PROJECT_FENCE_LANG = 'project';
 /** 每个文件以 `<file:相对路径>` 单独成行作为分隔头 */
 const FILE_HEADER_RE = /^[ \t]*<file:([^>\s]+)>[ \t]*$/;
+/** 模型有时会额外写收尾标记（`</file>` / `</file:src/App.tsx>`）：不是源码内容，解析时丢弃，否则会混进文件体导致构建语法错误 */
+const FILE_CLOSER_RE = /^[ \t]*<\/file\b[^>]*>[ \t]*$/;
 
 /**
  * 从 LLM 原始输出中提取 ```project 围栏，并解析为多文件映射。
@@ -32,6 +34,9 @@ export function parseProjectText(raw: string): Record<string, string> | null {
     if (header) {
       flush();
       current = header[1].trim();
+    } else if (FILE_CLOSER_RE.test(line)) {
+      // 收尾标记不属于源码：丢弃，避免被当作文件体喂给 esbuild
+      continue;
     } else if (current !== null) {
       buffer.push(line);
     }
