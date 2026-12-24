@@ -31,3 +31,6 @@ Thumbs.db
 
 # 临时调试脚本（不入库）
 scripts/tmp-*.mjs
+
+# Claude Code 本机个人配置(低内存机器:禁止 Claude 启动 dev server)
+.claude/settings.local.json

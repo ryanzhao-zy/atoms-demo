@@ -27,6 +27,7 @@
     "pg:test-server": "node scripts/pg-test-server.mjs",
     "fake:openai": "node scripts/fake-openai-server.mjs",
     "db:migrate": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/migrate.ts",
+    "clean:orphans": "node scripts/clean-orphans.mjs",
     "docs:feishu": "node scripts/export-feishu.mjs",
     "eval": "node scripts/eval.mjs"
   },

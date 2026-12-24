@@ -39,6 +39,7 @@ pnpm db:migrate                 # 显式迁移（SQLite ./data/app.db 或 DATABA
 pnpm dev                        # http://localhost:3000
 ```
 
+- **低内存机器跑 dev**：`next dev` 默认只给 Turbopack 2 个 CPU（`NEXT_DEV_CPUS=4` 可放开）；若页面一直转圈 / 示例打不开，日志里多半是 `process out of memory` 或 `uv_spawn` 失败——先关掉多余的 `next` 实例、Chrome 标签与其它会话，删掉 `.next` 再重启；实在紧张就改用 `pnpm build && pnpm start`（单进程，内存峰值低得多）。
 - 不填 `LLM_API_KEY` → 自动 Mock 模式；在 `.env.local` 配置 `LLM_PROVIDER=openai / LLM_BASE_URL / LLM_API_KEY / LLM_MODEL` 后重启切真实模型（`LLM_MODEL_FAST` 可选，用于 triage / plan）。
 - `/admin` 与 `/debug` 需要 `ADMIN_TOKEN`（两页共用同一会话 token）；新 owner 初始积分为 0，需先访问 `/billing` 用充值码（= `ADMIN_TOKEN`）完成 Mock 充值。
 - 长动作经持久化队列执行：默认 Web 进程内联 worker；分离部署可设 `INLINE_WORKER_DISABLED=1` 后另起 `pnpm worker`（多副本安全，见 [ADR-003](docs/adr/ADR-003-infrastructure-hardening.md)）。
@@ -71,7 +72,7 @@ SSE 事件封套 `{v:1, ts, type, …}`：`project` `stage` `triage` `plan_draft
 | 检查 | 结果 |
 |---|---|
 | `pnpm typecheck` / `pnpm lint` / `pnpm format:check` / `pnpm build` | ✅（lint 0 errors，保留既有 `set-state-in-effect` warnings） |
-| `pnpm golden`（36 项确定性黄金集） / `pnpm test`（162 项） | ✅ 全过（含仓储双驱动契约、基础设施 10、计费 6、埋点 3） |
+| `pnpm golden`（36 项确定性黄金集） / `pnpm test`（165 项） | ✅ 全过（含仓储双驱动契约、基础设施 10、计费 6、埋点 3） |
 | `pnpm smoke`（27 项，SQLite 与 Postgres/PGlite 两端） / `pnpm e2e`（25 项，本机 Chrome/Edge） | ✅ 全过 |
 | `pnpm check:multifile`（多文件 React 产物验收 10 项，`MOCK_PROJECT_FILES=1` 独立实例） | ✅ 全过（四件套契约、esbuild 内联无外链、edit / heal 保持多文件、发布可用） |
 | `pnpm perf:api`（核心接口压测，9 场景 / 784 请求，mock 实例） | ✅ 全过（健康 / raw 缓存 / 详情 / 事件回放 / admin / debug / probe 409） |

@@ -53,4 +53,4 @@
 
 ## 4. 验证
 
-验证记录见 [黄金集与验证](../06-golden-test-cases.md)：`pnpm golden` 36 项、`pnpm test` 162 项（含限流 / 缓存 / APM / 队列 worker / 双驱动仓储契约）、`pnpm smoke` 27 项（SQLite 与 Postgres，含队列 worker + 事件回放 + 取消）、`pnpm e2e` 25 项（含 `/cancel` 链路）与 `pnpm build` / `typecheck` / `lint` 均通过。
+验证记录见 [黄金集与验证](../06-golden-test-cases.md)：`pnpm golden` 36 项、`pnpm test` 165 项（含限流 / 缓存 / APM / 队列 worker / 双驱动仓储契约）、`pnpm smoke` 27 项（SQLite 与 Postgres，含队列 worker + 事件回放 + 取消）、`pnpm e2e` 25 项（含 `/cancel` 链路）与 `pnpm build` / `typecheck` / `lint` 均通过。

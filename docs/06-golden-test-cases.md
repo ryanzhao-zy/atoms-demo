@@ -37,7 +37,7 @@
 | L6 活体评测 | `scripts/eval.mjs` + `docs/eval/prompts.json` | 10 | `pnpm eval` |
 | L7 真实模型自检 | `scripts/live-check.mjs` | 1 条链路（`--edit` 含迭代） | `pnpm check:live --edit` |
 
-> `pnpm golden` 是 L1–L3 的快速确定性门禁（36 项，无网络、无需起服务）；`pnpm test` 共 162 项（含 `pnpm golden` 36 项 + L3.5 10 项 + L3.6 6 项 + L3.7 3 项 + L3.8 4 项 + L3.9 8 项 + 其余模块单测）。
+> `pnpm golden` 是 L1–L3 的快速确定性门禁（36 项，无网络、无需起服务）；`pnpm test` 共 165 项（含 `pnpm golden` 36 项 + L3.5 10 项 + L3.6 6 项 + L3.7 3 项 + L3.8 4 项 + L3.9 8 项 + 其余模块单测）。
 
 ## 2. 确定性黄金集（L1–L3）
 
@@ -104,7 +104,7 @@
 
 | 命令 | 结果 |
 |---|---|
-| `pnpm golden` / `pnpm test` | ✅ 36 / 36；✅ 162 / 162 |
+| `pnpm golden` / `pnpm test` | ✅ 36 / 36；✅ 165 / 165 |
 | `pnpm typecheck` / `pnpm build` / `pnpm lint` / `pnpm format:check` | ✅（lint 0 errors，24 条既有 React Hooks warnings） |
 | `pnpm db:migrate` | ✅ SQLite 与 Postgres 均登记 `005_multi_file` |
 | `pnpm smoke`（mock，SQLite；含计费准入 402、充值码、消费 token 动作 PV/UV 报告、重命名 / 删除、队列 worker、事件回放、`/retry` 失败重试） | ✅ 27 / 27 |

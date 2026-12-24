@@ -1,7 +1,7 @@
-import { build, type Plugin } from 'esbuild';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { Plugin } from 'esbuild';
 import { entryScriptFromHtml, resolveProjectFile } from './artifact.ts';
 
 /** 构建失败时抛出，message 用于回灌给模型修复 */
@@ -117,6 +117,10 @@ export async function buildProjectArtifact(files: Record<string, string>): Promi
 
   let chunks: { js: string; css: string };
   try {
+    // 只在真的要打包多文件产物时才加载 esbuild（它会 fork 原生子进程）。
+    // 顶层静态 import 会让 dev 下每条引用校验链的路由都付出这个开销，低内存机器上容易触发
+    // `uv_spawn` / Turbopack worker OOM（见 docs/10-低内存崩溃复现.md）。
+    const { build } = await import('esbuild');
     const result = await build({
       entryPoints: [`${ROOT}${entry}`.replace('//', '/')],
       bundle: true,
