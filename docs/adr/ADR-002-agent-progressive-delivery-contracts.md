@@ -106,7 +106,7 @@
 
 ### 3.7 策略、错误码与错误信封
 
-- `AgentPolicy`：`maxRolesPerRun = 4`；`staticRetriesPerVersion = 1`；`healsPerVersion = 1`（熔断硬上限）；`probeWindowMs = 2500`；`planTtlMs = 7 天`；`staleRunTimeoutMs = 10 分钟`；`probeOnTimeout = 'pass-with-warning'`；`llmTimeoutMs` env 可配。
+- `AgentPolicy`：`maxRolesPerRun = 4`；`staticRetriesPerVersion = 1`；`healsPerVersion = 1`（熔断硬上限）；`probeWindowMs = 2500`（指手机主窗口;探针同批跑 390×844 与 1280×800 双视口几何采样）；`planTtlMs = 7 天`；`staleRunTimeoutMs = 10 分钟`；`probeOnTimeout = 'pass-with-warning'`；`llmTimeoutMs` env 可配。
 - `ErrorCode`：入口 / 状态 `INVALID_ARGUMENT · UNAUTHENTICATED · FORBIDDEN · NOT_FOUND · IDEMPOTENCY_CONFLICT · STATE_CONFLICT · CONFIRM_EXPIRED · QUOTA_EXCEEDED · RATE_LIMITED`；执行 / 产物 `LLM_AUTH · LLM_RATE_LIMIT · LLM_TIMEOUT · LLM_TRUNCATED · LLM_BAD_OUTPUT · VALIDATION_FAILED · RETRY_EXHAUSTED · PROBE_TIMEOUT · PROBE_RUNTIME_ERROR · HEAL_BUDGET_EXHAUSTED · INTERRUPTED · CANCELLED · INTERNAL`（预留 `CLOUD_UNAVAILABLE · DEPLOY_FAILED · RACE_FAILED`）；ADR-004 追加 `INSUFFICIENT_CREDITS`（402）。
 - **HTTP 错误信封**：`{ error: { code, message, retryable, traceId } }`，与 SSE `error` 共用 code 枚举；run 启动后 `traceId = runId`（无 run 时为请求 traceId）。400 参数；422 语义不满足（配额等）；401/403 鉴权；404 不存在或跨 owner；409 状态 / 幂等冲突 / 过期；429 限流（`Retry-After`）；500 内部。
 

@@ -116,15 +116,24 @@ async function main() {
     });
     try {
       await page.goto(`${BASE}/api/versions/${versionId}/raw?bridge=0`, { waitUntil: 'load', timeout: 20_000 });
-      await sleep(PROBE_WINDOW_MS);
-      // 布局几何：与工作台探针同一判定口径（analyzeLayout 纯函数）
-      const geom = await page.evaluate(sampleLayoutGeometry);
-      const layoutIssues = analyzeLayout(geom);
-      for (const issue of layoutIssues) {
-        const key = `${issue.code}:${issue.message}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        issues.push(issue);
+      // 双视口:390 手机 + 1280 桌面复采(治 100vw 含滚动条等仅宽视口现形的几何问题),与工作台探针同口径
+      const viewports = [
+        { w: 390, h: 844, wait: PROBE_WINDOW_MS },
+        { w: 1280, h: 800, wait: 1200 },
+      ];
+      for (const vp of viewports) {
+        if (vp.w !== viewports[0].w) await page.setViewportSize({ width: vp.w, height: vp.h });
+        await sleep(vp.wait);
+        // 布局几何：与工作台探针同一判定口径（analyzeLayout 纯函数）
+        const geom = await page.evaluate(sampleLayoutGeometry);
+        const layoutIssues = analyzeLayout(geom);
+        for (const issue of layoutIssues) {
+          issue.message = `[${vp.w}px] ${issue.message}`;
+          const key = `${issue.code}:${issue.message}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          issues.push(issue);
+        }
       }
     } catch (err) {
       issues.push({ code: 'PROBE_ERROR', severity: 'warning', message: String(err?.message || err).slice(0, 200) });

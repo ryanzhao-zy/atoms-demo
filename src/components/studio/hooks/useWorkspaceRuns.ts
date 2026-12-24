@@ -9,6 +9,12 @@ import { toast } from '../toast';
 import { analyzeLayout, type LayoutGeometry } from '@/lib/layout-check';
 
 export const PROBE_WINDOW_MS = 2500;
+/** 桌面视口补采窗口：布局稳定即可,runtime-error 在加载期就会抛,比手机视口短 */
+const PROBE_DESKTOP_WINDOW_MS = 1200;
+const PROBE_VIEWPORTS = [
+  { name: '390px', w: 390, h: 844, windowMs: PROBE_WINDOW_MS },
+  { name: '1280px', w: 1280, h: 800, windowMs: PROBE_DESKTOP_WINDOW_MS },
+] as const;
 const DELTA_FLUSH_MS = 60;
 const CANCELLED_TOAST = '已取消本次生成 · 若占用每日额度将自动返还';
 
@@ -22,8 +28,13 @@ function isAbortError(err: unknown): boolean {
   return err instanceof Error && err.name === 'AbortError';
 }
 
-/** 客户端运行时探测：隐藏 iframe（第二 origin + bridge）收集 runtime-error 与布局几何；支持 AbortSignal 提前结束 */
-function runClientProbe(versionId: string, windowMs: number, signal?: AbortSignal): Promise<VerifyIssue[]> {
+/** 单视口探测:隐藏 iframe(第二 origin + bridge)收集 runtime-error 与布局几何;支持 AbortSignal 提前结束 */
+function runViewportProbe(
+  versionId: string,
+  viewport: { name: string; w: number; h: number },
+  windowMs: number,
+  signal?: AbortSignal,
+): Promise<VerifyIssue[]> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
       reject(abortError());
@@ -34,8 +45,7 @@ function runClientProbe(versionId: string, windowMs: number, signal?: AbortSigna
     iframe.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-modals allow-popups');
     iframe.setAttribute('aria-hidden', 'true');
     iframe.tabIndex = -1;
-    iframe.style.cssText =
-      'position:fixed;width:390px;height:844px;left:-10000px;top:0;border:0;opacity:0;pointer-events:none;';
+    iframe.style.cssText = `position:fixed;width:${viewport.w}px;height:${viewport.h}px;left:-10000px;top:0;border:0;opacity:0;pointer-events:none;`;
     iframe.src = src;
     const issues: VerifyIssue[] = [];
     const seen = new Set<string>();
@@ -58,6 +68,8 @@ function runClientProbe(versionId: string, windowMs: number, signal?: AbortSigna
       cleanup();
       // 布局几何判定（溢出 / 网格错位 / 控件不可达）与运行时错误同批上报，blocker 会进自愈
       if (layoutGeometry) issues.push(...analyzeLayout(layoutGeometry));
+      // 标注视口来源,便于修复时区分「仅窄屏 / 仅桌面」的几何问题(如 100vw 含滚动条错位只在桌面现形)
+      for (const issue of issues) issue.message = `[${viewport.name}] ${issue.message}`;
       resolve(issues);
     };
     const onAbort = () => {
@@ -104,6 +116,27 @@ function runClientProbe(versionId: string, windowMs: number, signal?: AbortSigna
     document.body.appendChild(iframe);
     timer = window.setTimeout(finish, windowMs + 2500);
   });
+}
+
+/**
+ * 双视口客户端探测:390×844 手机(主窗口,承接 ProbeHud 倒计时)→ 1280×800 桌面补采,
+ * 治「100vw 含滚动条 / 居中列错位」这类只在宽视口现形的几何问题;合并去重后一次性 POST /probe。
+ * 任一视口阶段被取消即整体 AbortError(取消链路与单视口时代一致)。
+ */
+async function runClientProbe(versionId: string, windowMs: number, signal?: AbortSignal): Promise<VerifyIssue[]> {
+  const merged: VerifyIssue[] = [];
+  const seen = new Set<string>();
+  for (const vp of PROBE_VIEWPORTS) {
+    if (signal?.aborted) throw abortError();
+    const issues = await runViewportProbe(versionId, vp, vp.windowMs ?? windowMs, signal);
+    for (const issue of issues) {
+      const key = `${issue.code}|${issue.message}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      merged.push(issue);
+    }
+  }
+  return merged;
 }
 
 /** delta 合批：60ms 内累积多个 token 增量后一次性进入 reducer，避免每 token 重渲染 */
@@ -157,7 +190,7 @@ export interface WorkspaceRunsApi {
 /**
  * 工作台流式运行引擎：
  * - startRun：SSE 消费 / delta 合批 / AbortController / probe_request 转交探测循环；
- * - triggerProbe：runClientProbe(2.5s) → POST /probe →（必要时自愈）→ 再探测 循环；
+ * - triggerProbe：runClientProbe（390×844 主窗口 + 1280×800 桌面补采）→ POST /probe →（必要时自愈）→ 再探测 循环；
  * - stop：AbortSignal 全链路取消（含等待中的客户端探测）；取消后 dispatch run/cancelled + 配额返还提示 toast。
  *   注意：stop() 会先等 /cancel 服务端收口再 abort 本地流，快环境下 SSE 可能已随 error(CANCELLED)+done 干净关闭
  *   （不抛 AbortError）——因此服务端下发 error code=CANCELLED 时同样按取消收口（toast + run/cancelled）。
