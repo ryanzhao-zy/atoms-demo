@@ -1,6 +1,6 @@
 # Nucleus v1.0 · 可信主链路（Golden Path）
 
-> Atoms 风格 AI 应用生成原型：一句话想法 → Mike 分诊 → Emma/Bob 计划 → **人工确认计划** → Alex 构建 → 确定性校验 + 运行时探测 → 失败自愈 → 预览 / 迭代 / 回滚 → 发布 → 可观测闭环；构建失败停在 `error` 后可 **一键重试**（复用已批准计划 / 重新规划）。
+> Atoms 风格 AI 应用生成原型：一句话想法 → Mike 分诊 → Emma/Bob 计划 → **人工确认计划** → Alex 构建 → 确定性校验 + 运行时 / **布局几何**探测 → 失败自愈 → 预览 / 迭代 / 回滚 → 发布 → 可观测闭环；构建失败停在 `error` 后可 **一键重试**（复用已批准计划 / 重新规划）。
 >
 > 线上地址：<https://nucleus-atoms-demo.onrender.com>（Render 免费版 · Singapore · Neon Postgres；当前 `llm=mock`；免费实例 15 分钟无访问会休眠，已配 GitHub Actions keep-alive 每 10 分钟探活 `/api/health/live`，偶发冷启动仍需 30–60s 唤醒）
 
@@ -39,7 +39,7 @@ pnpm db:migrate                 # 显式迁移（SQLite ./data/app.db 或 DATABA
 pnpm dev                        # http://localhost:3000
 ```
 
-- **低内存机器跑 dev**：`next dev` 默认只给 Turbopack 2 个 CPU（`NEXT_DEV_CPUS=4` 可放开）；若页面一直转圈 / 示例打不开，日志里多半是 `process out of memory` 或 `uv_spawn` 失败——先关掉多余的 `next` 实例、Chrome 标签与其它会话，删掉 `.next` 再重启；实在紧张就改用 `pnpm build && pnpm start`（单进程，内存峰值低得多）。
+- **低内存机器跑 dev**：先跑 `pnpm clean:orphans`——Windows 下 `next dev` 崩溃 / 被强杀后，`.next/dev/build/postcss.js` worker 不会随父进程退出，实测一个上午能积到 859 个（≈5.8 GB），症状就是端口空着、页面一直转圈、示例打不开，连 shell 都 fork 不出来。`next dev` 默认只给 Turbopack 2 个 CPU（`NEXT_DEV_CPUS=4` 可放开）；日志里若见 `process out of memory` / `uv_spawn` 失败，先清孤儿进程、关掉多余的 `next` 实例与 Chrome 标签，删 `.next` 再重启；实在紧张就改用 `pnpm build && pnpm start`（单进程，内存峰值低得多）。
 - 不填 `LLM_API_KEY` → 自动 Mock 模式；在 `.env.local` 配置 `LLM_PROVIDER=openai / LLM_BASE_URL / LLM_API_KEY / LLM_MODEL` 后重启切真实模型（`LLM_MODEL_FAST` 可选，用于 triage / plan）。
 - `/admin` 与 `/debug` 需要 `ADMIN_TOKEN`（两页共用同一会话 token）；新 owner 初始积分为 0，需先访问 `/billing` 用充值码（= `ADMIN_TOKEN`）完成 Mock 充值。
 - 长动作经持久化队列执行：默认 Web 进程内联 worker；分离部署可设 `INLINE_WORKER_DISABLED=1` 后另起 `pnpm worker`（多副本安全，见 [ADR-003](docs/adr/ADR-003-infrastructure-hardening.md)）。
@@ -72,7 +72,7 @@ SSE 事件封套 `{v:1, ts, type, …}`：`project` `stage` `triage` `plan_draft
 | 检查 | 结果 |
 |---|---|
 | `pnpm typecheck` / `pnpm lint` / `pnpm format:check` / `pnpm build` | ✅（lint 0 errors，保留既有 `set-state-in-effect` warnings） |
-| `pnpm golden`（36 项确定性黄金集） / `pnpm test`（165 项） | ✅ 全过（含仓储双驱动契约、基础设施 10、计费 6、埋点 3） |
+| `pnpm golden`（36 项确定性黄金集） / `pnpm test`（176 项） | ✅ 全过（含仓储双驱动契约、基础设施 10、计费 6、埋点 3） |
 | `pnpm smoke`（27 项，SQLite 与 Postgres/PGlite 两端） / `pnpm e2e`（25 项，本机 Chrome/Edge） | ✅ 全过 |
 | `pnpm check:multifile`（多文件 React 产物验收 10 项，`MOCK_PROJECT_FILES=1` 独立实例） | ✅ 全过（四件套契约、esbuild 内联无外链、edit / heal 保持多文件、发布可用） |
 | `pnpm perf:api`（核心接口压测，9 场景 / 784 请求，mock 实例） | ✅ 全过（健康 / raw 缓存 / 详情 / 事件回放 / admin / debug / probe 409） |

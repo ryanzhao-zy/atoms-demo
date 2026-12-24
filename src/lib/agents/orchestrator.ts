@@ -697,7 +697,15 @@ export async function runProbeResult(
       purpose: 'heal',
       messages: [
         { role: 'system', content: HEAL_SYSTEM },
-        { role: 'user', content: healUserMessage(currentFull.html, { message: errorsText }, currentFull.files) },
+        {
+          role: 'user',
+          // 布局类缺陷（错位 / 溢出 / 控件不可达）附带确定性修复指引，避免模型只改表面
+          content: healUserMessage(
+            currentFull.html,
+            { message: `${errorsText}${issueFixHints(issues)}` },
+            currentFull.files,
+          ),
+        },
       ],
       maxOutputTokens: llmMaxOutputTokens(),
       signal,

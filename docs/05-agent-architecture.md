@@ -80,7 +80,7 @@
 | `project.read` | 服务端进程内 | none | 从 Store 读白名单产物摘要 |
 | `app.write` | 服务端进程内 | artifact | 校验基础格式后保存候选 HTML（不切 current） |
 | `html.validate` | 服务端进程内 | none | 纯函数：契约 9 项 + 截断检测 → `VerifyReport` |
-| `runtime.probe` | 客户端隐藏 iframe（默认）/ Playwright（eval） | none | `probe_request` → bridge 2.5s → `POST /probe`；服务端等待超时走 `pass-with-warning` |
+| `runtime.probe` | 客户端隐藏 iframe（默认）/ Playwright（eval） | none | `probe_request` → bridge 2.5s → `POST /probe`；bridge 除运行时错误外还采集网格 / 叠层 / 控件矩形，由 `layout-check.analyzeLayout` 判布局缺陷（溢出 / 错位 / 控件不可达 = blocker）；服务端等待超时走 `pass-with-warning` |
 | `version.snapshot` | 服务端（仅 orchestrator 调用） | state | 写入 `versions`，按结果切换 `current_version_id` |
 
 约束：每次模型调用、工具调用各写 1 条 `runs`（`run_id` 串联一次用户动作下的全部步骤）；超时与取消中断流式；`runs.meta_json` 只存摘要，不存 prompt 全文与密钥；越权工具调用直接返回 `ok:false` 给模型。

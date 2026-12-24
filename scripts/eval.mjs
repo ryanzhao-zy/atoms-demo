@@ -5,11 +5,12 @@
  *   node scripts/eval.mjs --limit 3                 # 只跑前 N 条
  *   node scripts/eval.mjs --only todo,pomodoro      # 只跑指定 id
  *   node scripts/eval.mjs --report docs/eval/report-2026-12-21.md
- * 指标：可运行率（最终 ready）、静态校验重试率、自愈触发率 / 成功率、TTFT、构建时长、tokens、成本估算。
+ * 指标：可运行率（最终 ready）、静态校验重试率、自愈触发率 / 成功率、布局缺陷命中数、TTFT、构建时长、tokens、成本估算。
  */
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
 import path from 'node:path';
+import { analyzeLayout, sampleLayoutGeometry } from '../src/lib/layout-check.ts';
 
 const BASE = (process.env.BASE_URL || 'http://localhost:3000').replace(/\/+$/, '');
 const args = process.argv.slice(2);
@@ -116,6 +117,15 @@ async function main() {
     try {
       await page.goto(`${BASE}/api/versions/${versionId}/raw?bridge=0`, { waitUntil: 'load', timeout: 20_000 });
       await sleep(PROBE_WINDOW_MS);
+      // 布局几何：与工作台探针同一判定口径（analyzeLayout 纯函数）
+      const geom = await page.evaluate(sampleLayoutGeometry);
+      const layoutIssues = analyzeLayout(geom);
+      for (const issue of layoutIssues) {
+        const key = `${issue.code}:${issue.message}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        issues.push(issue);
+      }
     } catch (err) {
       issues.push({ code: 'PROBE_ERROR', severity: 'warning', message: String(err?.message || err).slice(0, 200) });
     }
@@ -145,6 +155,7 @@ async function main() {
       versions: 0,
       error: null,
       warnings: 0,
+      layoutIssues: 0,
     };
     try {
       const res = await fetch(`${BASE}/api/projects`, {
@@ -171,6 +182,9 @@ async function main() {
         const lastBuildStart = planApproved?.ts ?? t0;
         if (probeRounds === 1) rec.buildMs = probeReq.ts - lastBuildStart;
         rec.warnings += issues.filter((i) => i.severity === 'warning').length;
+        rec.layoutIssues += issues.filter(
+          (i) => String(i.code).startsWith('LAYOUT_') || i.code === 'CONTROL_OFFSCREEN',
+        ).length;
         const blockers = issues.filter((i) => i.severity !== 'warning');
         const probeRes = await fetch(`${BASE}/api/projects/${projectEv.project.id}/probe`, {
           method: 'POST',
@@ -263,6 +277,10 @@ async function main() {
   );
   md.push(
     `| 自愈触发率 / 成功率 | ${((healedRows.length / rows.length) * 100).toFixed(1)}%（${healedRows.length}/${rows.length}） / ${healedRows.length ? ((healOkRows.length / healedRows.length) * 100).toFixed(0) + '%' : '—'} |`,
+  );
+  const layoutRows = rows.filter((r) => r.layoutIssues > 0);
+  md.push(
+    `| 布局缺陷（探针几何判定：溢出 / 网格错位 / 控件不可达） | ${layoutRows.length}/${rows.length} 条产物命中，累计 ${sum('layoutIssues')} 项 |`,
   );
   md.push(`| 端到端时长 P50 / P95 | ${fmtSec(pct(totalSorted, 50))} / ${fmtSec(pct(totalSorted, 95))} |`);
   md.push(`| 构建阶段 P50 / P95 | ${fmtSec(pct(buildSorted, 50))} / ${fmtSec(pct(buildSorted, 95))} |`);

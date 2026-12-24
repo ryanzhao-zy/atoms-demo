@@ -6,6 +6,7 @@ import { streamPost } from '@/lib/client/sse';
 import { getPreviewOrigin } from '@/lib/client/preview';
 import type { FlowKind, RunKindUi, WorkspaceAction } from '@/lib/view/workspace';
 import { toast } from '../toast';
+import { analyzeLayout, type LayoutGeometry } from '@/lib/layout-check';
 
 export const PROBE_WINDOW_MS = 2500;
 const DELTA_FLUSH_MS = 60;
@@ -21,7 +22,7 @@ function isAbortError(err: unknown): boolean {
   return err instanceof Error && err.name === 'AbortError';
 }
 
-/** 客户端运行时探测：隐藏 iframe（第二 origin + bridge）收集 runtime-error；支持 AbortSignal 提前结束 */
+/** 客户端运行时探测：隐藏 iframe（第二 origin + bridge）收集 runtime-error 与布局几何；支持 AbortSignal 提前结束 */
 function runClientProbe(versionId: string, windowMs: number, signal?: AbortSignal): Promise<VerifyIssue[]> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
@@ -38,6 +39,7 @@ function runClientProbe(versionId: string, windowMs: number, signal?: AbortSigna
     iframe.src = src;
     const issues: VerifyIssue[] = [];
     const seen = new Set<string>();
+    let layoutGeometry: LayoutGeometry | null = null;
     let done = false;
     let timer = 0;
     const cleanup = () => {
@@ -54,6 +56,8 @@ function runClientProbe(versionId: string, windowMs: number, signal?: AbortSigna
       if (done) return;
       done = true;
       cleanup();
+      // 布局几何判定（溢出 / 网格错位 / 控件不可达）与运行时错误同批上报，blocker 会进自愈
+      if (layoutGeometry) issues.push(...analyzeLayout(layoutGeometry));
       resolve(issues);
     };
     const onAbort = () => {
@@ -64,9 +68,19 @@ function runClientProbe(versionId: string, windowMs: number, signal?: AbortSigna
     };
     const onMsg = (e: MessageEvent) => {
       if (e.source !== iframe.contentWindow) return;
-      const data = e.data as { __atoms?: number; type?: string; payload?: { message?: string; stack?: string } } | null;
-      if (!data || data.__atoms !== 1 || data.type !== 'runtime-error') return;
-      const message = String(data.payload?.message ?? '未知运行时错误');
+      const data = e.data as {
+        __atoms?: number;
+        type?: string;
+        payload?: { message?: string; stack?: string } | LayoutGeometry;
+      } | null;
+      if (!data || data.__atoms !== 1) return;
+      if (data.type === 'layout-geometry') {
+        // 只取最后一次采样（入场动画结束后），布局判定全在 analyzeLayout 纯函数里
+        layoutGeometry = data.payload as LayoutGeometry;
+        return;
+      }
+      if (data.type !== 'runtime-error') return;
+      const message = String((data.payload as { message?: string })?.message ?? '未知运行时错误');
       if (/ResizeObserver loop/i.test(message)) return;
       if (seen.has(message)) return;
       seen.add(message);
@@ -74,7 +88,7 @@ function runClientProbe(versionId: string, windowMs: number, signal?: AbortSigna
         code: 'RUNTIME_ERROR',
         severity: 'blocker',
         message: message.slice(0, 500),
-        detail: data.payload?.stack?.slice(0, 1000),
+        detail: (data.payload as { stack?: string })?.stack?.slice(0, 1000),
       });
     };
     window.addEventListener('message', onMsg);
@@ -187,7 +201,8 @@ export function useWorkspaceRuns({
           toast.info(CANCELLED_TOAST);
           return;
         }
-        const ok = issues.length === 0;
+        // warning（如间距不完全一致）只提示不拦截；blocker（运行时错误 / 布局错位 / 溢出 / 控件不可达）才触发自愈
+        const ok = !issues.some((i) => i.severity !== 'warning');
         dispatch({ type: 'probe/checked', ok, issues });
 
         let nextProbe: string | null = null;

@@ -29,6 +29,7 @@
 | L3.7 埋点单测 | `src/lib/analytics/analytics.test.ts` | 3 | `pnpm test` |
 | L3.8 多文件产物协议与构建单测 | `src/lib/artifact.test.ts` | 4 | `pnpm test` |
 | L3.9 工程包导出单测 | `src/lib/zip.test.ts` + `src/lib/project-package.test.ts` | 4 + 4 | `pnpm test` |
+| L3.10 布局几何判定单测 | `src/lib/layout-check.test.ts`（另含 `orchestrator.test.ts` 的布局 blocker 自愈场景） | 10 + 1 | `pnpm test` |
 | L4 HTTP 冒烟 | `scripts/smoke.mjs` | 27 | `pnpm smoke`（需 mock 服务） |
 | L4.5 核心接口压测 | `scripts/perf-api.mjs` | 9 场景 · 784 请求 | `pnpm perf:api`（需 mock 服务） |
 | L4.6 Web 端性能验收 | `scripts/perf-web.mjs` | 8 项检查 | `pnpm perf:web`（需 mock 服务 + 本机 Chrome/Edge） |
@@ -37,7 +38,7 @@
 | L6 活体评测 | `scripts/eval.mjs` + `docs/eval/prompts.json` | 10 | `pnpm eval` |
 | L7 真实模型自检 | `scripts/live-check.mjs` | 1 条链路（`--edit` 含迭代） | `pnpm check:live --edit` |
 
-> `pnpm golden` 是 L1–L3 的快速确定性门禁（36 项，无网络、无需起服务）；`pnpm test` 共 165 项（含 `pnpm golden` 36 项 + L3.5 10 项 + L3.6 6 项 + L3.7 3 项 + L3.8 4 项 + L3.9 8 项 + 其余模块单测）。
+> `pnpm golden` 是 L1–L3 的快速确定性门禁（36 项，无网络、无需起服务）；`pnpm test` 共 176 项（含 `pnpm golden` 36 项 + L3.5 10 项 + L3.6 6 项 + L3.7 3 项 + L3.8 4 项 + L3.9 8 项 + L3.10 11 项 + 其余模块单测）。
 
 ## 2. 确定性黄金集（L1–L3）
 
@@ -75,6 +76,8 @@
 - **商业化计费单测**（6 项，ADR-004）：`token→积分` 换算与各动作 hold 预估；Mock 充值码（错误码 / 套餐 / 正确 `ADMIN_TOKEN` 入账且不落码）；余额 0 禁止冻结与同 runId 幂等；worker 收口结算 / 取消全额退回；reaper 回收退回 hold；settle / refund 幂等。
 - **埋点单测**（3 项，ADR-005）：分析时区自然日 / 区间起始日 / 5 类动作清单；报告聚合（固定动作顺序、无数据补 0、合计透传）；`recordTokenAction` → 报告端到端（SQLite，种子跳过、非白名单事件过滤、保留期默认值）。
 - **多文件产物协议与构建单测**（4 项，`src/lib/artifact.test.ts`）：project 围栏抽取 + 扩展名 / index 路径解析 + 入口脚本抽取（外链脚本返回 null）；模型写 `</file>` / `</file:路径>` 收尾标记时不混入源码；带收尾标记的工程仍可 esbuild 构建并通过 `validateArtifactStatic`；产物源码里的 `$&` / `$1` 不被 `String.replace` 展开（否则会把入口 `<script src>` 混进交付文档）。
+- **布局几何判定单测**（11 项，`src/lib/layout-check.test.ts` 10 项 + `src/lib/agents/orchestrator.test.ts` 自愈场景 1 项）：叠层位移漏算 gap → `LAYOUT_MISALIGNED`（blocker，消息含实测最大偏移与列间距）；逐格对齐 / 2px 内溢出噪声 / 尺寸不匹配的角标 / 非等宽阵列 / 视口未就绪 → 均不误报；文档横向溢出 → `LAYOUT_OVERFLOW`；控件跑到版面外 → `CONTROL_OFFSCREEN`；同行等宽元素间距不均 → 只有 warning；布局 blocker 的 `issueFixHints` 含 `calc(col * (100% + var(--gap)))` 等可执行指引；探测报 `LAYOUT_MISALIGNED` blocker 时 orchestrator 走自愈并产出 `heal` 版本（沿用 ≤1 次/版本熔断）。：`crc32` 与 `zlib.crc32` 一致、zip 条目与内容往返（含中文与目录名）、空输入仍是合法 zip、文件名清理；`ensureModuleEntry` 只补一次 `type="module"`；React 工程导出目录含 `package.json / vite.config.ts / tsconfig.json / README.md / preview.html` 且依赖声明正确；原生 JS 工程不引 React 依赖、不生成 tsconfig；zip 命名清理。导出包在 Windows `Expand-Archive` 解包后 `npm install && npm run build` 实测通过。
+
 - **工程包导出单测**（8 项，`src/lib/zip.test.ts` + `src/lib/project-package.test.ts`）：`crc32` 与 `zlib.crc32` 一致、zip 条目与内容往返（含中文与目录名）、空输入仍是合法 zip、文件名清理；`ensureModuleEntry` 只补一次 `type="module"`；React 工程导出目录含 `package.json / vite.config.ts / tsconfig.json / README.md / preview.html` 且依赖声明正确；原生 JS 工程不引 React 依赖、不生成 tsconfig；zip 命名清理。导出包在 Windows `Expand-Archive` 解包后 `npm install && npm run build` 实测通过。
 
 ## 3. HTTP 冒烟（L4 · `pnpm smoke`，27 项）
@@ -104,13 +107,14 @@
 
 | 命令 | 结果 |
 |---|---|
-| `pnpm golden` / `pnpm test` | ✅ 36 / 36；✅ 165 / 165 |
+| `pnpm golden` / `pnpm test` | ✅ 36 / 36；✅ 176 / 176 |
 | `pnpm typecheck` / `pnpm build` / `pnpm lint` / `pnpm format:check` | ✅（lint 0 errors，24 条既有 React Hooks warnings） |
 | `pnpm db:migrate` | ✅ SQLite 与 Postgres 均登记 `005_multi_file` |
 | `pnpm smoke`（mock，SQLite；含计费准入 402、充值码、消费 token 动作 PV/UV 报告、重命名 / 删除、队列 worker、事件回放、`/retry` 失败重试） | ✅ 27 / 27 |
 | `pnpm smoke`（mock，Postgres / PGlite，`PG_POOL_MAX=1`） | ✅ 27 / 27 |
 | `pnpm check:multifile`（`MOCK_PROJECT_FILES=1` 独立实例） | ✅ 10 / 10（SQLite 独立库与 Postgres / PGlite 各一遍） |
 | 导出的 zip 工程包（真实解包 + 构建） | ✅ Windows `Expand-Archive` 解包 → `npm install` → `npm run build` 通过（Vite 29 modules，`dist/` 产出 JS 224KB / CSS 0.77KB） |
+| 布局探针（真实缺陷样本） | ✅ 对线上生成的 2048 工程（滑块位移漏算 gap）实测判定 `LAYOUT_MISALIGNED` blocker：390px 视口下错位 18px / 1280px 下 36px，与手量结果一致；Mock 模板与种子项目 0 命中（无误报） |
 | `pnpm e2e` | ✅ 25 / 25（取消链路走 `/cancel`；`/admin` 含 Token 消耗动作 PV/UV 表；含详情页运行链路弹窗与项目列表 traceId 入口）；`MOCK_PROJECT_FILES=1` 实例下 26 / 26（多出「源码弹窗导出 zip 工程包」断言） |
 | `pnpm perf:api`（mock，SQLite 隔离库） | ✅ 9 / 9 场景 · 784 请求（健康 / raw 缓存 / 详情 / 事件回放 / admin / debug / probe 409） |
 | `pnpm perf:web`（mock，SQLite 隔离库） | ✅ 8 / 8 项（首页 / 工作台 TTFB·FCP·LCP·CLS·长任务·rAF、发布交互、390px 无溢出、reduced-motion） |

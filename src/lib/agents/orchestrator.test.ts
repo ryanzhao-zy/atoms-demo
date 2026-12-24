@@ -336,3 +336,75 @@ test('手动 heal / 版本快照：heal 版本 parent 指向当前版本', async
   assert.equal(current.kind, 'initial');
   assert.ok((await store.listRuns({ projectId: 'p1' })).length >= 4);
 });
+
+test('探测报布局错位 blocker → 同样触发自愈（布局缺陷进闭环）', async () => {
+  const { store, deps, project } = await setup();
+  await runPlanning(
+    deps,
+    { project, prompt: project.initialPrompt, mode: 'review', runId: 'run-plan' },
+    () => {},
+    signal(),
+  );
+  const plan = (await store.getLatestPlan('p1'))!;
+  const moved = await store.casUpdateProject(
+    'p1',
+    { status: 'awaiting_approval', activeRunId: null },
+    { status: 'building', activeRunId: 'run-build' },
+  );
+  assert.equal(moved, true);
+  await store.updatePlan(plan.id, { status: 'approved', approvedAt: Date.now() });
+  const proj = (await store.getProject('p1'))!;
+  await withTimeout(
+    runBuild(
+      deps,
+      { project: proj, prompt: proj.initialPrompt, plan: plan.plan, planId: plan.id, runId: 'run-build' },
+      () => {},
+      signal(),
+    ),
+  );
+  let p = (await store.getProject('p1'))!;
+  assert.equal(p.status, 'verifying');
+  const versions = await store.listVersions('p1');
+
+  const events: SSEEvent[] = [];
+  await withTimeout(
+    runProbeResult(
+      deps,
+      {
+        project: p,
+        candidate: versions[0],
+        ok: false,
+        issues: [
+          {
+            code: 'LAYOUT_MISALIGNED',
+            severity: 'blocker',
+            message: '叠层元素与网格背景错位最大 36px（网格列间距 12px）',
+          },
+          { code: 'LAYOUT_IRREGULAR_SPACING', severity: 'warning', message: '同一行等宽元素间距不一致' },
+        ],
+        runId: 'run-build',
+      },
+      (e) => events.push(e),
+      signal(),
+    ),
+  );
+
+  assert.ok(
+    events.some((e) => e.type === 'verify' && e.stage === 'probe' && !e.ok),
+    '应记录探测失败',
+  );
+  assert.ok(
+    events.some((e) => e.type === 'heal' && e.ok),
+    '布局 blocker 应触发自愈',
+  );
+  const after = await store.listVersions('p1');
+  assert.equal(after.length, 2);
+  assert.equal(after[1].kind, 'heal');
+  assert.equal(after[1].parentId, versions[0].id);
+  assert.ok(
+    (await store.listRuns({ projectId: 'p1' })).some((r) => r.kind === 'heal'),
+    '应写 heal run',
+  );
+  p = (await store.getProject('p1'))!;
+  assert.equal(p.status, 'verifying');
+});

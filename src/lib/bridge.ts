@@ -56,6 +56,75 @@ export const BRIDGE_SCRIPT = String.raw`
     var announce = function () { send({ __atoms: 1, type: 'ready', title: String(document.title || '') }); };
     if (document.readyState === 'complete' || document.readyState === 'interactive') setTimeout(announce, 0);
     else window.addEventListener('DOMContentLoaded', announce);
+
+    // ── 布局几何采样（只量不算：判定口径在 src/lib/layout-check.ts，宿主与 eval 共用）──────
+    // 两次采样：入场动画 / 过渡结束后再量一次，宿主取最后一次，避免把 transition 中间态当成错位。
+    var sampleLayout = function () {
+      try {
+        var de = document.documentElement;
+        var vw = window.innerWidth || de.clientWidth || 0;
+        var vh = window.innerHeight || de.clientHeight || 0;
+        if (!vw || !vh) return;
+        var sw = Math.max(de.scrollWidth || 0, vw);
+        var sh = Math.max(de.scrollHeight || 0, vh);
+        var out = { viewport: { w: vw, h: vh }, scroll: { w: sw, h: sh }, grids: [], overlays: [], controls: [] };
+        var all = de.querySelectorAll('*');
+        var n = all.length > 600 ? 600 : all.length;
+        var shown = function (cs) {
+          return cs.display !== 'none' && cs.visibility !== 'hidden' && cs.opacity !== '0';
+        };
+        for (var i = 0; i < n; i++) {
+          var el = all[i];
+          var cs, r;
+          try {
+            cs = getComputedStyle(el);
+            r = el.getBoundingClientRect();
+          } catch (e1) {
+            continue;
+          }
+          if (!r || r.width < 2 || r.height < 2) continue;
+          if (cs.display === 'grid' && out.grids.length < 8) {
+            var gapRaw = cs.columnGap && cs.columnGap !== 'normal' ? cs.columnGap : cs.gap;
+            var g = parseFloat(gapRaw || '0') || 0;
+            var kids = el.children;
+            var items = [];
+            for (var j = 0; j < kids.length && items.length < 24; j++) {
+              var kr = kids[j].getBoundingClientRect();
+              if (kr.width > 8 && kr.height > 8) {
+                items.push({ x: Math.round(kr.left), y: Math.round(kr.top), w: Math.round(kr.width), h: Math.round(kr.height) });
+              }
+            }
+            if (items.length >= 4) out.grids.push({ gap: g, items: items });
+          }
+          if (
+            cs.position === 'absolute' &&
+            r.width > 10 &&
+            r.height > 10 &&
+            shown(cs) &&
+            out.overlays.length < 48
+          ) {
+            out.overlays.push({ x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) });
+          }
+          var tg = el.tagName;
+          var isControl =
+            tg === 'BUTTON' || tg === 'SELECT' || tg === 'TEXTAREA' || (tg === 'INPUT' && el.type !== 'hidden' && el.type !== 'file');
+          if (isControl && shown(cs) && out.controls.length < 48) {
+            // 「够得着」= 落在文档版面内（需要滚动才看到的不算坏）；跑到负坐标或超出滚动宽度才是真丢了
+            var reachable = r.right > 0 && r.bottom > 0 && r.left < sw && r.top < sh && r.width >= 4 && r.height >= 4;
+            out.controls.push({
+              x: Math.round(r.left),
+              y: Math.round(r.top),
+              w: Math.round(r.width),
+              h: Math.round(r.height),
+              visible: reachable,
+            });
+          }
+        }
+        send({ __atoms: 1, type: 'layout-geometry', payload: out });
+      } catch (e2) {}
+    };
+    setTimeout(sampleLayout, 700);
+    setTimeout(sampleLayout, 1800);
   } catch (e) {}
 })();
 `;

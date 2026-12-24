@@ -70,6 +70,7 @@
 - `ArtifactType = TriageResult | Brief | Plan | Blueprint | AppArtifact | VerifyReport | HumanDecision | Instruction`（预留 `ResearchReport / CandidateScore / DataChange / DeployResult / GrowthReport`）。
 - 封套：`ArtifactEnvelope<T> { type, schemaVersion: 1, id, projectId, createdAt, data: T }`。
 - 关键结构：`TriageResult { complexity: simple|standard|complex; roles; skipped; summary }`；`Plan { title, summary, features[], interactions[], blueprint? }`；`Blueprint { pages[], dataModel[], interactions[], techNotes[] }`；`AppArtifact { html, files?: Record<string,string> | null, kind: initial|edit|heal }`（`files` 为可选增量字段：project 围栏的多文件源码，`html` 始终是平台内联打包后的交付文档，缺省即单 HTML）；`VerifyReport { stage: static|probe, ok, issues[] }`。
+- `VerifyIssue.code` 为开放字符串（只加不改）：探测阶段除 `RUNTIME_ERROR` 外，新增布局缺陷码 `LAYOUT_OVERFLOW` / `LAYOUT_MISALIGNED` / `CONTROL_OFFSCREEN`（blocker，与运行时错误同样触发 ≤1 次/版本的自愈）与 `LAYOUT_IRREGULAR_SPACING`（warning，只进 runs 与修复卡）。判定口径集中在 `src/lib/layout-check.ts` 纯函数，bridge 只负责采样几何（新增 `layout-geometry` 内部消息，非 SSE 协议字段）。
 
 ### 3.4 Handoff / 编排
 

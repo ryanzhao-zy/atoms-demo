@@ -188,6 +188,12 @@ const ISSUE_FIX_HINTS: Record<string, string> = {
   NO_SCRIPT: '文档必须包含可运行的内联 <script> 实现交互逻辑，不能只有静态标记。',
   BUILD_FAILED:
     '按构建错误修复多文件工程：index.html 的 `<script src>` 入口必须指向工程内文件（如 /src/main.tsx）；相对 import 的路径必须真实存在；裸导入仅限 react / react-dom 等平台已内置依赖；不要引用外部 URL。',
+  LAYOUT_MISALIGNED:
+    '叠层元素（如棋盘滑块 / 卡片）与底层网格格子边缘对不上：用百分比 translate 位移时，100% 只是元素自身宽度，不包含列间距 gap。改成 translate(calc(col * (100% + var(--gap))), calc(row * (100% + var(--gap))))，或让叠层与背景共用同一套 grid 定位（同一容器、同一 gap / padding）。修完确保任意行列都不偏移。',
+  LAYOUT_OVERFLOW:
+    '页面横向溢出（出现水平滚动条）：给外层容器加 `max-width:100%`，网格 / flex 子项加 `min-width:0`，固定宽度改成百分比或 `clamp()`，长文本加 `overflow-wrap:anywhere`；390px 窄屏下必须不溢出。',
+  CONTROL_OFFSCREEN:
+    '有交互控件被定位到文档版面之外（负坐标或超出滚动宽度），用户点不到：把它们放回正常流或容器内，不要用 `position:absolute/left:-9999px` 藏控件（确需隐藏请用 disabled 或删除）。',
 };
 
 export function issueFixHints(issues: VerifyIssue[]): string {
