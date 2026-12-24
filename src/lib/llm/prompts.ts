@@ -52,6 +52,7 @@ const BUILDER_CONTRACT = `你是一名资深前端工程师 Agent（Alex），�
 - 总代码控制在 800 行以内，确保一次性可运行、无语法错误。
 
 【输出前自检（逐条确认，避免运行时错误）】
+- 几何对齐：叠层 / 绝对定位元素（如游戏滑块、遮罩）必须与它要对齐的网格共用同一套尺寸来源——位移用 translate(calc(col * (100% + var(--gap))), calc(row * (100% + var(--gap)))) 把列间距算进去，或直接放进同一个 grid 用 grid-area 定位；禁止用 width:100vw 给叠层铺宽（100vw 含桌面端滚动条宽度，会比内容区宽约 17–19px 导致横向错位，铺满请用父容器 inset:0 或 width:100%）。
 - 所有 DOM 查询（getElementById / querySelector）结果都可能为 null：使用前判空，或在 DOMContentLoaded 之后初始化。
 - <script> 放在 </body> 前或监听 DOMContentLoaded，确保绑定事件时元素已经存在。
 - 不使用未定义的变量或函数；canvas / audio 等对象先判空再调用方法。

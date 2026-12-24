@@ -100,7 +100,7 @@
 4. **Web 端性能验收**：mock 服务下 `pnpm perf:web`（8 项检查：TTFB / FCP / LCP / CLS、长任务、rAF、交互响应、移动端无溢出、reduced-motion）全过；CI 已接入；完整路径 / 慢网 / live 验收按 [上线收尾与性能专项](09-上线收尾与性能专项.md) 上线前执行；
 5. **多文件产物验收**：以 `MOCK_PROJECT_FILES=1` + 独立 `DATABASE_PATH` 起实例跑 `pnpm check:multifile`（10 项：React 四件套契约、esbuild 内联产物无外链、edit / heal 保持多文件形态、发布可用）；默认单 HTML 契约由 L4 / L5 继续守住；
 6. **浏览器 E2E**：`pnpm e2e`（25 项）全过；
-7. **真实模型**：提示词 / 模型 / 校验策略改动 → 先升 `PROMPT_VERSION`（当前 `v1.1.1`）再 `pnpm eval`（可运行率 ≥ 95%）；端点 / 环境变量改动 → `pnpm check:live --edit`；
+7. **真实模型**：提示词 / 模型 / 校验策略改动 → 先升 `PROMPT_VERSION`（当前 `v1.1.3`）再 `pnpm eval`（可运行率 ≥ 95%）；端点 / 环境变量改动 → `pnpm check:live --edit`；
 8. 任一 P0 用例失败 = 阻断提交 / 发布；P1 失败需记录原因与修复计划。
 
 ## 7. 最近一次运行证据（2026-12-24，mock + 隔离库；SQLite 与 Postgres/PGlite 双端）
