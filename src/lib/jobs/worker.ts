@@ -67,7 +67,12 @@ async function dispatchJob(deps: Deps, job: JobDTO, emit: Emit, signal: AbortSig
       if (!project) throw new AppError('项目不存在', 'NOT_FOUND');
       const prompt = typeof p.prompt === 'string' ? p.prompt : project.initialPrompt;
       const mode = p.mode === 'fast' ? 'fast' : 'review';
-      await runPlanning(deps, { project, prompt, mode, runId: job.runId }, emit, signal);
+      await runPlanning(
+        deps,
+        { project, prompt, mode, runId: job.runId, skipPromptMessage: p.skipPromptMessage === true },
+        emit,
+        signal,
+      );
       return;
     }
     case 'replan': {

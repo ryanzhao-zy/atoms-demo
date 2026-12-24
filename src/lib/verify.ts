@@ -169,3 +169,36 @@ export function truncateBuildMessage(message: string, limit = 2000): string {
 export function issuesToMessage(issues: VerifyIssue[]): string {
   return issues.map((i) => `- [${i.code}] ${i.message}`).join('\n');
 }
+
+/**
+ * 按错误码给出「怎么修」的具体指引，仅用于回灌给模型的静态重试消息（不面向用户）。
+ * 模型常因不知道替代路线而重复犯错（如被拒后仍用 CDN 版 React 输出单 HTML 壳）。
+ */
+const ISSUE_FIX_HINTS: Record<string, string> = {
+  EXTERNAL_SCRIPT:
+    '平台禁止任何外部 URL 加载框架：不要用 `<script src="https://unpkg.com|cdnjs…/react…">` 之类的 CDN 引用。需要 React 时必须改走路线 A 多文件工程（```project 围栏）：<file:index.html> 只保留挂载点与 `<script src="/src/main.tsx">`，<file:src/main.tsx> 里 import { createRoot } from "react-dom/client"，组件里 import { useState } from "react"，样式放 <file:src/index.css>；React 运行时由平台 esbuild 内联打包，产物不得含任何 http(s):// 资源引用。',
+  EXTERNAL_STYLE:
+    '删除外部 <link>，把样式改写进 <style>（单 HTML）或 <file:src/index.css>（多文件工程），图标用内联 SVG / emoji，字体用系统字体栈。',
+  TOO_SMALL:
+    '当前产物只有空壳、没有实现需求。这次必须输出完整可运行的应用（全部界面、交互逻辑与样式），不要只给骨架或占位，也不要用外部脚本代替实现。',
+  INVALID_HTML:
+    '必须在单个 ```html 代码块内输出完整文档，或改用 ```project 多文件工程（每文件以单独一行 <file:相对路径> 开头）；不要输出零散片段。',
+  INCOMPLETE_DOC:
+    '补全文档结构：<!doctype html> → <html lang="zh-CN"> → <head>（charset / viewport / title）→ <style> → <body> → <script>。',
+  NO_SCRIPT: '文档必须包含可运行的内联 <script> 实现交互逻辑，不能只有静态标记。',
+  BUILD_FAILED:
+    '按构建错误修复多文件工程：index.html 的 `<script src>` 入口必须指向工程内文件（如 /src/main.tsx）；相对 import 的路径必须真实存在；裸导入仅限 react / react-dom 等平台已内置依赖；不要引用外部 URL。',
+};
+
+export function issueFixHints(issues: VerifyIssue[]): string {
+  const seen = new Set<string>();
+  const lines: string[] = [];
+  for (const issue of issues) {
+    if (issue.severity !== 'blocker' || seen.has(issue.code)) continue;
+    const hint = ISSUE_FIX_HINTS[issue.code];
+    if (!hint) continue;
+    seen.add(issue.code);
+    lines.push(`- [${issue.code}] ${hint}`);
+  }
+  return lines.length > 0 ? `\n修复指引：\n${lines.join('\n')}` : '';
+}

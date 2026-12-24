@@ -80,4 +80,4 @@
 
 ## 4. 验证
 
-验证记录见 [黄金集与验证](../06-golden-test-cases.md)：`pnpm golden` 36 项、`pnpm test` 146 项（含 `analytics.test.ts` 3 项与双驱动动作 PV/UV 契约）、`pnpm smoke` 26 项（SQLite 与 Postgres，含 5 类动作 PV/UV 报告）、`pnpm e2e` 25 项（含 `/admin` PV/UV 表）与 `pnpm build` / `typecheck` / `lint` 均通过。
+验证记录见 [黄金集与验证](../06-golden-test-cases.md)：`pnpm golden` 36 项、`pnpm test` 154 项（含 `analytics.test.ts` 3 项与双驱动动作 PV/UV 契约）、`pnpm smoke` 27 项（SQLite 与 Postgres，含 5 类动作 PV/UV 报告）、`pnpm e2e` 25 项（含 `/admin` PV/UV 表）与 `pnpm build` / `typecheck` / `lint` 均通过。

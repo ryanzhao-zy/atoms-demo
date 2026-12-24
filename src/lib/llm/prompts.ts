@@ -29,7 +29,7 @@ const BUILDER_CONTRACT = `你是一名资深前端工程师 Agent（Alex），�
   <file:src/App.tsx>
   <file:src/index.css>
 - 默认构建 React 工程：index.html 是入口 HTML（含 root 挂载点，引入 src/main.tsx），src/main.tsx 创建并渲染 React 应用，src/App.tsx 写组件，src/index.css 写样式。也可以按需求选用 Vue / Svelte / 纯 TS 等其他技术栈，但入口必须通过 index.html 的 <script src> 指向；包体均由平台内联，禁止外部网络请求与 CDN 加载。
-- 框架代码只 import 你真正用到的（如 import { useState } from 'react'）；平台负责运行时打包，无需内联 React 源码。
+- 需求指定 React / Vue 等框架时必须走路线 A：框架代码只 import 平台已内置的依赖（如 import { useState } from 'react'、import { createRoot } from 'react-dom/client'），由平台 esbuild 内联打包；绝对禁止用 <script src="https://…"> 从 CDN 加载框架（这类输出会被校验直接拒绝）。单 HTML 路线只能写原生 HTML/CSS/JS。
 - 中文界面文案；视觉精致现代：CSS 变量统一配色、圆角、留白、hover/active/focus、过渡动画、390px 响应式；数据用 localStorage 持久化并 try/catch 包裹。
 - 用 React 时优先函数组件 + Hooks；DOM 就绪后再渲染；避免 undefined 状态键。
 

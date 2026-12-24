@@ -16,7 +16,7 @@ import { AGENT_POLICY, llmMaxOutputTokens } from '../contracts/policy.ts';
 import { fallbackTriage, parseBlueprint, parsePlan, parseTriage } from '../contracts/validate.ts';
 import { callLLM, recordToolRun, type Deps } from './runs.ts';
 import { recordTokenAction } from '../analytics/index.ts';
-import { validateArtifactStatic, issuesToMessage } from '../verify.ts';
+import { issueFixHints, issuesToMessage, validateArtifactStatic } from '../verify.ts';
 import { AppError, isRetryable, toErrorCode, toErrorMessage, truncate } from '../errors.ts';
 import {
   BOB_SYSTEM,
@@ -173,6 +173,7 @@ async function generateWithVerify(opts: GenerateOpts): Promise<GeneratedArtifact
       );
     }
     // 把 VerifyReport 回灌给模型，由模型决定修复（次数由 harness 封顶）。
+    // 除问题清单外附加按错误码生成的修复指引，避免模型重复同一失败路线（如 CDN 版 React 壳）。
     // 多文件工程优先回灌源码；单 HTML 回灌归一化文档或截断原文。
     res = await callLLM({
       deps,
@@ -187,7 +188,9 @@ async function generateWithVerify(opts: GenerateOpts): Promise<GeneratedArtifact
           role: 'user',
           content: healUserMessage(
             validation.html ?? truncate(res.text, 12000),
-            { message: `静态校验未通过：\n${issuesToMessage(blockers.length ? blockers : validation.report.issues)}` },
+            {
+              message: `静态校验未通过：\n${issuesToMessage(blockers.length ? blockers : validation.report.issues)}${issueFixHints(blockers)}`,
+            },
             validation.files,
           ),
         },
@@ -210,13 +213,17 @@ export interface PlanningOpts {
   prompt: string;
   mode: 'review' | 'fast';
   runId: string;
+  /** 重规划重试（/retry）时用户消息已在历史里，不再重复写入 messages */
+  skipPromptMessage?: boolean;
 }
 
 export async function runPlanning(deps: Deps, opts: PlanningOpts, emit: Emit, signal: AbortSignal): Promise<void> {
   const { project, prompt, mode, runId } = opts;
   const projectId = project.id;
   try {
-    await deps.store.addMessage({ projectId, role: 'user', kind: 'prompt', content: prompt }).catch(() => {});
+    if (!opts.skipPromptMessage) {
+      await deps.store.addMessage({ projectId, role: 'user', kind: 'prompt', content: prompt }).catch(() => {});
+    }
 
     // 1) Mike 分诊
     send(emit, { type: 'stage', agent: 'mike', status: 'start', label: AGENT_LABELS.mike });

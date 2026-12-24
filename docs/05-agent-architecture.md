@@ -52,7 +52,7 @@
 
 *图：规划与构建两段请求的时序；探测与续传说明见图下注释。*
 
-其他链路：`/messages` → `runEdit`（Editor，复用同一校验 / 探测 / 自愈闭环）；`/heal` → `runManualHeal`；`/rollback` 仅切 `current_version_id`；`/publish` 切 `latest / pinned`；`/cancel` 标记取消并 abort 当前 worker，收口走 `finalizeFailure(CANCELLED)`，断流只停订阅不取消。
+其他链路：`/messages` → `runEdit`（Editor，复用同一校验 / 探测 / 自愈闭环）；`/heal` → `runManualHeal`；`/retry` → `error` 项目用户显式重试（`decideRetry` 纯函数判定：有已批准计划重放 `runBuild`，否则回到 `runPlanning` / `runReplan`）；`/rollback` 仅切 `current_version_id`；`/publish` 切 `latest / pinned`；`/cancel` 标记取消并 abort 当前 worker，收口走 `finalizeFailure(CANCELLED)`，断流只停订阅不取消。
 
 ## 5. Agent Runtime 与工具
 

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { validateArtifactStatic, validateHtmlStatic } from './verify.ts';
+import { issueFixHints, validateArtifactStatic, validateHtmlStatic } from './verify.ts';
 import { applyMockProjectEdit, applyMockProjectHeal, buildMockProjectFiles } from './llm/mock-template.ts';
 import { formatProjectText } from './artifact.ts';
 
@@ -55,6 +55,29 @@ test('validateHtmlStatic: 缺 script / 过短被拦截；TODO 只是 warning', (
   const todoRes = validateHtmlStatic(withTodo);
   assert.equal(todoRes.report.ok, true);
   assert.ok(todoRes.report.issues.some((i) => i.code === 'PLACEHOLDER' && i.severity === 'warning'));
+});
+
+test('issueFixHints: CDN React 壳（EXTERNAL_SCRIPT + TOO_SMALL）给出改走路线 A 的指引', () => {
+  // 真实模型跑偏的典型形态：单 HTML 只挂 #root + CDN 引 React，产物只有几百字节
+  const cdnShell =
+    '```html\n<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>2048</title>' +
+    '<script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>' +
+    '</head><body><div id="root"></div></body></html>\n```';
+  const r = validateHtmlStatic(cdnShell);
+  assert.equal(r.report.ok, false);
+  const blockers = r.report.issues.filter((i) => i.severity === 'blocker');
+  assert.ok(blockers.some((i) => i.code === 'EXTERNAL_SCRIPT'));
+  assert.ok(blockers.some((i) => i.code === 'TOO_SMALL'));
+
+  const hints = issueFixHints(r.report.issues);
+  assert.ok(hints.includes('EXTERNAL_SCRIPT'));
+  assert.ok(hints.includes('路线 A'));
+  assert.ok(hints.includes('react-dom/client'));
+  assert.ok(hints.includes('TOO_SMALL'));
+
+  // 仅 warning / 未知错误码不产生指引
+  assert.equal(issueFixHints([{ code: 'PLACEHOLDER', severity: 'warning', message: 'x' }]), '');
+  assert.equal(issueFixHints([{ code: 'RUNTIME_ERROR', severity: 'blocker', message: 'boom' }]), '');
 });
 
 test('validateHtmlStatic: 自动补齐 viewport 不重复', () => {

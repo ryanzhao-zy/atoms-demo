@@ -21,6 +21,8 @@ const RETRYABLE: Partial<Record<ErrorCode, boolean>> = {
   RATE_LIMITED: true,
   LLM_RATE_LIMIT: true,
   LLM_TIMEOUT: true,
+  // RETRY_EXHAUSTED 表示产物校验重试耗尽：客户端不自动重发，但用户可经 POST /api/projects/:id/retry 显式重试（ADR-002 §3.7）
+  RETRY_EXHAUSTED: true,
 };
 
 export function httpStatusFor(code: ErrorCode): number {

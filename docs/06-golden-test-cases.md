@@ -27,7 +27,8 @@
 | L3.5 基础设施单测 | `rate-limit / cache / apm / jobs/worker` 测试 | 10 | `pnpm test` |
 | L3.6 商业化计费单测 | `src/lib/billing/billing.test.ts` | 6 | `pnpm test` |
 | L3.7 埋点单测 | `src/lib/analytics/analytics.test.ts` | 3 | `pnpm test` |
-| L4 HTTP 冒烟 | `scripts/smoke.mjs` | 26 | `pnpm smoke`（需 mock 服务） |
+| L3.8 多文件产物协议与构建单测 | `src/lib/artifact.test.ts` | 4 | `pnpm test` |
+| L4 HTTP 冒烟 | `scripts/smoke.mjs` | 27 | `pnpm smoke`（需 mock 服务） |
 | L4.5 核心接口压测 | `scripts/perf-api.mjs` | 9 场景 · 784 请求 | `pnpm perf:api`（需 mock 服务） |
 | L4.6 Web 端性能验收 | `scripts/perf-web.mjs` | 8 项检查 | `pnpm perf:web`（需 mock 服务 + 本机 Chrome/Edge） |
 | L4.7 多文件产物验收 | `scripts/check-multifile.mjs` | 10 | `pnpm check:multifile`（需以 `MOCK_PROJECT_FILES=1` + 独立 `DATABASE_PATH` 起实例；CI 跑在 3001） |
@@ -35,7 +36,7 @@
 | L6 活体评测 | `scripts/eval.mjs` + `docs/eval/prompts.json` | 10 | `pnpm eval` |
 | L7 真实模型自检 | `scripts/live-check.mjs` | 1 条链路（`--edit` 含迭代） | `pnpm check:live --edit` |
 
-> `pnpm golden` 是 L1–L3 的快速确定性门禁（36 项，无网络、无需起服务）；`pnpm test` 共 146 项（含 `pnpm golden` 36 项 + L3.5 10 项 + L3.6 6 项 + L3.7 3 项 + 其余模块单测）。
+> `pnpm golden` 是 L1–L3 的快速确定性门禁（36 项，无网络、无需起服务）；`pnpm test` 共 154 项（含 `pnpm golden` 36 项 + L3.5 10 项 + L3.6 6 项 + L3.7 3 项 + L3.8 4 项 + 其余模块单测）。
 
 ## 2. 确定性黄金集（L1–L3）
 
@@ -62,7 +63,7 @@
 | `ORCH-06` | 取消 + 配额返还 | 脚本化 Provider 抛 `AbortError` → `error(CANCELLED)` + `done(error)`；项目 error、配额返还 |
 | `ORCH-07` | 手动修复闭环 | ready → healing → `runManualHeal` → 新版本（parent=旧版本）→ 探测 ok → ready |
 
-> `src/lib/agents/orchestrator.test.ts` 另覆盖 review 规划、批准构建 + 探测 ok、迭代注入 bug → 自愈 → 复验、熔断、失败收口返还一次、快照与 runs 落库。
+> `src/lib/agents/orchestrator.test.ts` 另覆盖 review 规划、批准构建 + 探测 ok、迭代注入 bug → 自愈 → 复验、熔断、失败收口返还一次、快照与 runs 落库。`src/lib/agents/retry.test.ts` 覆盖 `/retry` 的 `decideRetry` 纯函数（approved / edited → build；draft / expired / 缺计划 / 空计划 → planning）；完整链路由 smoke L4 的 `/retry` 用例守。
 
 ### L3 · 幂等、存储与基础设施
 
@@ -72,10 +73,11 @@
 - **基础设施单测**（10 项，ADR-003）：`rate-limit`（IP 小时 / 全站日窗口与 `Retry-After`）、`cache`（TTL / LRU / 并发 `getOrSet` / ETag）、`apm`（OTLP payload、traceId 复用 runId、未配置 no-op）、`jobs/worker`（执行 + 事件流回放、`afterId` 续传、入队取消、运行中 abort 取消）。
 - **商业化计费单测**（6 项，ADR-004）：`token→积分` 换算与各动作 hold 预估；Mock 充值码（错误码 / 套餐 / 正确 `ADMIN_TOKEN` 入账且不落码）；余额 0 禁止冻结与同 runId 幂等；worker 收口结算 / 取消全额退回；reaper 回收退回 hold；settle / refund 幂等。
 - **埋点单测**（3 项，ADR-005）：分析时区自然日 / 区间起始日 / 5 类动作清单；报告聚合（固定动作顺序、无数据补 0、合计透传）；`recordTokenAction` → 报告端到端（SQLite，种子跳过、非白名单事件过滤、保留期默认值）。
+- **多文件产物协议与构建单测**（4 项，`src/lib/artifact.test.ts`）：project 围栏抽取 + 扩展名 / index 路径解析 + 入口脚本抽取（外链脚本返回 null）；模型写 `</file>` / `</file:路径>` 收尾标记时不混入源码；带收尾标记的工程仍可 esbuild 构建并通过 `validateArtifactStatic`；产物源码里的 `$&` / `$1` 不被 `String.replace` 展开（否则会把入口 `<script src>` 混进交付文档）。
 
-## 3. HTTP 冒烟（L4 · `pnpm smoke`，26 项）
+## 3. HTTP 冒烟（L4 · `pnpm smoke`，27 项）
 
-覆盖：health live/ready/别名；首页 200；余额 0 → 402 `INSUFFICIENT_CREDITS`；充值码错误 401 / 正确入账与 `recharge` 流水；创建（review）SSE 事件序与 `v/ts` 封套；`Idempotency-Key` 重放 / 冲突；详情 plans + runs；SSE 事件回放（`Last-Event-ID` / `after`）；计划 edit / approve / replan；`/probe` ok 切 current；`raw` bridge=1/0 与发布页 `/p/:slug`；`/publish` pinned / latest；`/messages` 迭代生成 v2；`/probe` runtime-error → Healer 自愈 v3 并移除 bug；自愈熔断 409；`/rollback` 保留历史；失败请求不占用幂等键；手动修复闭环；`/api/admin/runs` 鉴权 + summary + runs；`GET /api/admin/analytics`（401 鉴权 / 固定 5 类消费 token 动作 / planning·build·edit·heal 的 PV·UV 均被记录 / 合计）；统一错误信封（400/404 + traceId）；种子项目（fast + probe ok）进入 Gallery；种子项目跨 owner 删除 404；项目重命名（PATCH owner / 长度 / 空白归一）与删除（DELETE 列表移除）。SQLite 与 Postgres（`pnpm pg:test-server` + `DATABASE_URL` + `PG_POOL_MAX=1`）两端均通过。
+覆盖：health live/ready/别名；首页 200；余额 0 → 402 `INSUFFICIENT_CREDITS`；充值码错误 401 / 正确入账与 `recharge` 流水；创建（review）SSE 事件序与 `v/ts` 封套；`Idempotency-Key` 重放 / 冲突；详情 plans + runs；SSE 事件回放（`Last-Event-ID` / `after`）；计划 edit / approve / replan；`/probe` ok 切 current；`raw` bridge=1/0 与发布页 `/p/:slug`；`/publish` pinned / latest；`/messages` 迭代生成 v2；`/probe` runtime-error → Healer 自愈 v3 并移除 bug；自愈熔断 409；`/rollback` 保留历史；失败请求不占用幂等键；手动修复闭环；`/retry` 失败重试（取消→error→按已批准计划重试构建→ready；非 error 409 / 不存在 404）；`/api/admin/runs` 鉴权 + summary + runs；`GET /api/admin/analytics`（401 鉴权 / 固定 5 类消费 token 动作 / planning·build·edit·heal 的 PV·UV 均被记录 / 合计）；统一错误信封（400/404 + traceId）；种子项目（fast + probe ok）进入 Gallery；种子项目跨 owner 删除 404；项目重命名（PATCH owner / 长度 / 空白归一）与删除（DELETE 列表移除）。SQLite 与 Postgres（`pnpm pg:test-server` + `DATABASE_URL` + `PG_POOL_MAX=1`）两端均通过。
 
 ## 4. 浏览器 E2E（L5 · `pnpm e2e`，25 项）
 
@@ -88,7 +90,7 @@
 ## 6. 发版 / 提交门禁
 
 1. **静态与黄金集**：`pnpm typecheck && pnpm lint && pnpm format:check && pnpm golden && pnpm test && pnpm build` 全绿；
-2. **HTTP 冒烟**：mock 服务下 `pnpm smoke`（26 项）全过；存储层改动用 `pg:test-server` + `DATABASE_URL` 在 Postgres 端复跑；
+2. **HTTP 冒烟**：mock 服务下 `pnpm smoke`（27 项）全过；存储层改动用 `pg:test-server` + `DATABASE_URL` 在 Postgres 端复跑；
 3. **核心接口压测**：mock 服务下 `pnpm perf:api`（9 场景 · 784 请求，P95 与错误率门禁）全过；CI 已接入；
 4. **Web 端性能验收**：mock 服务下 `pnpm perf:web`（8 项检查：TTFB / FCP / LCP / CLS、长任务、rAF、交互响应、移动端无溢出、reduced-motion）全过；CI 已接入；完整路径 / 慢网 / live 验收按 [上线收尾与性能专项](09-上线收尾与性能专项.md) 上线前执行；
 5. **多文件产物验收**：以 `MOCK_PROJECT_FILES=1` + 独立 `DATABASE_PATH` 起实例跑 `pnpm check:multifile`（10 项：React 四件套契约、esbuild 内联产物无外链、edit / heal 保持多文件形态、发布可用）；默认单 HTML 契约由 L4 / L5 继续守住；
@@ -100,17 +102,18 @@
 
 | 命令 | 结果 |
 |---|---|
-| `pnpm golden` / `pnpm test` | ✅ 36 / 36；✅ 146 / 146 |
+| `pnpm golden` / `pnpm test` | ✅ 36 / 36；✅ 154 / 154 |
 | `pnpm typecheck` / `pnpm build` / `pnpm lint` / `pnpm format:check` | ✅（lint 0 errors，24 条既有 React Hooks warnings） |
 | `pnpm db:migrate` | ✅ SQLite 与 Postgres 均登记 `005_multi_file` |
-| `pnpm smoke`（mock，SQLite；含计费准入 402、充值码、消费 token 动作 PV/UV 报告、重命名 / 删除、队列 worker、事件回放） | ✅ 26 / 26 |
-| `pnpm smoke`（mock，Postgres / PGlite，`PG_POOL_MAX=1`） | ✅ 26 / 26 |
+| `pnpm smoke`（mock，SQLite；含计费准入 402、充值码、消费 token 动作 PV/UV 报告、重命名 / 删除、队列 worker、事件回放、`/retry` 失败重试） | ✅ 27 / 27 |
+| `pnpm smoke`（mock，Postgres / PGlite，`PG_POOL_MAX=1`） | ✅ 27 / 27 |
 | `pnpm check:multifile`（`MOCK_PROJECT_FILES=1` 独立实例） | ✅ 10 / 10（SQLite 独立库与 Postgres / PGlite 各一遍） |
 | `pnpm e2e` | ✅ 25 / 25（取消链路走 `/cancel`；`/admin` 含 Token 消耗动作 PV/UV 表；含详情页运行链路弹窗与项目列表 traceId 入口） |
 | `pnpm perf:api`（mock，SQLite 隔离库） | ✅ 9 / 9 场景 · 784 请求（健康 / raw 缓存 / 详情 / 事件回放 / admin / debug / probe 409） |
 | `pnpm perf:web`（mock，SQLite 隔离库） | ✅ 8 / 8 项（首页 / 工作台 TTFB·FCP·LCP·CLS·长任务·rAF、发布交互、390px 无溢出、reduced-motion） |
 | GitHub Actions CI | ✅ 全绿（含独立 3001 多文件实例的 Multi-file React artifact check） |
-| `pnpm eval`（live）/ `pnpm check:live` | 历史记录见 [评测报告](eval/report-2026-12-21-live-baseline.md) 与 README（多文件提示词 `v1.1.1` 尚未用真实模型复跑，上线前需补 `pnpm check:live --edit` 与 `pnpm eval`） |
+| `pnpm check:live --edit`（live，`qwen3.8-flash`，SQLite 隔离库，提示词 `v1.1.1`） | ✅ 通过：规划 2.7s → 构建 49.4s（firstDelta 628ms，tokens 1,093+7,678，产出 `index.html + src/App.tsx + src/index.css + src/main.tsx` 四件套、内联单页 732KB）→ probe → ready；迭代 47.0s（tokens 8,710+7,711）仍保持多文件工程 |
+| `pnpm eval`（live，10 条） | 本轮未重跑（避免消耗额度）；历史记录见 [基线](eval/report-2026-12-21-live-baseline.md) 与 [调优复测](eval/report-2026-12-21-live-tuned.md)，上线前需按新提示词复跑一遍 |
 
 ## 8. 维护规则
 

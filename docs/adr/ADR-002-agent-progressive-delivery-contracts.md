@@ -100,6 +100,7 @@
 
 - `ProjectStatus = planning | awaiting_approval | building | verifying | healing | ready | error`（预留 `racing`）。
 - 迁移：`create → planning`；review 计划完成 → `awaiting_approval`；fast → `building`；`approve/edit → building`；`replan → planning`；`build_done → verifying`；`verify_ok → ready`；静态失败 → `building`（retry=1）或 `error`；运行时错误 → `healing → verifying`；任何失败 / 超时 / 取消 → `error`（有旧版本可保留为 `ready`）。
+- 失败收口不是终点：`error` 项目可经 `POST /api/projects/:id/retry` 用户显式重试（客户端不自动重发）——最新计划 approved / edited → `error → building` 复用计划重放构建；无可用计划（规划失败 / 计划过期）→ `error → planning` 重新走审批门；`action=replan` 强制重新规划。均分配新 `runId`、CAS 唯一写者、按 `runId` 冻结 hold，与首次动作同管线。
 - 任何非终态超时 / 中断必须收敛到 `ready / error`（审批可停 `awaiting_approval`），不允许悬挂。
 
 ### 3.7 策略、错误码与错误信封
@@ -116,7 +117,8 @@
 | `RATE_LIMITED` | 429 + `Retry-After` | 是 | 入口拒绝，无副作用 |
 | `STATE_CONFLICT / IDEMPOTENCY_CONFLICT` | 409 | 否 | 不改状态；返回当前资源 / 冲突说明 |
 | `CONFIRM_EXPIRED` | 409 | 否 | 审批过期，项目转 `error`；可重新发起 |
-| `LLM_* / VALIDATION_FAILED / RETRY_EXHAUSTED` | SSE `error` | 否（不自动重发；修复 ≤1） | 项目 `error` 或保留旧版本 `ready`；配额 / 积分退回；写 runs |
+| `LLM_* / VALIDATION_FAILED` | SSE `error` | 否（不自动重发；修复 ≤1） | 项目 `error` 或保留旧版本 `ready`；配额 / 积分退回；写 runs |
+| `RETRY_EXHAUSTED` | SSE `error` | 是（不自动重发；用户可显式 `/retry`） | 项目 `error`；配额 / 积分退回；写 runs；修复 ≤1 |
 | `HEAL_BUDGET_EXHAUSTED` | SSE `error` + `done` | 否 | 保留旧版本并标注「自检未通过」 |
 | `PROBE_TIMEOUT` | SSE `verify` warning | — | `pass-with-warning`，不阻塞 |
 | `INTERRUPTED / CANCELLED` | 状态接口 / SSE `error` | 否 | reaper 或取消收口；按 `runId` 退回配额 / 积分 |
@@ -126,7 +128,7 @@
 
 - **Store**：唯一写库入口（SQLite / Postgres 双驱动同一接口 + 共享契约测试）；`projects / plans / messages / versions / runs / quotas / idempotency_keys` + ADR-003 的 `jobs / run_events / rate_limits` + ADR-004 的 `wallets / credit_ledger`；表结构见 [立项文档 §2 数据模型](../04-立项文档.md)。
 - **CAS 与迁移**：`casUpdateProject` 匹配 `status + active_run_id`，rowcount=1 才生效；`scripts/migrate.ts` 显式迁移（expand、只增不删、幂等，生产不自动建表）；新查询同时改 SQLite / Postgres / 契约测试。
-- **路由（v1 + 加法）**：`POST /api/projects`、`POST /api/projects/:id/plan`、`POST /api/projects/:id/probe`、`POST /api/projects/:id/messages`、`POST /api/projects/:id/heal`、`POST /api/projects/:id/rollback`、`POST /api/projects/:id/publish`、`GET /api/versions/:id/raw`；ADR-003 追加 `GET /api/projects/:id/events`、`POST /api/projects/:id/cancel`；另含 `PATCH / DELETE /api/projects/:id`、billing、admin、debug、health。
+- **路由（v1 + 加法）**：`POST /api/projects`、`POST /api/projects/:id/plan`、`POST /api/projects/:id/probe`、`POST /api/projects/:id/messages`、`POST /api/projects/:id/heal`、`POST /api/projects/:id/rollback`、`POST /api/projects/:id/publish`、`GET /api/versions/:id/raw`；ADR-003 追加 `GET /api/projects/:id/events`、`POST /api/projects/:id/cancel`；`error` 失败重试追加 `POST /api/projects/:id/retry`（复用计划重新构建，或回到 planning 重规划）；另含 `PATCH / DELETE /api/projects/:id`、billing、admin、debug、health。
 - **审批时序**：事件按 `project → stage(mike) → triage → stage(emma) → plan_draft → done(awaiting_approval) | plan_approved → stage(alex) → delta* → verify(static) → probe_request → verify(probe) → [heal → stage(healer) → delta* → verify(static) → probe_request → verify(probe)] → version → done(ready|error)` 顺序发出。
 - **观测**：`runs` 记录 `run_id / kind / agent / tool / model / prompt_version / tokens / cost_est / duration_ms / ttft_ms / error_code / meta_json`；不存 prompt 全文与密钥；`/admin`、`/debug`、`eval` 读同一份数据。
 

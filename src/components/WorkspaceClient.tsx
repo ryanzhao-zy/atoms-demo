@@ -36,6 +36,7 @@ import type {
 } from '@/lib/types';
 import { TRACE_KIND_LABELS, traceActionLabel } from '@/lib/traces';
 import { AGENT_LABELS } from '@/lib/types';
+import { decideRetry } from '@/lib/agents/retry';
 import { versionRawUrl } from '@/lib/client/preview';
 import { streamProjectEvents } from '@/lib/client/sse';
 import { navigateWithTransition } from '@/lib/client/viewTransition';
@@ -381,6 +382,8 @@ export default function WorkspaceClient({
     return null;
   }, [messages]);
   const canRetryLastEdit = lastResultFailed && project.status === 'ready' && !running && Boolean(lastEditMessage);
+  // error 收口（如构建校验重试耗尽）后的显式重试：与 /retry 服务端共用同一决策函数，保证按钮语义一致
+  const retryDecision = useMemo(() => decideRetry(latestPlan), [latestPlan]);
   const compareFrom = compare ? versionsById[compare.fromId] : undefined;
   const compareTo = compare ? versionsById[compare.toId] : undefined;
 
@@ -440,6 +443,24 @@ export default function WorkspaceClient({
     const err = await runEdit(lastEditMessage.content);
     setRetrying(false);
     if (err) setInput(lastEditMessage.content);
+  }
+
+  /** error 项目显式重试：服务端按 decideRetry 收口（有已批准计划 → 重新构建；否则重新规划） */
+  async function retryFailedBuild(action?: 'replan') {
+    if (retrying || running || project.status !== 'error') return;
+    setRetrying(true);
+    const kind = action === 'replan' ? 'replan' : retryDecision.kind;
+    toast.info(kind === 'build' ? '正在按已批准的计划重新构建…' : '正在重新规划…');
+    await startRun({
+      url: `/api/projects/${projectId}/retry`,
+      body: action === 'replan' ? { action: 'replan' } : {},
+      headers: { 'Idempotency-Key': crypto.randomUUID() },
+      kind: kind === 'build' ? 'build' : 'plan',
+      label: kind === 'build' ? AGENT_LABELS.alex : AGENT_LABELS.emma,
+      agent: kind === 'build' ? 'alex' : 'emma',
+      flow: 'create',
+    });
+    setRetrying(false);
   }
 
   function cancelRun() {
@@ -791,6 +812,47 @@ export default function WorkspaceClient({
                 <BuildSketch agent="healer" kind="heal" text={run.text} elapsedMs={elapsed} />
               )}
 
+              {project.status === 'error' && !running && (
+                <div
+                  data-testid="retry-card"
+                  className="motion-msg-in rounded-2xl border border-err/25 bg-panel p-3.5 shadow-[var(--shadow-card)]"
+                >
+                  <div className="flex items-start gap-2">
+                    <CircleAlert className="mt-0.5 size-3.5 shrink-0 text-err" />
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[13px] font-medium leading-snug text-ink">
+                        {retryDecision.kind === 'build' ? '构建失败，未产出可用版本' : '这次规划没有成功'}
+                      </div>
+                      <div className="mt-0.5 text-[11px] leading-relaxed text-muted">
+                        {retryDecision.kind === 'build'
+                          ? '积分与配额已退回。可以按已批准的计划重新构建一次，也可以让 Emma 换个方案。'
+                          : '积分与配额已退回。可以重新规划一次，或返回首页换个描述。'}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="mt-2.5 flex flex-wrap items-center gap-2 pl-[22px]">
+                    <button
+                      type="button"
+                      disabled={retrying}
+                      onClick={() => void retryFailedBuild()}
+                      className="inline-flex items-center gap-1 rounded-lg border border-accent/35 bg-accent/15 px-2.5 py-1.5 text-[11px] font-medium text-accent transition hover:bg-accent/25 disabled:pointer-events-none disabled:opacity-45"
+                    >
+                      {retrying ? <LoaderCircle className="size-3 animate-spin" /> : <RotateCw className="size-3" />}
+                      {retryDecision.kind === 'build' ? '重试构建' : '重新规划'}
+                    </button>
+                    {retryDecision.kind === 'build' && (
+                      <button
+                        type="button"
+                        disabled={retrying}
+                        onClick={() => void retryFailedBuild('replan')}
+                        className="rounded-lg border border-line-2 bg-panel-2 px-2.5 py-1.5 text-[11px] text-muted transition hover:text-ink disabled:pointer-events-none disabled:opacity-45"
+                      >
+                        换个方案重规划
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
               {runError && (
                 <div className="motion-msg-in flex items-start gap-2 rounded-xl border border-err/30 bg-err/10 px-3 py-2.5 text-xs text-err">
                   <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
@@ -837,7 +899,9 @@ export default function WorkspaceClient({
                 ? '请先在上方确认计划…'
                 : project.status === 'ready'
                   ? '和 Mike 聊聊这个应用，或继续描述修改，例如：把主题换成暗色并加上搜索…'
-                  : '应用处理中，完成后可以继续迭代…'
+                  : project.status === 'error'
+                    ? '这次生成失败了，点击上方「重试构建」再试一次…'
+                    : '应用处理中，完成后可以继续迭代…'
             }
             suggestions={suggestions}
             onSuggestion={handleSuggestion}

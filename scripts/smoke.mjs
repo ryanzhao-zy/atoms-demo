@@ -5,7 +5,7 @@
  * 覆盖：health(live/ready) → 创建(review) → 幂等重放/冲突 → 计划编辑/批准(SSE) → probe(ok) → ready
  *       → 发布 pinned/latest → 迭代注入错误 → probe(error) → 自愈 → probe(ok) → 回滚
  *       → 权限(跨 owner 404 / admin 401/200 / 种子删除 404) → 入参校验 → 种子 Gallery
- *       → 幂等（重放 / 冲突 / 失败请求不占用幂等键）
+ *       → 幂等（重放 / 冲突 / 失败请求不占用幂等键）→ 取消 → error → /retry 失败重试 → ready
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -456,6 +456,103 @@ async function main() {
   );
   assert.ok(d.traces[0].startedAt >= d.traces[1].startedAt, '链路应按开始时间倒序');
   ok('POST /heal（手动修复）：ready → healing → 校验 → probe_request → probe ok → ready');
+
+  // 12d. 失败重试（POST /retry）：构建中取消 → error → 按已批准计划重试构建 → ready；非 error / 不存在守卫
+  const recharge2 = await fetch(`${BASE}/api/billing/recharge`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', cookie },
+    body: JSON.stringify({ code: adminToken(), packageId: 'standard' }),
+  });
+  assert.equal(recharge2.status, 200);
+  const p2Events = await readSSE(
+    await fetch(`${BASE}/api/projects`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', cookie },
+      body: JSON.stringify({
+        prompt: '请使用React生成一个可直接运行的2048小游戏，支持方向键移动、相同数字合并、分数统计和重新开始',
+        mode: 'review',
+      }),
+    }),
+  );
+  const pid2 = p2Events.find((e) => e.type === 'project')?.project?.id;
+  assert.ok(pid2, '应创建第二个项目');
+  const approve2Res = await fetch(`${BASE}/api/projects/${pid2}/plan`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', cookie },
+    body: JSON.stringify({ action: 'approve' }),
+  });
+  assert.equal(approve2Res.status, 200);
+  {
+    const reader = approve2Res.body.getReader();
+    const decoder = new TextDecoder();
+    let buf2 = '';
+    let sawDelta = false;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf2 += decoder.decode(value, { stream: true });
+      let sep2;
+      while ((sep2 = buf2.indexOf('\n\n')) >= 0) {
+        const frame = buf2.slice(0, sep2);
+        buf2 = buf2.slice(sep2 + 2);
+        for (const line of frame.split('\n')) {
+          const t = line.trim();
+          if (!t.startsWith('data:')) continue;
+          const ev = JSON.parse(t.slice(5).trim());
+          if (ev.type === 'delta' && !sawDelta) {
+            sawDelta = true;
+            const cancelRes = await fetch(`${BASE}/api/projects/${pid2}/cancel`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', cookie },
+              body: '{}',
+            });
+            assert.equal(cancelRes.status, 200);
+          }
+        }
+      }
+    }
+    assert.ok(sawDelta, '取消前应已进入构建流（收到 delta）');
+  }
+  const d2 = await (await fetch(`${BASE}/api/projects/${pid2}`)).json();
+  assert.equal(d2.project.status, 'error', '构建被取消且无版本时应收敛为 error');
+  assert.equal(d2.project.currentVersionId, null);
+  const retryEvents = await readSSE(
+    await fetch(`${BASE}/api/projects/${pid2}/retry`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', cookie, 'Idempotency-Key': `retry-${Date.now()}` },
+      body: JSON.stringify({}),
+    }),
+  );
+  assert.ok(
+    retryEvents.some((e) => e.type === 'stage' && e.agent === 'alex' && e.status === 'start'),
+    '重试应复用已批准计划重新走 Alex 构建',
+  );
+  const retryProbe = retryEvents.find((e) => e.type === 'probe_request');
+  assert.ok(retryProbe?.versionId, '重试构建通过后应要求探测');
+  assert.ok(retryEvents.some((e) => e.type === 'done' && e.status === 'verifying'));
+  const retryProbeEvents = await readSSE(
+    await fetch(`${BASE}/api/projects/${pid2}/probe`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', cookie },
+      body: JSON.stringify({ versionId: retryProbe.versionId, ok: true, issues: [] }),
+    }),
+  );
+  assert.ok(retryProbeEvents.some((e) => e.type === 'done' && e.status === 'ready'));
+  const badRetry = await fetch(`${BASE}/api/projects/${pid2}/retry`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', cookie },
+    body: '{}',
+  });
+  assert.equal(badRetry.status, 409);
+  assert.equal((await badRetry.json()).error.code, 'STATE_CONFLICT');
+  const ghostRetry = await fetch(`${BASE}/api/projects/does-not-exist/retry`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', cookie },
+    body: '{}',
+  });
+  assert.equal(ghostRetry.status, 404);
+  assert.equal((await ghostRetry.json()).error.code, 'NOT_FOUND');
+  ok('POST /retry（失败重试）：取消→error→按计划重试→probe→ready；非 error 409 / 不存在 404');
 
   // 13. 管理接口与权限
   const noToken = await fetch(`${BASE}/api/admin/runs`);

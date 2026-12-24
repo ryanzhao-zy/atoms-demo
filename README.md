@@ -1,6 +1,6 @@
 # Nucleus v1.0 · 可信主链路（Golden Path）
 
-> Atoms 风格 AI 应用生成原型：一句话想法 → Mike 分诊 → Emma/Bob 计划 → **人工确认计划** → Alex 构建 → 确定性校验 + 运行时探测 → 失败自愈 → 预览 / 迭代 / 回滚 → 发布 → 可观测闭环。
+> Atoms 风格 AI 应用生成原型：一句话想法 → Mike 分诊 → Emma/Bob 计划 → **人工确认计划** → Alex 构建 → 确定性校验 + 运行时探测 → 失败自愈 → 预览 / 迭代 / 回滚 → 发布 → 可观测闭环；构建失败停在 `error` 后可 **一键重试**（复用已批准计划 / 重新规划）。
 >
 > 线上地址：<https://nucleus-atoms-demo.onrender.com>（Render 免费版 · Singapore · Neon Postgres；当前 `llm=mock`；免费实例 15 分钟无访问会休眠，已配 GitHub Actions keep-alive 每 10 分钟探活 `/api/health/live`，偶发冷启动仍需 30–60s 唤醒）
 
@@ -55,6 +55,7 @@ pnpm dev                        # http://localhost:3000
 | `POST /api/projects/:id/messages` `{content}` / `/heal` | 对话迭代 / 手动修复（每版本 ≤1 次熔断） |
 | `POST /api/projects/:id/rollback` `{versionId}` / `/publish` `{mode, versionId?}` | 回滚当前版本 / 切换 `latest\|pinned` 发布 |
 | `GET /api/projects/:id/events` / `POST .../cancel` | SSE 断线续传（`Last-Event-ID` / `after` / `run`）/ 显式取消当前 run |
+| `POST /api/projects/:id/retry` `{action?: replan}` | `error` 项目显式重试：有已批准计划 → 重放构建；否则回到重新规划；`action=replan` 强制重规划（SSE，新 `runId` 冻结积分） |
 | `PATCH /api/projects/:id` `{title}` / `DELETE /api/projects/:id` | 重命名（owner、1–60 字符、处理中 409）/ 删除项目及级联数据 |
 | `GET /api/versions/:id/raw?bridge=1\|0&perf=1\|0` | 版本 HTML（预览 / 源码 / 下载）；缓存 + `ETag`/304 |
 | `GET /api/billing/summary` / `POST /api/billing/recharge` | 余额与流水 / Mock 充值 |
@@ -69,8 +70,8 @@ SSE 事件封套 `{v:1, ts, type, …}`：`project` `stage` `triage` `plan_draft
 | 检查 | 结果 |
 |---|---|
 | `pnpm typecheck` / `pnpm lint` / `pnpm format:check` / `pnpm build` | ✅（lint 0 errors，保留既有 `set-state-in-effect` warnings） |
-| `pnpm golden`（36 项确定性黄金集） / `pnpm test`（146 项） | ✅ 全过（含仓储双驱动契约、基础设施 10、计费 6、埋点 3） |
-| `pnpm smoke`（26 项，SQLite 与 Postgres/PGlite 两端） / `pnpm e2e`（25 项，本机 Chrome/Edge） | ✅ 全过 |
+| `pnpm golden`（36 项确定性黄金集） / `pnpm test`（154 项） | ✅ 全过（含仓储双驱动契约、基础设施 10、计费 6、埋点 3） |
+| `pnpm smoke`（27 项，SQLite 与 Postgres/PGlite 两端） / `pnpm e2e`（25 项，本机 Chrome/Edge） | ✅ 全过 |
 | `pnpm check:multifile`（多文件 React 产物验收 10 项，`MOCK_PROJECT_FILES=1` 独立实例） | ✅ 全过（四件套契约、esbuild 内联无外链、edit / heal 保持多文件、发布可用） |
 | `pnpm perf:api`（核心接口压测，9 场景 / 784 请求，mock 实例） | ✅ 全过（健康 / raw 缓存 / 详情 / 事件回放 / admin / debug / probe 409） |
 | `pnpm perf:web`（Web 端性能验收，8 项检查，本机 Chrome/Edge） | ✅ 全过（首页 / 工作台 TTFB·FCP·LCP·CLS、长任务、rAF、交互、390px、reduced-motion） |

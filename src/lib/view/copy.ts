@@ -30,11 +30,11 @@ const ERROR_COPY: Record<string, ErrorCopy> = {
   },
   VALIDATION_FAILED: {
     title: '产物没有通过校验',
-    hint: '已自动尝试修复一次仍不合格。可以点「重试」，或调整需求后重新规划。',
+    hint: '已自动尝试修复一次仍不合格。可用「重试构建」再试一次，或调整需求后重新规划。',
   },
   RETRY_EXHAUSTED: {
     title: '重试次数用完了',
-    hint: '这次生成没有通过契约校验。点「重试」再来一次，或换个更具体的描述。',
+    hint: '这次生成没有通过契约校验，积分与配额已退回。点「重试构建」再来一次，或换个更具体的描述。',
   },
   PROBE_RUNTIME_ERROR: {
     title: '应用跑起来有报错',

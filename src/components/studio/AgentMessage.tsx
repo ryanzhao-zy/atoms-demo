@@ -241,7 +241,11 @@ export function EmptyConversationNote({ error }: { error: boolean }) {
   return (
     <div className="animate-fade-up flex items-center justify-center gap-2 rounded-2xl border border-dashed border-line-2 bg-panel/40 px-4 py-6 text-center text-xs leading-relaxed text-muted">
       {!error && <Sparkles className="size-3.5 shrink-0 text-accent" />}
-      <span>{error ? '本次生成失败，可返回首页重试。' : '小队正在集合，第一份方案马上出现在这里…'}</span>
+      <span>
+        {error
+          ? '本次生成失败，可以点击「重试构建」再来一次，或返回首页重新发起。'
+          : '小队正在集合，第一份方案马上出现在这里…'}
+      </span>
     </div>
   );
 }
