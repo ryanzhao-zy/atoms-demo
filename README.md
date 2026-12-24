@@ -72,7 +72,7 @@ SSE 事件封套 `{v:1, ts, type, …}`：`project` `stage` `triage` `plan_draft
 | 检查 | 结果 |
 |---|---|
 | `pnpm typecheck` / `pnpm lint` / `pnpm format:check` / `pnpm build` | ✅（lint 0 errors，保留既有 `set-state-in-effect` warnings） |
-| `pnpm golden`（36 项确定性黄金集） / `pnpm test`（185 项） | ✅ 全过（含仓储双驱动契约、基础设施 10、计费 6、埋点 3） |
+| `pnpm golden`（36 项确定性黄金集） / `pnpm test`（186 项） | ✅ 全过（含仓储双驱动契约、基础设施 10、计费 6、埋点 3） |
 | `pnpm smoke`（27 项，SQLite 与 Postgres/PGlite 两端） / `pnpm e2e`（25 项，本机 Chrome/Edge） | ✅ 全过 |
 | `pnpm check:multifile`（多文件 React 产物验收 10 项，`MOCK_PROJECT_FILES=1` 独立实例） | ✅ 全过（四件套契约、esbuild 内联无外链、edit / heal 保持多文件、发布可用） |
 | `pnpm perf:api`（核心接口压测，9 场景 / 784 请求，mock 实例） | ✅ 全过（健康 / raw 缓存 / 详情 / 事件回放 / admin / debug / probe 409） |

@@ -21,7 +21,7 @@ pnpm typecheck
 pnpm lint          # ESLint（Next core-web-vitals + TypeScript + React Hooks）
 pnpm format:check  # Prettier 格式校验（pnpm format 自动修复）
 pnpm golden        # 黄金集 36 项（契约 fixtures 25 + 编排场景 7 + 幂等 4；确定性、无需服务；用例表见 docs/06-golden-test-cases.md）
-pnpm test          # 单测 185 项（含黄金集 36 项 + 基础设施单测 10 项 + 商业化计费 6 项 + 埋点 3 项；契约 / 校验 / SQLite+Postgres 仓储 / orchestrator / 调试工具台含 trace / Web 性能调试 / Agent 体验视图层 / 队列 worker / billing / analytics）
+pnpm test          # 单测 186 项（含黄金集 36 项 + 基础设施单测 10 项 + 商业化计费 6 项 + 埋点 3 项；契约 / 校验 / SQLite+Postgres 仓储 / orchestrator / 调试工具台含 trace / Web 性能调试 / Agent 体验视图层 / 队列 worker / billing / analytics）
 pnpm smoke         # HTTP 冒烟 27 项（v1.0 主链路：计费准入 402 / 充值码 / 审批门 / 幂等 / probe / 自愈 / 手动修复 / 失败重试 /retry / 发布 / 权限 / 消费 token 动作 PV·UV 报告 / 项目重命名与删除 / SSE 事件回放）
 pnpm check:multifile # 多文件产物验收 10 项（需以 MOCK_PROJECT_FILES=1 起独立实例并指定独立 DATABASE_PATH，默认打 3000 可用 BASE_URL 覆盖；CI 在 3001 独立 db 上跑）
 pnpm perf:api      # 核心接口压测（mock 实例；9 场景 / 784 请求，P95 与错误率门禁；CI 验收流程已接入）
