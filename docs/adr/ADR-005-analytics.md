@@ -65,7 +65,7 @@
 
 ## 2. 契约与配置增量（全部为加法）
 
-- 表：`analytics_events`（`MIGRATION_VERSION = '004_analytics'`，5 列极简结构）。
+- 表：`analytics_events`（本 ADR 引入时 `MIGRATION_VERSION = '004_analytics'`，5 列极简结构；当前迁移头已是 `005_multi_file`，见 ADR-002 产物层增量）。
 - 新增接口：`GET /api/admin/analytics`；`/admin` 增加 Token 消耗动作 PV / UV 表。
 - 环境变量：`ANALYTICS_TZ_OFFSET_MINUTES`（默认 480）、`ANALYTICS_RETENTION_DAYS`（默认 180）；见 `.env.example`。
 - 新增内部动作常量：`TOKEN_ACTIONS = ['planning', 'build', 'replan', 'edit', 'heal']`。

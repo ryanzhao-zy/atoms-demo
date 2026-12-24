@@ -75,7 +75,7 @@ SSE 事件封套 `{v:1, ts, type, …}`：`project` `stage` `triage` `plan_draft
 | `pnpm check:multifile`（多文件 React 产物验收 10 项，`MOCK_PROJECT_FILES=1` 独立实例） | ✅ 全过（四件套契约、esbuild 内联无外链、edit / heal 保持多文件、发布可用） |
 | `pnpm perf:api`（核心接口压测，9 场景 / 784 请求，mock 实例） | ✅ 全过（健康 / raw 缓存 / 详情 / 事件回放 / admin / debug / probe 409） |
 | `pnpm perf:web`（Web 端性能验收，8 项检查，本机 Chrome/Edge） | ✅ 全过（首页 / 工作台 TTFB·FCP·LCP·CLS、长任务、rAF、交互、390px、reduced-motion） |
-| `pnpm check:live --edit` / `pnpm eval`（live，10 条） | ✅ `qwen3.8-flash`：规划 3.2s、构建 45.0s / 6,417 tokens / 436 行；eval 可运行率 10/10，调优后 dashboard/todo/ledger 3/3 一次通过（[基线](docs/eval/report-2026-12-21-live-baseline.md) · [复测](docs/eval/report-2026-12-21-live-tuned.md)） |
+| `pnpm check:live --edit` / `pnpm eval`（live，10 条） | ✅ `qwen3.8-flash`：`v1.1.1` 多文件提示词已复跑 `check:live --edit`（规划 2.7s、构建 49.4s / 8,772 tokens / React 四件套、迭代 47.0s 保持多文件）；历史 eval 可运行率 10/10，调优后 dashboard/todo/ledger 3/3 一次通过（[基线](docs/eval/report-2026-12-21-live-baseline.md) · [复测](docs/eval/report-2026-12-21-live-tuned.md)），10 条评测待按新提示词复跑 |
 
 测试分层、门禁与评测命令见 [06 黄金集与验证](docs/06-golden-test-cases.md)；`pnpm eval --only dashboard` 可抽测单条，报告落 `docs/eval/`。
 
