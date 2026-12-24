@@ -25,6 +25,7 @@
 | [低内存崩溃复现](10-低内存崩溃复现.md) | 两层低内存模拟（V8 逻辑上限 / renderer OOM 强杀）、PerfConsole 实测取证与工具盲区、证据归档 |
 | [产品体验专项](11-产品体验专项.md) | 上线前体验验收：关键任务脚本、异常 / 边界态、小样本可用性测试、体验问题分级与出口 |
 | [体验教程（带截图）](12-体验教程.md) | 从首页、充值、计划审批、构建、统一对话、自愈到 traceId、运维台、性能调试、发布与移动端的逐步截图教程 |
+| [能力边界与免责声明](13-能力边界与免责声明.md) | 对外可直接引用：范围边界、技术栈限制（Vue 等）、审核覆盖范围与不保证项、演示服务无 SLA、数据隐私与责任限制 |
 | [ADR-001 设计模式](adr/ADR-001-agent-design-pattern.md) | 为什么选受约束的多 Agent，以及不采用的方案 |
 | [ADR-002 契约冻结](adr/ADR-002-agent-progressive-delivery-contracts.md) | Agent / 工具 / 产物 / SSE / 状态机 / 错误码 / 存储契约 |
 | [ADR-003 基础设施](adr/ADR-003-infrastructure-hardening.md) | 队列与 worker、SSE 续传、DB 限流、APM、缓存与读副本 |
