@@ -1,7 +1,7 @@
 # Nucleus（Atoms 风格 AI 应用生成原型）工程约定
 
 ## 项目定位
-v1.0（可信主链路）：Mike 分诊 → Emma/Bob 计划 → 计划审批门 → Alex 构建 → 确定性校验 + 客户端运行时探测 → Healer 自愈 → 预览 / 迭代 / 回滚 / 发布 → runs 可观测。
+v1.0（可信主链路）：Mike 分诊 → Emma/Bob 计划 → 计划审批门 → Alex 构建 → 确定性校验 + 服务端沙箱运行验收（ADR-006）+ 客户端运行时 / 布局几何探测 → Healer 自愈 → 预览 / 迭代 / 回滚 / 发布 → runs 可观测。
 契约与架构见 `docs/04-立项文档.md`、`docs/05-agent-architecture.md`、`docs/adr/ADR-001/002`。
 
 ## 技术栈（与本地参考工程对齐）

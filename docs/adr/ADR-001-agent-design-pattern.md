@@ -50,7 +50,7 @@ Atoms 的可见形态是「分层多 Agent 团队（Lead 驱动、专家按需�
 
 | 版本 | 变化 |
 |---|---|
-| v1.0（本期） | 6 角色 + 5 工具 + HITL + 验证 / 修复 + runs / eval；基础设施（队列 / worker / SSE 续传）与商业化 Phase 1 见 ADR-003 / ADR-004 |
-| v1.1 | Race-lite（N=2）+ Visual Editor（`element.edit`）+ 步骤账本 / 断点续跑 |
-| v1.2 | `cloud.data.*` / `cloud.deploy.*` 工具、Cloud Lite 数据集合、商业化 Phase 2（Stripe）、worker 池 / Redis 限流 |
+| v1.0（本期） | 6 角色 + 5 工具 + HITL + 验证 / 修复 + 服务端沙箱运行验收（ADR-006，浏览器级）+ runs / eval；基础设施（队列 / worker / SSE 续传）与商业化 Phase 1 见 ADR-003 / ADR-004 |
+| v1.1 | Race-lite（N=2）+ Visual Editor（`element.edit`）+ 步骤账本 / 断点续跑 + 自托管 verify worker（沙箱权威结论上线可用） |
+| v1.2 | `cloud.data.*` / `cloud.deploy.*` 工具、Cloud Lite 数据集合、商业化 Phase 2（Stripe）、worker 池 / Redis 限流、容器级沙箱驱动（ADR-006） |
 | v2.0 | 增长专家（`iris / sarah / adrian / david`）、多模态、Alex 工具升级为真实工作区（文件系统 / 终端 / 构建 / 部署） |

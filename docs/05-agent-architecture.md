@@ -103,4 +103,4 @@
 
 ## 8. 演进
 
-演进沿用同一架构，只加角色、工具与节点：Race-lite / Visual Editor / 步骤账本（v1.1）、Cloud 工具与商业化 Phase 2（v1.2）、增长专家与多模态（v2.0）。版本路线见 [立项文档 §6](04-立项文档.md)。
+演进沿用同一架构，只加角色、工具与节点：Race-lite / Visual Editor / 步骤账本 / 自托管 verify worker 与沙箱自愈联动（v1.1）、Cloud 工具与商业化 Phase 2 / 容器级沙箱驱动（v1.2）、增长专家与多模态（v2.0）。版本路线见 [立项文档 §6](04-立项文档.md)，沙箱边界见 [ADR-006](adr/ADR-006-server-runtime-verification.md)。

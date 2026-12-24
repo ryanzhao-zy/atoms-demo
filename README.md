@@ -1,6 +1,6 @@
 # Nucleus v1.0 · 可信主链路（Golden Path）
 
-> Atoms 风格 AI 应用生成原型：一句话想法 → Mike 分诊 → Emma/Bob 计划 → **人工确认计划** → Alex 构建 → 确定性校验 + 运行时 / **布局几何**探测 → 失败自愈 → 预览 / 迭代 / 回滚 → 发布 → 可观测闭环；构建失败停在 `error` 后可 **一键重试**（复用已批准计划 / 重新规划）。
+> Atoms 风格 AI 应用生成原型：一句话想法 → Mike 分诊 → Emma/Bob 计划 → **人工确认计划** → Alex 构建 → 确定性校验 + **后端沙箱执行** + 运行时 / 布局几何探测 → 失败自愈 → 预览 / 迭代 / 回滚 → 发布 → 可观测闭环；构建失败停在 `error` 后可 **一键重试**（复用已批准计划 / 重新规划）。
 >
 > 线上地址：<https://nucleus-atoms-demo.onrender.com>（Render 免费版 · Singapore · Neon Postgres；当前 `llm=mock`；免费实例 15 分钟无访问会休眠，已配 GitHub Actions keep-alive 每 10 分钟探活 `/api/health/live`，偶发冷启动仍需 30–60s 唤醒）
 
@@ -95,6 +95,7 @@ SSE 事件封套 `{v:1, ts, type, …}`：`project` `stage` `triage` `plan_draft
 - 计费仅 Phase 1 Mock 充值（无真实支付 / 订阅 / 发票 / 订单表）；每日次数配额与积分余额并存。
 - 埋点精简为服务端动作统计：只记录 5 类消费 token 动作的 PV / UV（无页面浏览 / 漏斗 / 第三方分析）；UV 为匿名 owner cookie 口径；种子项目不计入，动作被接受即计数（取消 / 失败不扣回）。
 - 执行侧为 at-least-once 租约重领；缺步骤账本 / exactly-once / worker 池 / Redis 限流；缓存为进程内，只读副本仅报表与 Gallery 弱一致读。
+- 后端沙箱验收是**浏览器级**隔离（headless Chrome/Edge + 请求拦截 + 超时），不是容器 / 内核级；默认档 `mock` 只做静态推断并标「未后端验收」，线上免费实例无浏览器环境，要拿权威结论需自托管 verify worker（见 [ADR-006](docs/adr/ADR-006-server-runtime-verification.md)）。
 - 线上 `NEXT_PUBLIC_PREVIEW_ORIGIN` 未配、`LLM_API_KEY` 未填；CI 已接入核心接口压测与 Web 端性能验收基线（`pnpm perf:api` / `pnpm perf:web`），更大负载压测与完整端侧验收待上线收尾阶段执行（方案见 [上线收尾与性能专项](docs/09-上线收尾与性能专项.md)）；产品体验专项（任务走查 / 异常边界态 / 小样本可用性测试）待上线前执行（方案见 [产品体验专项](docs/11-产品体验专项.md)）；Race Mode、Visual Editor、Cloud Lite、Discover / Remix 留待后续。
 
 ## 免责声明
