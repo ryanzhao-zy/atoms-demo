@@ -1,12 +1,22 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { Check, Code2, Copy, Download, FileCode2, FolderTree, X } from 'lucide-react';
+import { Check, Code2, Copy, Download, FileCode2, FolderTree, Package, X } from 'lucide-react';
 import type { VersionMetaDTO } from '@/lib/types';
 import { copyToClipboard } from '@/lib/client-utils';
+import { buildProjectPackage, projectZipName } from '@/lib/project-package';
+import { createZipBlob } from '@/lib/zip';
 
-/** 源码弹窗：多文件工程展示文件树，单文件 HTML 展示整篇；均支持复制 / 下载 */
-export function CodeModal({ version, onClose }: { version: VersionMetaDTO; onClose: () => void }) {
+/** 源码弹窗：多文件工程展示文件树，单文件 HTML 展示整篇；均支持复制 / 下载（工程可导出 zip 工程包） */
+export function CodeModal({
+  version,
+  title,
+  onClose,
+}: {
+  version: VersionMetaDTO;
+  title?: string;
+  onClose: () => void;
+}) {
   const [files, setFiles] = useState<Record<string, string> | null | undefined>(undefined);
   const [raw, setRaw] = useState<string | null>(null);
   const [active, setActive] = useState<string | null>(null);
@@ -67,14 +77,28 @@ export function CodeModal({ version, onClose }: { version: VersionMetaDTO; onClo
 
   function download() {
     if (!shown) return;
-    const target = shown;
     const name =
       isProject && active ? active.split('/').pop()! : `nucleus-v${version.number}${isProject ? '.txt' : '.html'}`;
-    const blob = new Blob([target], { type: 'text/plain;charset=utf-8' });
+    saveBlob(new Blob([shown], { type: 'text/plain;charset=utf-8' }), name);
+  }
+
+  /** 导出工程包：源码 + package.json / vite 配置 / README / preview.html，解压即可 npm install && npm run dev */
+  function downloadPackage() {
+    if (!files) return;
+    const entries = buildProjectPackage({
+      files,
+      html: raw,
+      title: title || `nucleus-v${version.number}`,
+      version: version.number,
+    });
+    saveBlob(createZipBlob(entries, new Date()), projectZipName(title || 'nucleus-app', version.number));
+  }
+
+  function saveBlob(blob: Blob, filename: string) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = name;
+    a.download = filename;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -110,6 +134,17 @@ export function CodeModal({ version, onClose }: { version: VersionMetaDTO; onClo
               {copied ? <Check className="size-3.5 text-ok" /> : <Copy className="size-3.5" />}
               {copied ? '已复制' : '复制'}
             </button>
+            {isProject && (
+              <button
+                type="button"
+                onClick={downloadPackage}
+                title="含 package.json / vite 配置 / README / preview.html，解压后 npm install && npm run dev"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-accent/40 bg-accent/10 px-2.5 py-1.5 text-xs text-accent-2 transition hover:bg-accent/20"
+              >
+                <Package className="size-3.5" />
+                下载工程包
+              </button>
+            )}
             <button
               type="button"
               disabled={!shown}
@@ -117,7 +152,7 @@ export function CodeModal({ version, onClose }: { version: VersionMetaDTO; onClo
               className="inline-flex items-center gap-1.5 rounded-lg border border-line-2 bg-panel-2 px-2.5 py-1.5 text-xs text-muted transition hover:text-ink disabled:opacity-40"
             >
               <Download className="size-3.5" />
-              {isProject ? '下载文件' : '下载 HTML'}
+              {isProject ? '下载当前文件' : '下载 HTML'}
             </button>
             <button
               type="button"
@@ -136,6 +171,9 @@ export function CodeModal({ version, onClose }: { version: VersionMetaDTO; onClo
                 <FolderTree className="size-3.5" />
                 文件
               </div>
+              <p className="px-1.5 pb-2 text-[10.5px] leading-relaxed text-dim">
+                导出工程包会另附 package.json / vite 配置 / README / preview.html
+              </p>
               {tree.map((name) => (
                 <button
                   key={name}

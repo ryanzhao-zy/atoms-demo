@@ -29,6 +29,7 @@ export const TRACE_KIND_LABELS: Record<RunKind, string> = {
   retry: '重试',
   intent: '意图判断',
   chat: '项目问答',
+  refine: '诉求提炼',
 };
 
 /** 一次用户动作的短标签（按出现的 kind 推断主动作） */

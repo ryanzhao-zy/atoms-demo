@@ -22,7 +22,7 @@ export type VersionKind = 'initial' | 'edit' | 'heal';
 export type PublishMode = 'latest' | 'pinned';
 export type PlanStatus = 'draft' | 'approved' | 'edited' | 'superseded' | 'expired';
 export type RunKind =
-  'triage' | 'plan' | 'build' | 'edit' | 'heal' | 'validate' | 'probe' | 'retry' | 'intent' | 'chat';
+  'triage' | 'plan' | 'build' | 'edit' | 'heal' | 'validate' | 'probe' | 'retry' | 'intent' | 'chat' | 'refine';
 export type RunStatus = 'succeeded' | 'failed' | 'cancelled';
 
 export type ErrorCode =

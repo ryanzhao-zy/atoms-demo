@@ -130,6 +130,7 @@
 - **CAS 与迁移**：`casUpdateProject` 匹配 `status + active_run_id`，rowcount=1 才生效；`scripts/migrate.ts` 显式迁移（expand、只增不删、幂等，生产不自动建表）；新查询同时改 SQLite / Postgres / 契约测试。
 - **路由（v1 + 加法）**：`POST /api/projects`、`POST /api/projects/:id/plan`、`POST /api/projects/:id/probe`、`POST /api/projects/:id/messages`、`POST /api/projects/:id/heal`、`POST /api/projects/:id/rollback`、`POST /api/projects/:id/publish`、`GET /api/versions/:id/raw`；ADR-003 追加 `GET /api/projects/:id/events`、`POST /api/projects/:id/cancel`；`error` 失败重试追加 `POST /api/projects/:id/retry`（复用计划重新构建，或回到 planning 重规划）；另含 `PATCH / DELETE /api/projects/:id`、billing、admin、debug、health。
 - **审批时序**：事件按 `project → stage(mike) → triage → stage(emma) → plan_draft → done(awaiting_approval) | plan_approved → stage(alex) → delta* → verify(static) → probe_request → verify(probe) → [heal → stage(healer) → delta* → verify(static) → probe_request → verify(probe)] → version → done(ready|error)` 顺序发出。
+- **迭代链路 · 诉求提炼（v1.1.2 加法，不改事件协议）**：`/messages` 判为 edit 后，`runEdit` 先跑一步 **Mike 诉求提炼**（内部步骤，`runs.kind=refine`，fast 模型）：输入用户反馈原话 + 项目 / 计划 / 当前版本摘要，输出 1–3 行具体改动指令；提炼失败或判定「无明确改动诉求」则回退原话，不阻塞迭代。原话 + 提炼结果一并进入 Editor 上下文。SSE 无新事件类型；refine span 只读不可重放，trace 里 `refine.meta.instruction`（原话）→ `edit.meta.refinedRequirement`（提炼）两级留痕。
 - **观测**：`runs` 记录 `run_id / kind / agent / tool / model / prompt_version / tokens / cost_est / duration_ms / ttft_ms / error_code / meta_json`；不存 prompt 全文与密钥；`/admin`、`/debug`、`eval` 读同一份数据。
 
 ## 4. 不锁的内容

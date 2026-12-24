@@ -159,6 +159,13 @@ export function createMockProvider(options: MockProviderOptions = {}): LLMProvid
       output = JSON.stringify({ intent: heuristicIntent(lastUser) });
     } else if (req.purpose === 'chat') {
       output = buildMockChatReply(lastUser);
+    } else if (req.purpose === 'refine') {
+      // 与真实 Mike 提炼同构：输出 1 行「- 」开头的具体改动指令（从反馈原文派生）
+      const feedback =
+        /用户的迭代反馈原文：([\s\S]*?)\n\n/.exec(lastUser)?.[1]?.trim() ||
+        extractMockQuestion(lastUser).split('\n\n')[0]?.trim() ||
+        lastUser;
+      output = `- 定位并修复反馈所述现象：${feedback.slice(0, 48)}；保持其他功能不变，自检 390px 窄屏布局对齐`;
     } else if (req.purpose === 'triage') {
       output = JSON.stringify(buildMockTriage(lastUser.replace(/^用户需求：/, '')), null, 2);
     } else if (req.purpose === 'plan') {

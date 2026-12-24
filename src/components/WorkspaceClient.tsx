@@ -1269,7 +1269,9 @@ export default function WorkspaceClient({
           </div>,
           document.body,
         )}
-      {codeOpen && previewVersion && <CodeModal version={previewVersion} onClose={() => setCodeOpen(false)} />}
+      {codeOpen && previewVersion && (
+        <CodeModal version={previewVersion} title={project.title} onClose={() => setCodeOpen(false)} />
+      )}
       {compare && compareFrom && compareTo && (
         <VersionCompareModal
           fromVersion={compareFrom}

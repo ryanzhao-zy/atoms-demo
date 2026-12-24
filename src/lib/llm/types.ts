@@ -4,7 +4,17 @@ export interface ChatMessage {
 }
 
 export type ChatPurpose =
-  'triage' | 'plan' | 'blueprint' | 'build' | 'edit' | 'heal' | 'intent' | 'chat' | 'home_intent' | 'home_chat';
+  | 'triage'
+  | 'plan'
+  | 'blueprint'
+  | 'build'
+  | 'edit'
+  | 'heal'
+  | 'intent'
+  | 'chat'
+  | 'home_intent'
+  | 'home_chat'
+  | 'refine';
 
 export type ChatChunk =
   { type: 'text'; text: string } | { type: 'usage'; promptTokens: number; completionTokens: number };

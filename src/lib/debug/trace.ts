@@ -103,8 +103,8 @@ function buildReplay(
       blockedReason: run.tool ? '工具 / 校验步骤为只读记录，不支持重放' : '非模型调用步骤，不支持重放',
     };
   }
-  if (run.kind === 'intent' || run.kind === 'chat') {
-    return { replay: null, blockedReason: '项目对话步骤为只读问答，暂不支持重放' };
+  if (run.kind === 'intent' || run.kind === 'chat' || run.kind === 'refine') {
+    return { replay: null, blockedReason: '意图判断 / 问答 / 诉求提炼为内部预处理步骤，不支持重放' };
   }
   const agent = run.agent;
   if (!isDebugAgentKey(agent)) {

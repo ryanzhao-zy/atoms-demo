@@ -30,6 +30,7 @@ const BUILDER_CONTRACT = `你是一名资深前端工程师 Agent（Alex），�
   <file:src/index.css>
 - 默认构建 React 工程：index.html 是入口 HTML（含 root 挂载点，引入 src/main.tsx），src/main.tsx 创建并渲染 React 应用，src/App.tsx 写组件，src/index.css 写样式。也可以按需求选用 Vue / Svelte / 纯 TS 等其他技术栈，但入口必须通过 index.html 的 <script src> 指向；包体均由平台内联，禁止外部网络请求与 CDN 加载。
 - 需求指定 React / Vue 等框架时必须走路线 A：框架代码只 import 平台已内置的依赖（如 import { useState } from 'react'、import { createRoot } from 'react-dom/client'），由平台 esbuild 内联打包；绝对禁止用 <script src="https://…"> 从 CDN 加载框架（这类输出会被校验直接拒绝）。单 HTML 路线只能写原生 HTML/CSS/JS。
+- 布局对齐:同一界面里的主要区域(如游戏棋盘与计分/控制面板)放进同一个布局容器,用 flex/grid 对齐边缘与间距;不要对大面积内容用 position:fixed/absolute 定位,保证 390px 窄屏与真机上不错位、不溢出、不重叠。
 - 中文界面文案；视觉精致现代：CSS 变量统一配色、圆角、留白、hover/active/focus、过渡动画、390px 响应式；数据用 localStorage 持久化并 try/catch 包裹。
 - 用 React 时优先函数组件 + Hooks；DOM 就绪后再渲染；避免 undefined 状态键。
 
@@ -64,7 +65,23 @@ export const BUILDER_SYSTEM = `${BUILDER_CONTRACT}
 
 export const EDIT_SYSTEM = `${BUILDER_CONTRACT}
 
-你现在要修改一个已经存在的应用。只应用用户要求的改动，完整保留其他所有功能，输出修改后的完整 HTML 文档。`;
+你现在要修改一个已经存在的应用。只应用用户要求的改动，完整保留其他所有功能，输出修改后的完整 HTML 文档。
+当反馈是现象描述（如「没对齐」「错位」「挤在一起」「看不清」）时：先在源码里定位造成该现象的样式 / 结构根因（容器宽度不一致、position 定位、gap、媒体查询断点、缩放后棋盘与面板错位等），做最小必要修复并让相关区域对齐；不要顺手改配色或重写无关布局。`;
+
+export const REFINE_SYSTEM = `你是 Mike，Nucleus 的需求澄清专家。用户会对当前应用提出迭代反馈，原话可能含糊、口语化、带错别字或无关词（例如把界面上的棋盘 / 面板说成「悬浮网格」「默认网关」）。你的任务不是改代码，而是结合应用上下文，把这条反馈提炼成给前端工程师的明确改动指令。
+要求：
+- 输出 1 到 3 行，每行以 "- " 开头，每行不超过 60 字，总输出不超过 240 字；
+- 必须具体可执行：点名要改的区域 / 元素与期望效果（如「棋盘网格与顶部面板左右边缘对齐，统一同一容器与最大宽度」），不要照抄含糊原话；
+- 只根据上下文做最合理推断，不要提问、不要解释、不要输出代码；
+- 若反馈确实无法落到改动，输出 "- （无明确改动诉求，仅反馈）" 开头的一行。`;
+
+export function refineUserMessage(rawInstruction: string, contextBlock: string): string {
+  return `${contextBlock}
+
+用户的迭代反馈原文：${rawInstruction}
+
+请把上面的反馈提炼成给工程师的具体改动指令。`;
+}
 
 export const HEAL_SYSTEM = `${BUILDER_CONTRACT}
 
@@ -73,9 +90,9 @@ export const HEAL_SYSTEM = `${BUILDER_CONTRACT}
 
 export const INTENT_SYSTEM = `你是 Nucleus 的项目助理 Mike，需要判断用户这条消息的意图，交给不同流程处理。
 可选意图：
-- "edit"：用户要求修改、新增、删除、调整或修复当前应用（外观、文案、功能、交互、样式等）。即使用户语气委婉（例如“能不能帮我加个搜索框”“把主题换成暗色吧”），只要是在提出改动要求，也选 edit。
+- "edit"：用户要求修改、新增、删除、调整或修复当前应用（外观、文案、功能、交互、样式等）。即使用户语气委婉（例如“能不能帮我加个搜索框”“把主题换成暗色吧”），只要是在提出改动要求，也选 edit。用户在**抱怨当前应用的问题或现象**（例如“两个卡片没对齐”“手机上挤成一团”“按钮点不动”“字太小看不清”）时，即使没有明确说“请修改”，也属于隐含的修复诉求，选 edit。
 - "chat"：用户在提问、了解、讨论或确认信息，不需要立即改动应用（例如“这个应用有哪些功能？”“为什么用 localStorage？”“解释一下当前计划”）。
-判断原则：有明确改动诉求才选 edit；询问原因 / 功能 / 用法 / 实现 / 建议或闲聊选 chat；不确定时选 chat（先回答问题，用户可继续提出修改）。
+判断原则：有明确改动诉求才选 edit，隐含的修复 / 抱怨诉求也算 edit；询问原因 / 功能 / 用法 / 实现 / 建议或闲聊选 chat；不确定时选 chat（先回答问题，用户可继续提出修改）。
 只输出一个 JSON 对象（不要 markdown 代码块、不要任何多余文字）：
 {"intent":"edit|chat"}`;
 

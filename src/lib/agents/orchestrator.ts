@@ -1,5 +1,6 @@
 import type {
   SSEEvent,
+  MessageDTO,
   PlanDTO,
   Plan,
   ProjectDTO,
@@ -15,6 +16,7 @@ import { getProvider } from '../llm/models.ts';
 import { AGENT_POLICY, llmMaxOutputTokens } from '../contracts/policy.ts';
 import { fallbackTriage, parseBlueprint, parsePlan, parseTriage } from '../contracts/validate.ts';
 import { callLLM, recordToolRun, type Deps } from './runs.ts';
+import { buildChatContext, parseRefinedRequirement } from './chat.ts';
 import { recordTokenAction } from '../analytics/index.ts';
 import { issueFixHints, issuesToMessage, validateArtifactStatic } from '../verify.ts';
 import { AppError, isRetryable, toErrorCode, toErrorMessage, truncate } from '../errors.ts';
@@ -25,9 +27,11 @@ import {
   EMMA_SYSTEM,
   HEAL_SYSTEM,
   MIKE_SYSTEM,
+  REFINE_SYSTEM,
   buildUserMessage,
   editUserMessage,
   healUserMessage,
+  refineUserMessage,
 } from '../llm/prompts.ts';
 
 export type Emit = (event: SSEEvent) => void;
@@ -458,11 +462,71 @@ export interface EditOpts {
   runId: string;
 }
 
+/**
+ * Mike 迭代诉求提炼：用户反馈常是含糊现象描述（「没对齐」「挤在一起」甚至带错别字 / 噪声词），
+ * 直接把原话甩给 coder 容易修不到根因。这里用 fast 模型结合应用上下文（计划 + 当前版本源码摘要）
+ * 提炼成 1–3 条具体改动指令；提炼 run（kind=refine）落库可在 trace 中核对。
+ * 尽力而为：提炼失败 / 输出为空 / 判定无诉求时回退用户原话，不阻塞迭代。
+ */
+async function refineIterationRequirement(
+  deps: Deps,
+  opts: { project: ProjectDTO; current: VersionDTO; instruction: string; runId: string; signal: AbortSignal },
+): Promise<{ refined: string; source: 'llm' | 'fallback' }> {
+  const { project, current, instruction, runId, signal } = opts;
+  try {
+    const [plan, history] = await Promise.all([
+      deps.store.getLatestPlan(project.id).catch(() => null),
+      deps.store.listMessages(project.id).catch(() => [] as MessageDTO[]),
+    ]);
+    const contextBlock = buildChatContext({
+      project,
+      plan,
+      version: current,
+      messages: history,
+      question: instruction,
+      maxHtmlChars: 6000,
+      maxHistory: 4,
+    });
+    const res = await callLLM({
+      deps,
+      projectId: project.id,
+      runId,
+      agent: 'mike',
+      modelRole: 'fast',
+      purpose: 'refine',
+      messages: [
+        { role: 'system', content: REFINE_SYSTEM },
+        { role: 'user', content: refineUserMessage(instruction, contextBlock) },
+      ],
+      maxOutputTokens: 400,
+      signal,
+      meta: { step: 'refine', instruction: instruction.slice(0, 160) },
+    });
+    const refined = parseRefinedRequirement(res.text);
+    if (!refined || refined.includes('无明确改动诉求')) return { refined: '', source: 'fallback' };
+    return { refined, source: 'llm' };
+  } catch (err) {
+    if (isAbortError(err)) throw err;
+    return { refined: '', source: 'fallback' };
+  }
+}
+
 export async function runEdit(deps: Deps, opts: EditOpts, emit: Emit, signal: AbortSignal): Promise<void> {
   const { project, current, instruction, runId } = opts;
   const projectId = project.id;
   try {
     send(emit, { type: 'stage', agent: 'editor', status: 'start', label: AGENT_LABELS.editor });
+    const { refined, source } = await refineIterationRequirement(deps, {
+      project,
+      current,
+      instruction,
+      runId,
+      signal,
+    });
+    // 提炼结果与原话一起进入 coder 上下文：原话保真、提炼负责可执行
+    const editorInstruction = refined
+      ? `${instruction}\n\n（Mike 提炼后的改动要求，请逐条落实：\n${refined}\n）`
+      : instruction;
     const art = await generateWithVerify({
       deps,
       projectId,
@@ -470,10 +534,14 @@ export async function runEdit(deps: Deps, opts: EditOpts, emit: Emit, signal: Ab
       agent: 'editor',
       basePurpose: 'edit',
       systemPrompt: EDIT_SYSTEM,
-      userContent: editUserMessage(current.html, instruction, current.files),
+      userContent: editUserMessage(current.html, editorInstruction, current.files),
       signal,
       emit,
-      meta: { step: 'edit' },
+      meta: {
+        step: 'edit',
+        requirementSource: source,
+        ...(refined ? { refinedRequirement: refined.slice(0, 200) } : {}),
+      },
     });
     send(emit, { type: 'stage', agent: 'editor', status: 'done', label: AGENT_LABELS.editor });
 

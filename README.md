@@ -57,6 +57,7 @@ pnpm dev                        # http://localhost:3000
 | `GET /api/projects/:id/events` / `POST .../cancel` | SSE 断线续传（`Last-Event-ID` / `after` / `run`）/ 显式取消当前 run |
 | `POST /api/projects/:id/retry` `{action?: replan}` | `error` 项目显式重试：有已批准计划 → 重放构建；否则回到重新规划；`action=replan` 强制重规划（SSE，新 `runId` 冻结积分） |
 | `PATCH /api/projects/:id` `{title}` / `DELETE /api/projects/:id` | 重命名（owner、1–60 字符、处理中 409）/ 删除项目及级联数据 |
+| `GET /api/versions/:id/files` | 版本的多文件工程源码（单 HTML 返回 `{ files: null }`）；前端源码弹窗可导出 **zip 工程包**（补 `package.json` / vite 配置 / README / `preview.html`，解压后 `npm install && npm run dev`） |
 | `GET /api/versions/:id/raw?bridge=1\|0&perf=1\|0` | 版本 HTML（预览 / 源码 / 下载）；缓存 + `ETag`/304 |
 | `GET /api/billing/summary` / `POST /api/billing/recharge` | 余额与流水 / Mock 充值 |
 | `GET /api/admin/runs` / `GET /api/admin/analytics?days=7` | 线上运维台 runs 数据 / 消费 token 动作 PV·UV 统计（`x-admin-token`） |
@@ -70,7 +71,7 @@ SSE 事件封套 `{v:1, ts, type, …}`：`project` `stage` `triage` `plan_draft
 | 检查 | 结果 |
 |---|---|
 | `pnpm typecheck` / `pnpm lint` / `pnpm format:check` / `pnpm build` | ✅（lint 0 errors，保留既有 `set-state-in-effect` warnings） |
-| `pnpm golden`（36 项确定性黄金集） / `pnpm test`（154 项） | ✅ 全过（含仓储双驱动契约、基础设施 10、计费 6、埋点 3） |
+| `pnpm golden`（36 项确定性黄金集） / `pnpm test`（162 项） | ✅ 全过（含仓储双驱动契约、基础设施 10、计费 6、埋点 3） |
 | `pnpm smoke`（27 项，SQLite 与 Postgres/PGlite 两端） / `pnpm e2e`（25 项，本机 Chrome/Edge） | ✅ 全过 |
 | `pnpm check:multifile`（多文件 React 产物验收 10 项，`MOCK_PROJECT_FILES=1` 独立实例） | ✅ 全过（四件套契约、esbuild 内联无外链、edit / heal 保持多文件、发布可用） |
 | `pnpm perf:api`（核心接口压测，9 场景 / 784 请求，mock 实例） | ✅ 全过（健康 / raw 缓存 / 详情 / 事件回放 / admin / debug / probe 409） |

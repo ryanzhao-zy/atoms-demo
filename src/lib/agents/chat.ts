@@ -11,8 +11,12 @@ export type ChatIntent = 'chat' | 'edit';
 const QUESTION_START =
   /^(为什么|为何|怎么|如何|什么|哪些|哪一|是否|能否|能不能|可以|可不可以|请解释|解释|介绍|说明|总结|帮我看看|帮我分析|你觉得|评价|聊聊|你能|你可以|你是谁|请问|问一下)/;
 const SMALL_TALK = /^(你好|您好|hi|hello|嗨|哈喽|在吗|嘿|谢谢|好的|收到|明白|再见|拜拜)[!！。.,，~～\s]*$/i;
-const EDIT_CUE =
+const ACTION_CUE =
   /(修改|改成|改为|改一下|换掉|换成|换一个|变成|做成|加上|加个|加一个|添加|新增|删除|删掉|去掉|移除|修复|修一下|注入|调整|优化|重写|更新|替换|把.{0,16}(改|换|加|删|移|修|调|变))/;
+/** 现象 / 吐槽式反馈：没说动作词，但隐含「把它修好」的诉求（不含「怎么对齐」这类实现问询） */
+const COMPLAINT_CUE =
+  /(没对齐|对不齐|未对齐|错位|错乱|乱了|溢出|超出屏幕|重叠|遮挡|看不清|看不见|点不动|点不了|没反应|无响应|显示不全|排版乱|太挤|太小|太大|歪)/;
+const INTERROGATIVE = /(为什么|为何|怎么|如何|什么意思|是什么|是不是|能不能|可不可以|你知道吗|作用是)/;
 
 /** 规则兜底：无法从模型输出解析意图时使用（也用于 Mock 路由与单测） */
 export function heuristicIntent(content: string): ChatIntent {
@@ -20,8 +24,10 @@ export function heuristicIntent(content: string): ChatIntent {
   if (!text) return 'chat';
   if (SMALL_TALK.test(text)) return 'chat';
   if (QUESTION_START.test(text)) return 'chat';
-  if (EDIT_CUE.test(text)) return 'edit';
-  if (/[?？]\s*$/.test(text) || /(吗|呢|什么意思|什么|为什么|如何|怎么|哪些|解释|介绍|说明)/.test(text)) return 'chat';
+  if (ACTION_CUE.test(text)) return 'edit';
+  // 现象反馈（「卡片没对齐」）算隐式改动诉求；但「为什么没对齐」这类带疑问词的先当作问答
+  if (COMPLAINT_CUE.test(text) && !INTERROGATIVE.test(text)) return 'edit';
+  if (/[?？]\s*$/.test(text) || INTERROGATIVE.test(text) || /(吗|呢|哪些|解释|介绍|说明)/.test(text)) return 'chat';
   // 没有问句特征时按修改指令处理，保持原有迭代链路的行为
   return 'edit';
 }
@@ -103,6 +109,23 @@ export function parseIntentDecision(raw: string, originalContent: string): Inten
   const match = /"intent"\s*:\s*"(chat|edit)"/i.exec(text);
   if (match) return { intent: match[1].toLowerCase() as ChatIntent, source: 'llm' };
   return { intent: heuristicIntent(originalContent), source: 'fallback' };
+}
+
+/**
+ * 迭代诉求提炼输出的归一（纯函数）：Mike 把用户含糊反馈转成 1–3 条可执行改动指令。
+ * 去掉围栏 / 项目符号差异，最多 4 行、总长截断；无有效内容返回 ''（调用方回退原话）。
+ */
+export function parseRefinedRequirement(raw: string, limit = 240): string {
+  const lines = (raw ?? '')
+    .replace(/\r/g, '')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line && !/^```/.test(line) && !/^(system|user|assistant):/i.test(line))
+    .map((line) => `- ${line.replace(/^[-*·•]\s*/, '').replace(/^\[\d+\]\s*/, '')}`)
+    .slice(0, 4);
+  const out = lines.join('\n');
+  if (!out) return '';
+  return out.length > limit ? `${out.slice(0, limit)}…` : out;
 }
 
 export interface ChatContextInput {

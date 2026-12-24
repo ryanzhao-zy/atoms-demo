@@ -21,7 +21,7 @@ pnpm typecheck
 pnpm lint          # ESLint（Next core-web-vitals + TypeScript + React Hooks）
 pnpm format:check  # Prettier 格式校验（pnpm format 自动修复）
 pnpm golden        # 黄金集 36 项（契约 fixtures 25 + 编排场景 7 + 幂等 4；确定性、无需服务；用例表见 docs/06-golden-test-cases.md）
-pnpm test          # 单测 154 项（含黄金集 36 项 + 基础设施单测 10 项 + 商业化计费 6 项 + 埋点 3 项；契约 / 校验 / SQLite+Postgres 仓储 / orchestrator / 调试工具台含 trace / Web 性能调试 / Agent 体验视图层 / 队列 worker / billing / analytics）
+pnpm test          # 单测 162 项（含黄金集 36 项 + 基础设施单测 10 项 + 商业化计费 6 项 + 埋点 3 项；契约 / 校验 / SQLite+Postgres 仓储 / orchestrator / 调试工具台含 trace / Web 性能调试 / Agent 体验视图层 / 队列 worker / billing / analytics）
 pnpm smoke         # HTTP 冒烟 27 项（v1.0 主链路：计费准入 402 / 充值码 / 审批门 / 幂等 / probe / 自愈 / 手动修复 / 失败重试 /retry / 发布 / 权限 / 消费 token 动作 PV·UV 报告 / 项目重命名与删除 / SSE 事件回放）
 pnpm check:multifile # 多文件产物验收 10 项（需以 MOCK_PROJECT_FILES=1 起独立实例并指定独立 DATABASE_PATH，默认打 3000 可用 BASE_URL 覆盖；CI 在 3001 独立 db 上跑）
 pnpm perf:api      # 核心接口压测（mock 实例；9 场景 / 784 请求，P95 与错误率门禁；CI 验收流程已接入）
@@ -51,6 +51,7 @@ pnpm docs:feishu     # 导出带内嵌图片（PNG 截图 / SVG 示意图）的 
 - `src/lib/view/*`：Agent 体验层纯函数视图模型（不碰 DOM / 网络，Node 单测）——`workspace.ts`（workspaceReducer 处理事件 / 运行状态 / 乐观状态 + deriveProbeHud / deriveHealPhase）、`stageRail.ts`（StageRail 与首页 LaunchSequence 步骤推导）、`buildSketch.ts`（流式 HTML → 里程碑与遥测，只增不减）、`planCard.ts`（草稿 / dirty / 状态 / 功能行增删）、`diff.ts`（行级 LCS diff）、`compare.ts`（版本对比基线）、`suggestions.ts`（上下文建议条）、`copy.ts`（错误码 → 人话）、`agents.ts`（角色人格元数据）。`src/components/studio/*`（StageRail / PlanCard / BuildSketch / ProbeHud / HealCard / PreviewFrame / VersionCompareModal / Composer / VersionFilmstrip / LaunchSequence / ToastViewport + hooks）、`src/components/agent/*`、`src/components/motion/*`（Starfield / sparkBurst / useReducedMotion / useLowEndDevice）、`src/lib/client/viewTransition.ts`（View Transitions API 渐进增强）。约定：动效 CSS-first 不引动画库；所有循环 / 粒子 / 揭晓必须支持 `prefers-reduced-motion` 与低端设备降级；版本 diff 拉取必须用 `/api/versions/:id/raw?bridge=0`（不注入 bridge / perf 探针）；取消链路须覆盖 SSE 流与 2.5s 客户端探测等待并提示配额返还；体验改版不得破坏 `scripts/e2e.mjs` 的文本 / 选择器契约（见设计文档附录 B）
 - `src/lib/traces.ts`：运行链路摘要纯函数（`summarizeProjectTraces` / `traceActionLabel`）——把 `runs` 按 `runId` 聚合为 `{ runId, startedAt, endedAt, calls, kinds }`，供项目详情页顶部「运行链路」弹窗与项目列表卡片 traceId 入口使用；Store `getLatestRunId(projectId)` 提供列表的最近 traceId（进行中回退 `activeRunId`）
 - `src/lib/html.ts` / `bridge.ts`：产物抽取、文档补齐、bridge 注入（纯函数，必须有单测）
+- `src/lib/zip.ts` / `project-package.ts`：**下载工程包**用——零依赖 store 模式 zip（CRC32 + 中央目录 + EOCD，UTF-8 文件名）与导出骨架组装（`package.json` / `vite.config.ts` / `tsconfig.json` / `README.md` / `preview.html`，入口补 `type="module"`）。纯函数有单测；骨架只在导出时拼进 zip，**不写回 `versions.files_json`**，`/api/versions/:id/files` 仍只回模型产出的源码
 - `src/components/*`：客户端组件；页面级 server component 只负责读库（`await getStore().xxx`）与注入初始数据
 
 ## 硬约定

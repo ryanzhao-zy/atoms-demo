@@ -36,6 +36,8 @@ function kindForPurpose(purpose: ChatPurpose): RunKind {
       return 'intent';
     case 'chat':
       return 'chat';
+    case 'refine':
+      return 'refine';
     default:
       return 'plan';
   }

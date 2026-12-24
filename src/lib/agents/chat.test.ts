@@ -6,9 +6,10 @@ import {
   heuristicIntent,
   parseHomeIntentDecision,
   parseIntentDecision,
+  parseRefinedRequirement,
 } from './chat.ts';
 import { buildMockChatReply, buildMockHomeChatReply, createMockProvider } from '../llm/mock.ts';
-import { CHAT_SYSTEM, INTENT_SYSTEM } from '../llm/prompts.ts';
+import { CHAT_SYSTEM, INTENT_SYSTEM, refineUserMessage } from '../llm/prompts.ts';
 import type { MessageDTO, PlanDTO, ProjectDTO, VersionDTO } from '../types.ts';
 
 test('heuristicIntent: 明确修改 → edit，提问 / 讨论 → chat', () => {
@@ -22,6 +23,49 @@ test('heuristicIntent: 明确修改 → edit，提问 / 讨论 → chat', () => 
   assert.equal(heuristicIntent('当前版本是什么'), 'chat');
   assert.equal(heuristicIntent('你好'), 'chat');
   assert.equal(heuristicIntent('你能做什么？'), 'chat');
+});
+
+test('heuristicIntent: 现象 / 吐槽式反馈按隐含修复诉求走 edit，实现问询仍走 chat', () => {
+  // 用户复现场景：含糊反馈（甚至带噪声词）应进入迭代修复而不是只被问答接住
+  assert.equal(heuristicIntent('悬浮网格和默认网关,ui没对齐'), 'edit');
+  assert.equal(heuristicIntent('卡片在手机上挤在一起了'), 'edit');
+  assert.equal(heuristicIntent('按钮点不动'), 'edit');
+  assert.equal(heuristicIntent('底部文字看不清'), 'edit');
+  // 带疑问词的「问原因」不抢占问答链路
+  assert.equal(heuristicIntent('标题是怎么居中对齐的'), 'chat');
+  assert.equal(heuristicIntent('这个卡片为什么没对齐'), 'chat');
+});
+
+test('parseRefinedRequirement: 归一为「- 」指令行、去围栏、截断；空输出回退', () => {
+  assert.equal(
+    parseRefinedRequirement('```\n* 棋盘与顶部面板左右边缘对齐\n- 统一最大宽度 420px\n```'),
+    '- 棋盘与顶部面板左右边缘对齐\n- 统一最大宽度 420px',
+  );
+  assert.equal(parseRefinedRequirement('   \n\n  \n'), '');
+  assert.equal(parseRefinedRequirement('随机散文，不是列表'), '- 随机散文，不是列表');
+  const many = Array.from({ length: 8 }, (_, i) => `- 第 ${i} 条`).join('\n');
+  assert.equal(parseRefinedRequirement(many).split('\n').length, 4);
+  assert.ok(parseRefinedRequirement('x'.repeat(400)).length <= 241);
+});
+
+test('mock refine: 提炼 purpose 输出与真实模型同构的「- 」指令行，可被归一消费', async () => {
+  const provider = createMockProvider({ chunkDelayMs: 0, chunkSize: 4000 });
+  const user = refineUserMessage('悬浮网格没对齐', '以下是当前项目上下文：\n项目：2048\n\n用户的问题：悬浮网格没对齐');
+  let text = '';
+  for await (const chunk of provider.streamChat({
+    purpose: 'refine',
+    model: 'mock-1',
+    messages: [
+      { role: 'system', content: 'x' },
+      { role: 'user', content: user },
+    ],
+    maxOutputTokens: 400,
+  })) {
+    if (chunk.type === 'text') text += chunk.text;
+  }
+  const refined = parseRefinedRequirement(text);
+  assert.ok(refined.startsWith('- '), 'mock 应输出「- 」开头的指令行');
+  assert.ok(refined.includes('悬浮网格没对齐'), '应回灌反馈原文以便 e2e 断言');
 });
 
 test('home intent: 首页问候 / 咨询 → chat，明确应用需求 → create', () => {

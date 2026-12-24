@@ -1,7 +1,9 @@
 // v1.0 锁定的策略与常量（ADR-002 §3.7）
 export const CONTRACT_VERSION = 1;
+// v1.1.2：迭代链路新增 Mike 诉求提炼（refine，含糊反馈 → 具体指令，原话+提炼一并喂给 Editor）；
+//        意图路由把现象 / 吐槽式反馈视为隐含 edit 诉求；Builder 契约补布局对齐规则（同容器 flex/grid、禁大面积 fixed 定位）
 // v1.1.1：构建契约明确「指定 React / Vue 等框架时必须走路线 A（禁 CDN 单 HTML 壳）」，静态重试回灌附按错误码的修复指引
-export const PROMPT_VERSION = 'v1.1.1';
+export const PROMPT_VERSION = 'v1.1.2';
 
 export const AGENT_POLICY = {
   maxRolesPerRun: 4,

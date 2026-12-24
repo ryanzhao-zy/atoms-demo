@@ -413,6 +413,17 @@ try {
     timeout: 5000,
   });
   await page.screenshot({ path: path.join(SHOTS, '05-code.png') });
+  // 多文件工程（MOCK_PROJECT_FILES=1）额外提供「下载工程包」：断言 zip 文件名与体积；单 HTML 模式跳过
+  const pkgBtn = page.getByRole('button', { name: '下载工程包' });
+  if ((await pkgBtn.count()) > 0) {
+    const [download] = await Promise.all([page.waitForEvent('download'), pkgBtn.click()]);
+    const file = await download.path();
+    const size = file ? fs.statSync(file).size : 0;
+    assert.ok(download.suggestedFilename().endsWith('.zip'), `工程包应为 zip（实际 ${download.suggestedFilename()}）`);
+    assert.ok(size > 1024, `zip 应包含源码与骨架（实际 ${size} bytes）`);
+    await page.screenshot({ path: path.join(SHOTS, '05-code-package-zip.png') });
+    ok('源码弹窗：多文件工程可导出 zip 工程包');
+  }
   await page.keyboard.press('Escape');
   ok('查看源码弹窗：展示完整 HTML');
 
