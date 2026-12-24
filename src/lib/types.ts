@@ -22,7 +22,18 @@ export type VersionKind = 'initial' | 'edit' | 'heal';
 export type PublishMode = 'latest' | 'pinned';
 export type PlanStatus = 'draft' | 'approved' | 'edited' | 'superseded' | 'expired';
 export type RunKind =
-  'triage' | 'plan' | 'build' | 'edit' | 'heal' | 'validate' | 'probe' | 'retry' | 'intent' | 'chat' | 'refine';
+  | 'triage'
+  | 'plan'
+  | 'build'
+  | 'edit'
+  | 'heal'
+  | 'validate'
+  | 'probe'
+  | 'verify'
+  | 'retry'
+  | 'intent'
+  | 'chat'
+  | 'refine';
 export type RunStatus = 'succeeded' | 'failed' | 'cancelled';
 
 export type ErrorCode =
@@ -46,6 +57,7 @@ export type ErrorCode =
   | 'PROBE_TIMEOUT'
   | 'PROBE_RUNTIME_ERROR'
   | 'HEAL_BUDGET_EXHAUSTED'
+  | 'VERIFY_REQUIRED'
   | 'INTERRUPTED'
   | 'CANCELLED'
   | 'INTERNAL'
@@ -124,7 +136,7 @@ export interface VerifyIssue {
 }
 
 export interface VerifyReport {
-  stage: 'static' | 'probe';
+  stage: 'static' | 'probe' | 'server';
   ok: boolean;
   issues: VerifyIssue[];
 }
@@ -180,12 +192,31 @@ export interface VersionMetaDTO {
   durationMs: number;
   parentId: string | null;
   createdAt: number;
+  /** 服务端沙箱验收结论（列表 / 详情轻量返回） */
+  verification?: VersionVerification | null;
+}
+
+/** 服务端沙箱验收记录（写入 versions.verify_json；历史明细在 runs kind='verify'） */
+export interface VersionVerification {
+  /** 结论来源：server=服务端真执行，mock=服务端静态推断（不权威），client=仅浏览器自检，none=未验收 */
+  verifiedBy: 'server' | 'mock' | 'client' | 'none';
+  engine: string;
+  ok: boolean;
+  /** 是否可作为交付验收依据（mock / off 恒为 false） */
+  authoritative: boolean;
+  issues: VerifyIssue[];
+  durationMs: number;
+  degraded?: string;
+  evidence: Record<string, unknown>;
+  ranAt: number;
 }
 
 export interface VersionDTO extends VersionMetaDTO {
   html: string;
   /** 多文件产物（可选）：文件路径 → 原文。无 files 时为单文件 HTML 版本 */
   files?: Record<string, string> | null;
+  /** 服务端沙箱验收结论（可选，未验收为 null） */
+  verification?: VersionVerification | null;
 }
 
 export interface PlanDTO {
@@ -353,9 +384,9 @@ export type SSEEvent =
   | (SSEBase & { type: 'plan_draft'; planId: string; plan: Plan; status: 'draft' })
   | (SSEBase & { type: 'plan_approved'; planId: string; edited: boolean; auto: boolean })
   | (SSEBase & { type: 'delta'; agent: AgentId; text: string })
-  | (SSEBase & { type: 'verify'; stage: 'static' | 'probe'; ok: boolean; issues: VerifyIssue[] })
+  | (SSEBase & { type: 'verify'; stage: 'static' | 'probe' | 'server'; ok: boolean; issues: VerifyIssue[] })
   | (SSEBase & { type: 'probe_request'; versionId: string; windowMs: number })
-  | (SSEBase & { type: 'heal'; trigger: 'static' | 'probe'; attempt: number; ok: boolean })
+  | (SSEBase & { type: 'heal'; trigger: 'static' | 'probe' | 'server'; attempt: number; ok: boolean })
   | (SSEBase & { type: 'version'; version: VersionDTO })
   | (SSEBase & { type: 'error'; code: ErrorCode; message: string; retryable?: boolean; traceId?: string })
   | (SSEBase & { type: 'done'; projectId: string; status: ProjectStatus; versionId?: string });

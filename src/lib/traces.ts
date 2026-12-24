@@ -27,6 +27,7 @@ export const TRACE_KIND_LABELS: Record<RunKind, string> = {
   validate: '校验',
   probe: '探测',
   retry: '重试',
+  verify: '后端沙箱验收',
   intent: '意图判断',
   chat: '项目问答',
   refine: '诉求提炼',

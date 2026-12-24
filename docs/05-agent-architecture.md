@@ -37,8 +37,9 @@
 | Agent Registry / Runner | 6 个 `AgentSpec`（trigger / inputs / output / tools / modelRole / policy）；上下文装配、模型调用、runs 落库 | `src/lib/agents/registry.ts`、`src/lib/agents/runs.ts`、`src/lib/llm/prompts.ts` |
 | 确定性工具 | `html.validate`（`validateArtifactStatic` 按产物形态分流：多文件工程先构建再校验源码集，单 HTML 走静态 9 项 + 截断）、`runtime.probe`（客户端 / Playwright）、产物抽取与补齐、版本快照 | `src/lib/verify.ts`、`src/lib/artifact.ts`、`src/lib/build.ts`、`src/lib/html.ts`、`src/lib/bridge.ts` |
 | 多文件产物层 | project 围栏解析 / 序列化（`<file:路径>` 分节，兼容模型补写的 `</file>` 收尾标记）、esbuild 内存打包为内联单 HTML（裸导入指向服务端 `node_modules`，Vue / Svelte 暂拒）、内置 React 四件套模板；导出时补 `package.json` / vite 配置 / `preview.html` 打成 zip（前端零依赖 store 模式，骨架不落库） | `src/lib/artifact.ts`、`src/lib/build.ts`、`src/lib/templates/react.ts`、`src/lib/project-package.ts`、`src/lib/zip.ts`、`src/app/api/versions/[id]/files` |
+| 服务端沙箱验收 | 后端独立执行候选产物（headless Chrome/Edge）：拦截全部外部请求、多视口测量溢出与叠层对齐、抽测点击是否改变 DOM、采集 pageerror/console 与截图指纹；结论写 `versions.verify_json` + `runs(kind='verify')`，无浏览器时降级为 `mock` 静态推断并标「未权威」 | `src/lib/sandbox/*`、`src/lib/layout-check.ts`、ADR-006 |
 | 模型路由 / Provider | `fast / coder` 角色路由（默认单模型）+ OpenAI 兼容流式客户端 + 同构 Mock | `src/lib/llm/models.ts`、`src/lib/llm/openai.ts`、`src/lib/llm/mock.ts` |
-| Store | 唯一写 SQL 入口（双驱动 + 共享契约测试；迁移 `005_multi_file`） | `src/lib/store/*`、`scripts/migrate.ts` |
+| Store | 唯一写 SQL 入口（双驱动 + 共享契约测试；迁移 `006_server_verify`） | `src/lib/store/*`、`scripts/migrate.ts` |
 | API / 队列 | 参数校验、幂等、授权、限流、积分冻结、入队与 SSE 订阅 / 续传 / 取消 | `src/app/api/**`、`src/lib/jobs/*`、`src/lib/idempotency.ts`、`src/lib/errors.ts` |
 | 计费 | 套餐 / token→积分换算 / hold 预估；钱包账本原子记账；Mock PaymentProvider | `src/lib/billing/*` |
 | Admin / Debug / Eval | 线上运维台（runs 汇总 + 消费 token 动作 PV/UV 表：5 类动作 × 今日 / 近 7 天 / 累计）；调试工具台（Trace 调试：`traceId = runId` 重建上下文并试跑；模板调试：6 角色上下文预览 / 覆盖 / 试跑）；评测脚本 | `src/app/admin`、`src/components/AdminAnalytics.tsx`、`src/app/debug`、`src/lib/debug/*`、`scripts/eval.mjs` |

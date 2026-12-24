@@ -123,6 +123,33 @@ async function runContract(label: string, store: Store) {
   });
   assert.equal(v3.number, 3);
   assert.equal((await store.getVersion(v3.id))?.files, null);
+  // 服务端沙箱验收结论：写入 → 读取 → 清空（verify_json，SQLite 与 Postgres 行为一致）
+  assert.equal((await store.getVersion(v1.id))?.verification, null);
+  assert.equal(
+    await store.setVersionVerification(v1.id, {
+      verifiedBy: 'server',
+      engine: 'playwright',
+      ok: true,
+      authoritative: true,
+      issues: [],
+      durationMs: 1234,
+      evidence: { blockedRequests: 0, shots: [{ width: 390, height: 844, hash: 'abc123', bytes: 2048 }] },
+      ranAt: 1_700_000_000_000,
+    }),
+    true,
+  );
+  const verified = (await store.getVersion(v1.id))?.verification;
+  assert.ok(verified, '验收结论应可回读');
+  assert.equal(verified.verifiedBy, 'server');
+  assert.equal(verified.authoritative, true);
+  assert.equal(verified.evidence.blockedRequests, 0);
+  assert.equal((verified.evidence.shots as unknown[]).length, 1);
+  // 列表接口也应带上轻量验收信息（详情页徽标依赖它）
+  const listed = await store.listVersions('p1');
+  assert.equal(listed.find((v) => v.id === v1.id)?.verification?.verifiedBy, 'server');
+  assert.equal(await store.setVersionVerification('missing-version', { verifiedBy: 'none' } as never), false);
+  assert.equal(await store.setVersionVerification(v1.id, null), true);
+  assert.equal((await store.getVersion(v1.id))?.verification, null);
   assert.equal(await store.hasHealChild(v1.id), true);
   assert.equal(await store.hasHealChild(v2.id), false);
   assert.deepEqual(

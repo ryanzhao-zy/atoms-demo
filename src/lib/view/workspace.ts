@@ -37,6 +37,8 @@ export interface WorkspaceFlow {
   planApproved: boolean;
   verifyStatic: 'ok' | 'failed' | null;
   verifyProbe: 'ok' | 'failed' | null;
+  /** 后端沙箱验收结论（stage=server）；null 表示本轮未做后端验收 */
+  verifyServer: 'ok' | 'failed' | null;
   verifyIssues: VerifyIssue[];
   /** 运行时探测发现的问题（本端探测 / verify(probe)），供 HealCard / ProbeHud 展示 */
   probeIssues: VerifyIssue[];
@@ -121,6 +123,7 @@ function initialFlow(detail: ProjectDetailDTO): WorkspaceFlow {
     planApproved: false,
     verifyStatic: null,
     verifyProbe: null,
+    verifyServer: null,
     verifyIssues: [],
     probeIssues: [],
     probeStarted: false,
@@ -262,6 +265,12 @@ function reduceSse(state: WorkspaceState, event: SSEEvent): WorkspaceState {
         return {
           ...state,
           flow: { ...state.flow, verifyStatic: event.ok ? 'ok' : 'failed', verifyIssues: event.issues },
+        };
+      }
+      if (event.stage === 'server') {
+        return {
+          ...state,
+          flow: { ...state.flow, verifyServer: event.ok ? 'ok' : 'failed' },
         };
       }
       return {

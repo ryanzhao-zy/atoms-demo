@@ -47,10 +47,11 @@ import type {
   VersionDTO,
   VersionKind,
   VersionMetaDTO,
+  VersionVerification,
 } from '../types.ts';
 
 export type SqliteDb = DatabaseSync;
-export const MIGRATION_VERSION = '005_multi_file';
+export const MIGRATION_VERSION = '006_server_verify';
 
 const FRESH_SCHEMA = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -101,6 +102,7 @@ CREATE TABLE IF NOT EXISTS versions (
   kind TEXT NOT NULL,
   html TEXT NOT NULL,
   files_json TEXT,
+  verify_json TEXT,
   summary TEXT NOT NULL DEFAULT '',
   plan_json TEXT,
   model TEXT NOT NULL DEFAULT '',
@@ -236,6 +238,7 @@ export function migrateSqlite(db: SqliteDb, now = Date.now()): void {
   // versions 表 expand 补列：多文件产物（files_json），老库/旧版本自动兼容
   const versionCols = cols('versions');
   if (!versionCols.has('files_json')) db.exec('ALTER TABLE versions ADD COLUMN files_json TEXT');
+  if (!versionCols.has('verify_json')) db.exec('ALTER TABLE versions ADD COLUMN verify_json TEXT');
   db.prepare('INSERT OR REPLACE INTO schema_migrations (version, applied_at) VALUES (?, ?)').run(
     MIGRATION_VERSION,
     now,
@@ -312,6 +315,7 @@ interface VersionRow {
   kind: string;
   html?: string;
   files_json?: string | null;
+  verify_json?: string | null;
   summary: string;
   plan_json?: string | null;
   model: string;
@@ -460,7 +464,20 @@ function toVersionMeta(row: VersionRow): VersionMetaDTO {
     durationMs: row.duration_ms,
     parentId: row.parent_id,
     createdAt: row.created_at,
+    verification: parseVerifyJson(row.verify_json),
   };
+}
+
+/** 解析 versions.verify_json（服务端沙箱验收结论）。损坏 / 空值返回 null，等价「未验收」 */
+function parseVerifyJson(raw: string | null | undefined): VersionVerification | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    return parsed as VersionVerification;
+  } catch {
+    return null;
+  }
 }
 
 /** 解析 versions.files_json（多文件产物）。损坏 / 空值返回 null，与「无多文件」等价 */
@@ -772,7 +789,12 @@ export function createSqliteStore(db: SqliteDb): Store {
     async getVersion(id: string): Promise<VersionDTO | null> {
       const row = db.prepare('SELECT * FROM versions WHERE id = ?').get(id) as unknown as VersionRow | undefined;
       if (!row) return null;
-      return { ...toVersionMeta(row), html: row.html ?? '', files: parseFilesJson(row.files_json) };
+      return {
+        ...toVersionMeta(row),
+        html: row.html ?? '',
+        files: parseFilesJson(row.files_json),
+        verification: parseVerifyJson(row.verify_json),
+      };
     },
 
     async getVersionMeta(id: string): Promise<VersionMetaDTO | null> {
@@ -787,10 +809,17 @@ export function createSqliteStore(db: SqliteDb): Store {
     async listVersions(projectId: string): Promise<VersionMetaDTO[]> {
       const rows = db
         .prepare(
-          `SELECT id, project_id, number, kind, summary, model, prompt_tokens, completion_tokens, duration_ms, parent_id, created_at FROM versions WHERE project_id = ? ORDER BY number ASC`,
+          `SELECT id, project_id, number, kind, summary, model, prompt_tokens, completion_tokens, duration_ms, parent_id, created_at, verify_json FROM versions WHERE project_id = ? ORDER BY number ASC`,
         )
         .all(projectId) as unknown as VersionRow[];
       return rows.map(toVersionMeta);
+    },
+
+    async setVersionVerification(versionId: string, verification: VersionVerification | null): Promise<boolean> {
+      const res = db
+        .prepare('UPDATE versions SET verify_json = ? WHERE id = ?')
+        .run(verification ? JSON.stringify(verification) : null, versionId) as unknown as { changes: number };
+      return Number(res.changes) === 1;
     },
 
     async hasHealChild(versionId: string): Promise<boolean> {

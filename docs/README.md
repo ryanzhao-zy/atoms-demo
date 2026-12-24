@@ -31,6 +31,7 @@
 | [ADR-003 基础设施](adr/ADR-003-infrastructure-hardening.md) | 队列与 worker、SSE 续传、DB 限流、APM、缓存与读副本 |
 | [ADR-004 商业化 Phase 1](adr/ADR-004-credits-billing.md) | 积分钱包 / 账本 / hold→settle/refund / Mock 充值 |
 | [ADR-005 埋点](adr/ADR-005-analytics.md) | 只统计 5 类消费 token 动作的服务端 PV / UV（今日 / 近 7 天 / 累计） |
+| [ADR-006 服务端沙箱验收](adr/ADR-006-server-runtime-verification.md) | 后端独立执行产物并留证、引擎档位与降级语义、发布门禁与已知边界 |
 | [评测基线报告](eval/report-2026-12-21-live-baseline.md) · [调优复测](eval/report-2026-12-21-live-tuned.md) | 真实模型 10 条 prompts 的基线数据与调优对比 |
 | [screenshots/](screenshots/) | 首页 / 工作台 / 运维台 / 调试工具台 / 发布页截图 |
 | [diagrams/](diagrams/) | 文档内的 SVG 示意图（流程、状态机、架构、时序与计费流程） |

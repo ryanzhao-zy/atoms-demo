@@ -44,6 +44,7 @@ import type {
   VersionDTO,
   VersionKind,
   VersionMetaDTO,
+  VersionVerification,
 } from '../types.ts';
 
 /** 只依赖 query 的最小客户端接口：`pg.Pool` 与 `@electric-sql/pglite` 都满足 */
@@ -51,7 +52,7 @@ export interface PgQueryable {
   query(text: string, params?: unknown[]): Promise<{ rows: Record<string, unknown>[]; rowCount?: number | null }>;
 }
 
-export const MIGRATION_VERSION = '005_multi_file';
+export const MIGRATION_VERSION = '006_server_verify';
 
 const CREATE_STATEMENTS: string[] = [
   `CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, applied_at BIGINT NOT NULL)`,
@@ -102,6 +103,7 @@ const CREATE_STATEMENTS: string[] = [
     kind TEXT NOT NULL,
     html TEXT NOT NULL,
     files_json TEXT,
+    verify_json TEXT,
     summary TEXT NOT NULL DEFAULT '',
     plan_json TEXT,
     model TEXT NOT NULL DEFAULT '',
@@ -112,6 +114,7 @@ const CREATE_STATEMENTS: string[] = [
     created_at BIGINT NOT NULL
   )`,
   `ALTER TABLE versions ADD COLUMN IF NOT EXISTS files_json TEXT`,
+  `ALTER TABLE versions ADD COLUMN IF NOT EXISTS verify_json TEXT`,
   `CREATE INDEX IF NOT EXISTS idx_versions_project ON versions(project_id, number)`,
   `CREATE UNIQUE INDEX IF NOT EXISTS idx_versions_project_number ON versions(project_id, number)`,
   `CREATE TABLE IF NOT EXISTS runs (
@@ -241,7 +244,7 @@ const PROJECT_SELECT = `
   SELECT p.*, (SELECT COUNT(*) FROM versions v WHERE v.project_id = p.id) AS version_count
   FROM projects p
 `;
-const VERSION_META_COLUMNS = `id, project_id, number, kind, summary, model, prompt_tokens, completion_tokens, duration_ms, parent_id, created_at`;
+const VERSION_META_COLUMNS = `id, project_id, number, kind, summary, model, prompt_tokens, completion_tokens, duration_ms, parent_id, created_at, verify_json`;
 
 function mapStatus(s: string): ProjectStatus {
   return (s === 'generating' ? 'building' : s) as ProjectStatus;
@@ -305,7 +308,20 @@ function toVersionMeta(row: Record<string, unknown>): VersionMetaDTO {
     durationMs: num(row.duration_ms),
     parentId: strOrNull(row.parent_id),
     createdAt: num(row.created_at),
+    verification: parseVerifyJson(row.verify_json),
   };
+}
+
+/** 解析 versions.verify_json（服务端沙箱验收结论）。损坏 / 空值返回 null，等价「未验收」 */
+function parseVerifyJson(raw: unknown): VersionVerification | null {
+  if (raw == null) return null;
+  try {
+    const parsed = JSON.parse(String(raw)) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    return parsed as VersionVerification;
+  } catch {
+    return null;
+  }
 }
 
 /** 解析 versions.files_json（多文件产物）。损坏 / 空值返回 null，与「无多文件」等价 */
@@ -687,6 +703,15 @@ export function createPgStore(client: PgQueryable, options: { autoSchema?: boole
         [projectId],
       );
       return res.rows.map(toVersionMeta);
+    },
+
+    async setVersionVerification(versionId: string, verification: VersionVerification | null): Promise<boolean> {
+      await ready();
+      const res = await client.query('UPDATE versions SET verify_json = $2 WHERE id = $1', [
+        versionId,
+        verification ? JSON.stringify(verification) : null,
+      ]);
+      return (res.rowCount ?? 0) === 1;
     },
 
     async hasHealChild(versionId: string): Promise<boolean> {

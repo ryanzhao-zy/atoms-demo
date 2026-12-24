@@ -63,4 +63,4 @@
 
 ## 4. 验证
 
-验证记录见 [黄金集与验证](../06-golden-test-cases.md)：`pnpm golden` 36 项、`pnpm test` 176 项（含 `billing.test.ts` 6 项与双驱动钱包 / 账本契约）、`pnpm smoke` 27 项（SQLite 与 Postgres，含 402 准入与充值码）、`pnpm e2e` 25 项（含 `/billing` 错误码 → 充值 → 余额与流水）与 `pnpm build` / `typecheck` / `lint` 均通过。
+验证记录见 [黄金集与验证](../06-golden-test-cases.md)：`pnpm golden` 36 项、`pnpm test` 185 项（含 `billing.test.ts` 6 项与双驱动钱包 / 账本契约）、`pnpm smoke` 27 项（SQLite 与 Postgres，含 402 准入与充值码）、`pnpm e2e` 25 项（含 `/billing` 错误码 → 充值 → 余额与流水）与 `pnpm build` / `typecheck` / `lint` 均通过。

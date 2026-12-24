@@ -23,6 +23,7 @@ import type {
   VersionDTO,
   VersionKind,
   VersionMetaDTO,
+  VersionVerification,
 } from '../types.ts';
 
 export interface CreateProjectInput {
@@ -230,6 +231,8 @@ export interface Store {
   getVersion(id: string): Promise<VersionDTO | null>;
   getVersionMeta(id: string): Promise<VersionMetaDTO | null>;
   listVersions(projectId: string): Promise<VersionMetaDTO[]>;
+  /** 写入 / 清空服务端沙箱验收结论（versions.verify_json） */
+  setVersionVerification(versionId: string, verification: VersionVerification | null): Promise<boolean>;
   hasHealChild(versionId: string): Promise<boolean>;
 
   createPlan(input: CreatePlanInput): Promise<PlanDTO>;

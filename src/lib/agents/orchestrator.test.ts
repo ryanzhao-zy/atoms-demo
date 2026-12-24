@@ -408,3 +408,63 @@ test('探测报布局错位 blocker → 同样触发自愈（布局缺陷进闭�
   p = (await store.getProject('p1'))!;
   assert.equal(p.status, 'verifying');
 });
+
+test('构建后执行服务端沙箱验收：写 verify run 与版本结论，仍发 probe_request', async () => {
+  const prevDriver = process.env.SANDBOX_DRIVER;
+  const prevVerify = process.env.SANDBOX_VERIFY;
+  process.env.SANDBOX_VERIFY = '1';
+  process.env.SANDBOX_DRIVER = 'mock';
+  try {
+    const { store, deps, project } = await setup();
+    await runPlanning(
+      deps,
+      { project, prompt: project.initialPrompt, mode: 'review', runId: 'run-plan' },
+      () => {},
+      signal(),
+    );
+    const plan = (await store.getLatestPlan('p1'))!;
+    await store.casUpdateProject(
+      'p1',
+      { status: 'awaiting_approval', activeRunId: null },
+      { status: 'building', activeRunId: 'run-build' },
+    );
+    await store.updatePlan(plan.id, { status: 'approved', approvedAt: Date.now() });
+    const proj = (await store.getProject('p1'))!;
+    const events: SSEEvent[] = [];
+    await withTimeout(
+      runBuild(
+        deps,
+        { project: proj, prompt: proj.initialPrompt, plan: plan.plan, planId: plan.id, runId: 'run-build' },
+        (e) => events.push(e),
+        signal(),
+      ),
+    );
+
+    // 后端验收事件 + 客户端探测请求并存
+    assert.ok(
+      events.some((e) => e.type === 'verify' && e.stage === 'server'),
+      '应发出 stage=server 的验收事件',
+    );
+    assert.ok(
+      events.some((e) => e.type === 'probe_request'),
+      'mock 引擎不权威，仍走客户端自检',
+    );
+
+    const versions = await store.listVersions('p1');
+    const verification = versions[0].verification;
+    assert.ok(verification, '版本应带验收结论');
+    assert.equal(verification.authoritative, false, 'mock 结论不得标记为权威');
+    assert.equal(verification.verifiedBy, 'mock');
+    assert.match(verification.degraded ?? '', /静态推断|未找到/);
+
+    const runs = await store.listRuns({ projectId: 'p1' });
+    const verifyRun = runs.find((r) => r.kind === 'verify');
+    assert.ok(verifyRun, '应写 kind=verify 的 run 供 trace / 运维台使用');
+    assert.equal(verifyRun.tool, 'runtime.probe');
+  } finally {
+    if (prevDriver === undefined) delete process.env.SANDBOX_DRIVER;
+    else process.env.SANDBOX_DRIVER = prevDriver;
+    if (prevVerify === undefined) delete process.env.SANDBOX_VERIFY;
+    else process.env.SANDBOX_VERIFY = prevVerify;
+  }
+});

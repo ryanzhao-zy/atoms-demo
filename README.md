@@ -72,11 +72,12 @@ SSE 事件封套 `{v:1, ts, type, …}`：`project` `stage` `triage` `plan_draft
 | 检查 | 结果 |
 |---|---|
 | `pnpm typecheck` / `pnpm lint` / `pnpm format:check` / `pnpm build` | ✅（lint 0 errors，保留既有 `set-state-in-effect` warnings） |
-| `pnpm golden`（36 项确定性黄金集） / `pnpm test`（176 项） | ✅ 全过（含仓储双驱动契约、基础设施 10、计费 6、埋点 3） |
+| `pnpm golden`（36 项确定性黄金集） / `pnpm test`（185 项） | ✅ 全过（含仓储双驱动契约、基础设施 10、计费 6、埋点 3） |
 | `pnpm smoke`（27 项，SQLite 与 Postgres/PGlite 两端） / `pnpm e2e`（25 项，本机 Chrome/Edge） | ✅ 全过 |
 | `pnpm check:multifile`（多文件 React 产物验收 10 项，`MOCK_PROJECT_FILES=1` 独立实例） | ✅ 全过（四件套契约、esbuild 内联无外链、edit / heal 保持多文件、发布可用） |
 | `pnpm perf:api`（核心接口压测，9 场景 / 784 请求，mock 实例） | ✅ 全过（健康 / raw 缓存 / 详情 / 事件回放 / admin / debug / probe 409） |
 | `pnpm perf:web`（Web 端性能验收，8 项检查，本机 Chrome/Edge） | ✅ 全过（首页 / 工作台 TTFB·FCP·LCP·CLS、长任务、rAF、交互、390px、reduced-motion） |
+| 后端沙箱运行验收（ADR-006） | ✅ 判定与降级语义单测 10 项（`src/lib/sandbox/sandbox.test.ts` 8 项 + orchestrator 落库 1 项 + reducer 归约 1 项）、`verify_json` 双驱动契约；默认 `SANDBOX_DRIVER=mock` 不阻断链路，`playwright` 档在有 Chrome/Edge 的环境做真执行 |
 | `pnpm check:live --edit` / `pnpm eval`（live，10 条） | ✅ `qwen3.8-flash`：`v1.1.1` 多文件提示词已复跑 `check:live --edit`（规划 2.7s、构建 49.4s / 8,772 tokens / React 四件套、迭代 47.0s 保持多文件）；历史 eval 可运行率 10/10，调优后 dashboard/todo/ledger 3/3 一次通过（[基线](docs/eval/report-2026-12-21-live-baseline.md) · [复测](docs/eval/report-2026-12-21-live-tuned.md)），10 条评测待按新提示词复跑 |
 
 测试分层、门禁与评测命令见 [06 黄金集与验证](docs/06-golden-test-cases.md)；`pnpm eval --only dashboard` 可抽测单条，报告落 `docs/eval/`。
@@ -105,6 +106,7 @@ SSE 事件封套 `{v:1, ts, type, …}`：`project` `stage` `triage` `plan_draft
 - **项目性质**：Nucleus 是一个「Atoms 风格」的 AI 应用生成原型，用于展示 Agent 编排、可靠性工程与可观测性的设计取舍。与 Atoms 官方无任何关联、合作或授权背书；文中提及的 Atoms 及其他产品名称、商标归其权利人所有。产品与竞品调研基于公开资料整理，可能随时间变化或存在偏差。
 - **非商业服务 / 无 SLA**：线上演示环境（Render 免费实例 + Neon Postgres）为个人演示用途，不对外提供正式服务，不承诺可用性、持久性、备份或响应时效；实例可能休眠、冷启动（30–60s）、被平台回收，演示数据可能随时被重置或清理。演示中出现的限流、超时、中断或 5xx 属正常现象。
 - **计费为 Mock**：商业化仅实现 Phase 1 演示：积分为虚拟演示积分，充值码为演示 token，**不涉及任何真实收款、支付、结算、订阅或发票**，不构成购买或消费关系；上线演示环境的模型调用费用由项目所有者自行承担，每日配额与积分仅用于演示与限流。
+- **运行验收**：交付的运行时结论优先由**后端沙箱**（headless 浏览器真执行 + 外部请求拦截 + 超时保护）产生并留证；浏览器 iframe 自检为补充信号。默认 `SANDBOX_DRIVER=mock`（静态推断、不权威），真执行需 `playwright` 档 + 本机/自托管 Chrome·Edge；隔离强度为浏览器级，容器级（断网、cgroup 限额）排在 v1.2。详见 [ADR-006](docs/adr/ADR-006-server-runtime-verification.md)。
 - **AI 生成内容**：生成结果由大模型产出，可能存在事实错误、不完整、不安全或不可运行的代码；生成物为单页 HTML 原型（多文件工程也在服务端内联打包为单页），运行于 iframe 沙箱，仅供演示与评估，**不得直接用于生产环境、重要决策或商业用途**，使用前请自行审查。
 - **数据与隐私**：项目使用匿名 cookie 标识 owner，无真实登录、多租户隔离或审计能力；埋点仅在服务端统计 5 类消费 token 动作的 PV / UV（不存 IP / UA / prompt）。请勿在演示环境中输入个人敏感信息、账号密码、密钥、公司机密或任何不宜公开的内容；发布页 `/p/[slug]` 为公开访问链接，发布前请自行确认内容。
 - **运行与安全边界**：演示环境可能采用简化配置（如第二预览域名为空时退回同源 iframe + sandbox、Mock 与真实模型模式切换等），不等同生产级隔离与安全加固；密钥仅存于服务端环境变量，不写入前端或数据库。

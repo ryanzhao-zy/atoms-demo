@@ -22,7 +22,7 @@
 | P3 | v1.3 | Discover / Remix / 模板、账号协作、自定义域名、GitHub 导出 | `project.export_github` | `projects` 追加 `is_public / remix_of / tags` |
 | P4 | v2.0 | 增长 Agent、多模态、真实工作区与沙箱（多文件产物源码已在 v1.0 落地，交付仍内联为单页 HTML） | `iris/sarah/adrian/david`；工作区工具 | 新 Artifact / `runs.kind` / `ModelRole: research/vision` |
 
-> 提前落地（均为加法，不破坏本 ADR）：ADR-003 的 `jobs / run_events / rate_limits` 与 `GET /events` / `POST /cancel`；ADR-004 的 `wallets / credit_ledger` 与 `INSUFFICIENT_CREDITS`（402）；产物层多文件工程（`versions.files_json` + `AppArtifact.files` + `GET /api/versions/:id/files`，迁移 `005_multi_file`），同时 `PROMPT_VERSION` 由 `v1.0.0` 升到 `v1.1.1`（构建契约改为「多文件工程优先 / 单 HTML 兜底」，旧 run 在 `/debug` 试跑会标 `promptVersionMismatch`）。
+> 提前落地（均为加法，不破坏本 ADR）：ADR-003 的 `jobs / run_events / rate_limits` 与 `GET /events` / `POST /cancel`；ADR-004 的 `wallets / credit_ledger` 与 `INSUFFICIENT_CREDITS`（402）；产物层多文件工程（`versions.files_json` + `AppArtifact.files` + `GET /api/versions/:id/files`，迁移 `005_multi_file`），同时 `PROMPT_VERSION` 由 `v1.0.0` 升到 `v1.1.1`（构建契约改为「多文件工程优先 / 单 HTML 兜底」，旧 run 在 `/debug` 试跑会标 `promptVersionMismatch`）；服务端沙箱验收（ADR-006：`versions.verify_json` + `runs.kind='verify'` + `verify.stage='server'` + `heal.trigger='server'` 预留 + `VERIFY_REQUIRED`，迁移 `006_server_verify`）。
 
 ## 2. 冻结总则
 

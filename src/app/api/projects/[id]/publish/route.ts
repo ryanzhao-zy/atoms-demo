@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server';
 import { getStore } from '@/lib/store';
 import { getOwner } from '@/lib/owner';
 import { jsonError } from '@/lib/errors';
+import { sandboxStrict } from '@/lib/sandbox';
 import type { PublishMode } from '@/lib/types';
 
 export const runtime = 'nodejs';
@@ -29,6 +30,28 @@ export async function POST(request: NextRequest, ctx: Ctx) {
   if (!project || !owner || project.owner !== owner) return jsonError('NOT_FOUND', '项目不存在', { traceId });
   if (project.status !== 'ready' || !project.currentVersionId) {
     return jsonError('STATE_CONFLICT', `当前状态不可发布（status=${project.status}）`, { traceId });
+  }
+
+  // SANDBOX_STRICT=1：发布前必须有一次「服务端沙箱权威验收通过」的记录（mock / 未验收不放行）
+  if (sandboxStrict()) {
+    const targetId =
+      mode === 'pinned' && typeof body.versionId === 'string' && body.versionId
+        ? body.versionId
+        : project.currentVersionId;
+    const target = targetId ? await store.getVersionMeta(targetId) : null;
+    const verification = target?.verification;
+    if (!verification || !verification.authoritative) {
+      return jsonError(
+        'VERIFY_REQUIRED',
+        '该版本没有后端沙箱的权威验收记录（当前为未验收或静态推断）；请启用 SANDBOX_DRIVER=playwright 后重试构建，或关闭 SANDBOX_STRICT',
+        { traceId },
+      );
+    }
+    if (!verification.ok) {
+      return jsonError('VERIFY_REQUIRED', `后端沙箱验收未通过：${verification.issues[0]?.message ?? '存在缺陷'}`, {
+        traceId,
+      });
+    }
   }
 
   if (mode === 'pinned') {

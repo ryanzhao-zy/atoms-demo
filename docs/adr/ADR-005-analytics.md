@@ -65,7 +65,7 @@
 
 ## 2. 契约与配置增量（全部为加法）
 
-- 表：`analytics_events`（本 ADR 引入时 `MIGRATION_VERSION = '004_analytics'`，5 列极简结构；当前迁移头已是 `005_multi_file`，见 ADR-002 产物层增量）。
+- 表：`analytics_events`（本 ADR 引入时 `MIGRATION_VERSION = '004_analytics'`，5 列极简结构；当前迁移头已是 `006_server_verify`（ADR-006 后端沙箱验收），见 ADR-002 产物层增量）。
 - 新增接口：`GET /api/admin/analytics`；`/admin` 增加 Token 消耗动作 PV / UV 表。
 - 环境变量：`ANALYTICS_TZ_OFFSET_MINUTES`（默认 480）、`ANALYTICS_RETENTION_DAYS`（默认 180）；见 `.env.example`。
 - 新增内部动作常量：`TOKEN_ACTIONS = ['planning', 'build', 'replan', 'edit', 'heal']`。
@@ -80,4 +80,4 @@
 
 ## 4. 验证
 
-验证记录见 [黄金集与验证](../06-golden-test-cases.md)：`pnpm golden` 36 项、`pnpm test` 176 项（含 `analytics.test.ts` 3 项与双驱动动作 PV/UV 契约）、`pnpm smoke` 27 项（SQLite 与 Postgres，含 5 类动作 PV/UV 报告）、`pnpm e2e` 25 项（含 `/admin` PV/UV 表）与 `pnpm build` / `typecheck` / `lint` 均通过。
+验证记录见 [黄金集与验证](../06-golden-test-cases.md)：`pnpm golden` 36 项、`pnpm test` 185 项（含 `analytics.test.ts` 3 项与双驱动动作 PV/UV 契约）、`pnpm smoke` 27 项（SQLite 与 Postgres，含 5 类动作 PV/UV 报告）、`pnpm e2e` 25 项（含 `/admin` PV/UV 表）与 `pnpm build` / `typecheck` / `lint` 均通过。

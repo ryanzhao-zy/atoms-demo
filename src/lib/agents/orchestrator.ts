@@ -18,6 +18,9 @@ import { fallbackTriage, parseBlueprint, parsePlan, parseTriage } from '../contr
 import { callLLM, recordToolRun, type Deps } from './runs.ts';
 import { buildChatContext, parseRefinedRequirement } from './chat.ts';
 import { recordTokenAction } from '../analytics/index.ts';
+import { sandboxProfile, verifyArtifact } from '../sandbox/index.ts';
+import type { SandboxVerdict } from '../sandbox/types.ts';
+import type { VersionVerification } from '../types.ts';
 import { issueFixHints, issuesToMessage, validateArtifactStatic } from '../verify.ts';
 import { AppError, isRetryable, toErrorCode, toErrorMessage, truncate } from '../errors.ts';
 import {
@@ -360,6 +363,123 @@ export interface BuildOpts {
   runId: string;
 }
 
+// ─── 服务端沙箱验收（后端独立执行产物并留证；引擎不可用时降级打标，不冒充已验收）───────
+
+function toVerification(v: SandboxVerdict, ranAt: number): VersionVerification {
+  return {
+    verifiedBy: v.verifiedBy,
+    engine: v.engine,
+    ok: v.ok,
+    authoritative: v.authoritative,
+    issues: v.issues,
+    durationMs: v.durationMs,
+    degraded: v.degraded,
+    evidence: v.evidence,
+    ranAt,
+  };
+}
+
+const EMPTY_EVIDENCE = {
+  runtime: 'unknown',
+  blockedRequests: 0,
+  consoleErrors: 0,
+  pageErrors: 0,
+  longTasks: 0,
+  maxLongTaskMs: 0,
+  overflowX: 0,
+  clicksTested: 0,
+  clicksChanged: 0,
+  shots: [],
+};
+
+/**
+ * 对候选版本做一次后端沙箱验收：写 versions.verify_json + runs(kind='verify') + SSE verify(stage='server')。
+ * 返回需要在 probe_request 之前交给调用方的结论；任何引擎故障都降级为「未权威验收」，不让交付链路断掉。
+ */
+async function serverVerifyCandidate(
+  deps: Deps,
+  opts: { projectId: string; runId: string; candidateId: string; html: string },
+  emit: Emit,
+): Promise<SandboxVerdict> {
+  const { projectId, runId, candidateId } = opts;
+  const started = Date.now();
+  let verdict: SandboxVerdict;
+  try {
+    verdict = await verifyArtifact(opts.html, sandboxProfile());
+  } catch (err) {
+    verdict = {
+      ok: true,
+      issues: [],
+      authoritative: false,
+      verifiedBy: 'none',
+      engine: 'mock',
+      durationMs: Date.now() - started,
+      degraded: `后端沙箱不可用：${toErrorMessage(err)}`,
+      evidence: EMPTY_EVIDENCE,
+    };
+  }
+  await recordToolRun({
+    deps,
+    projectId,
+    runId,
+    kind: 'verify',
+    tool: 'runtime.probe',
+    ok: verdict.ok,
+    durationMs: Date.now() - started,
+    errorCode: verdict.ok || !verdict.authoritative ? null : 'VALIDATION_FAILED',
+    meta: {
+      step: 'server-verify',
+      engine: verdict.engine,
+      authoritative: verdict.authoritative,
+      issues: verdict.issues.map((i) => i.code).slice(0, 6),
+      blockedRequests: verdict.evidence.blockedRequests,
+      overflowX: verdict.evidence.overflowX,
+    },
+  });
+  await deps.store.setVersionVerification(candidateId, toVerification(verdict, Date.now())).catch(() => false);
+  send(emit, { type: 'verify', stage: 'server', ok: verdict.ok, issues: verdict.issues });
+  return verdict;
+}
+
+/** 权威验收失败：收敛为 error（可用 /retry 一键重试），不发 probe_request、不冒充通过 */
+async function failServerVerify(
+  deps: Deps,
+  projectId: string,
+  runId: string,
+  verdict: SandboxVerdict,
+  emit: Emit,
+): Promise<void> {
+  const blockers = verdict.issues.filter((i) => i.severity === 'blocker');
+  const detail = issuesToMessage(blockers.length ? blockers : verdict.issues) || '后端沙箱验收未通过';
+  const fresh = await deps.store.getProject(projectId);
+  const hasPrev = Boolean(fresh?.currentVersionId);
+  const updated = await deps.store
+    .casUpdateProject(projectId, { status: 'verifying', activeRunId: runId }, { status: 'error', activeRunId: null })
+    .catch(() => false);
+  if (updated && !hasPrev && fresh) await deps.store.refundQuota(fresh.owner).catch(() => {});
+  await deps.store
+    .addMessage({
+      projectId,
+      role: 'assistant',
+      kind: 'result',
+      content: `后端沙箱验收未通过：${truncate(detail, 160)}`,
+    })
+    .catch(() => {});
+  send(emit, {
+    type: 'error',
+    code: 'VALIDATION_FAILED',
+    message: `后端沙箱验收未通过：${truncate(detail, 240)}`,
+    retryable: true,
+    traceId: runId,
+  });
+  send(emit, {
+    type: 'done',
+    projectId,
+    status: 'error',
+    versionId: hasPrev ? (fresh?.currentVersionId ?? undefined) : undefined,
+  });
+}
+
 export async function runBuild(deps: Deps, opts: BuildOpts, emit: Emit, signal: AbortSignal): Promise<void> {
   const { project, prompt, plan, runId } = opts;
   const projectId = project.id;
@@ -400,6 +520,15 @@ export async function runBuild(deps: Deps, opts: BuildOpts, emit: Emit, signal: 
     );
     if (!ok) throw new AppError('状态冲突：项目状态已变化', 'STATE_CONFLICT');
 
+    const serverVerdict = await serverVerifyCandidate(
+      deps,
+      { projectId, runId, candidateId: candidate.id, html: art.html },
+      emit,
+    );
+    if (!serverVerdict.ok && serverVerdict.authoritative) {
+      await failServerVerify(deps, projectId, runId, serverVerdict, emit);
+      return;
+    }
     send(emit, { type: 'probe_request', versionId: candidate.id, windowMs: AGENT_POLICY.probeWindowMs });
     send(emit, { type: 'done', projectId, status: 'verifying', versionId: candidate.id });
   } catch (err) {
@@ -565,6 +694,15 @@ export async function runEdit(deps: Deps, opts: EditOpts, emit: Emit, signal: Ab
     );
     if (!ok) throw new AppError('状态冲突：项目状态已变化', 'STATE_CONFLICT');
 
+    const serverVerdict = await serverVerifyCandidate(
+      deps,
+      { projectId, runId, candidateId: candidate.id, html: art.html },
+      emit,
+    );
+    if (!serverVerdict.ok && serverVerdict.authoritative) {
+      await failServerVerify(deps, projectId, runId, serverVerdict, emit);
+      return;
+    }
     send(emit, { type: 'probe_request', versionId: candidate.id, windowMs: AGENT_POLICY.probeWindowMs });
     send(emit, { type: 'done', projectId, status: 'verifying', versionId: candidate.id });
   } catch (err) {

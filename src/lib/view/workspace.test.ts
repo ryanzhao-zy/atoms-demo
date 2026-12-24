@@ -500,3 +500,26 @@ test('workspace: 统一对话 intent 事件（chat 只读回答 / edit 迭代修
   assert.equal(state.run?.agent, 'editor');
   assert.equal(state.project.status, 'building');
 });
+
+test('workspace: verify(stage=server) 只记后端验收结论，不冒充客户端自检完成', () => {
+  let state = createWorkspaceState(makeDetail());
+  state = workspaceReducer(state, {
+    type: 'sse',
+    event: sse({
+      type: 'verify',
+      stage: 'server',
+      ok: false,
+      issues: [{ code: 'EGRESS_ATTEMPT', severity: 'blocker', message: '尝试加载 1 个外部资源' }],
+    }),
+  });
+  assert.equal(state.flow.verifyServer, 'failed');
+  assert.equal(state.flow.probeStarted, false, '后端验收不应把探测标记为已开始');
+  assert.equal(state.flow.verifyProbe, null);
+
+  state = workspaceReducer(state, {
+    type: 'sse',
+    event: sse({ type: 'verify', stage: 'server', ok: true, issues: [] }),
+  });
+  assert.equal(state.flow.verifyServer, 'ok');
+  assert.equal(state.flow.verifyProbe, null);
+});

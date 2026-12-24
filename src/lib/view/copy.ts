@@ -44,6 +44,10 @@ const ERROR_COPY: Record<string, ErrorCopy> = {
     title: '自检未通过',
     hint: '每个版本最多自动修复 1 次。已保留可用的上一版本，你可以回滚或继续描述修改。',
   },
+  VERIFY_REQUIRED: {
+    title: '后端沙箱未验收',
+    hint: '严格模式下要先由后端沙箱真跑一遍（设 SANDBOX_DRIVER=playwright 重新生成），或关闭 SANDBOX_STRICT 用前端自检发布。',
+  },
   PROBE_TIMEOUT: {
     title: '自检超时',
     hint: '已按通过处理并记录；可以刷新预览再看一眼。',

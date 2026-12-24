@@ -20,6 +20,7 @@ import {
   Monitor,
   RotateCw,
   Share2,
+  ShieldCheck,
   Smartphone,
   Trash2,
   Waypoints,
@@ -593,6 +594,26 @@ export default function WorkspaceClient({
           <Layers className="size-3" />
           {versions.length} 个版本
         </span>
+        {previewVersion?.verification ? (
+          <span
+            data-testid="sandbox-badge"
+            title={`后端沙箱：${previewVersion.verification.engine}${previewVersion.verification.degraded ? `（${previewVersion.verification.degraded}）` : ''}`}
+            className={`hidden items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] sm:inline-flex ${
+              previewVersion.verification.authoritative
+                ? previewVersion.verification.ok
+                  ? 'border-ok/40 bg-ok/10 text-ok'
+                  : 'border-err/40 bg-err/10 text-err'
+                : 'border-line bg-panel-2 text-dim'
+            }`}
+          >
+            <ShieldCheck className="size-3" />
+            {previewVersion.verification.authoritative
+              ? previewVersion.verification.ok
+                ? '后端已验'
+                : '后端验收未过'
+              : '未后端验收'}
+          </span>
+        ) : null}
         <button
           type="button"
           onClick={() => setTraceOpen(true)}

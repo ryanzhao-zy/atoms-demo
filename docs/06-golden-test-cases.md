@@ -30,6 +30,7 @@
 | L3.8 多文件产物协议与构建单测 | `src/lib/artifact.test.ts` | 4 | `pnpm test` |
 | L3.9 工程包导出单测 | `src/lib/zip.test.ts` + `src/lib/project-package.test.ts` | 4 + 4 | `pnpm test` |
 | L3.10 布局几何判定单测 | `src/lib/layout-check.test.ts`（另含 `orchestrator.test.ts` 的布局 blocker 自愈场景） | 10 + 1 | `pnpm test` |
+| L3.11 服务端沙箱验收单测 | `src/lib/sandbox/sandbox.test.ts`（另含 `orchestrator.test.ts` 验收落库场景、`view/workspace.test.ts` 的 `stage=server` 归约） | 8 + 1 + 1 | `pnpm test` |
 | L4 HTTP 冒烟 | `scripts/smoke.mjs` | 27 | `pnpm smoke`（需 mock 服务） |
 | L4.5 核心接口压测 | `scripts/perf-api.mjs` | 9 场景 · 784 请求 | `pnpm perf:api`（需 mock 服务） |
 | L4.6 Web 端性能验收 | `scripts/perf-web.mjs` | 8 项检查 | `pnpm perf:web`（需 mock 服务 + 本机 Chrome/Edge） |
@@ -38,7 +39,7 @@
 | L6 活体评测 | `scripts/eval.mjs` + `docs/eval/prompts.json` | 10 | `pnpm eval` |
 | L7 真实模型自检 | `scripts/live-check.mjs` | 1 条链路（`--edit` 含迭代） | `pnpm check:live --edit` |
 
-> `pnpm golden` 是 L1–L3 的快速确定性门禁（36 项，无网络、无需起服务）；`pnpm test` 共 176 项（含 `pnpm golden` 36 项 + L3.5 10 项 + L3.6 6 项 + L3.7 3 项 + L3.8 4 项 + L3.9 8 项 + L3.10 11 项 + 其余模块单测）。
+> `pnpm golden` 是 L1–L3 的快速确定性门禁（36 项，无网络、无需起服务）；`pnpm test` 共 185 项（含 `pnpm golden` 36 项 + L3.5 10 项 + L3.6 6 项 + L3.7 3 项 + L3.8 4 项 + L3.9 8 项 + L3.10 11 项 + 其余模块单测）。
 
 ## 2. 确定性黄金集（L1–L3）
 
@@ -99,22 +100,24 @@
 3. **核心接口压测**：mock 服务下 `pnpm perf:api`（9 场景 · 784 请求，P95 与错误率门禁）全过；CI 已接入；
 4. **Web 端性能验收**：mock 服务下 `pnpm perf:web`（8 项检查：TTFB / FCP / LCP / CLS、长任务、rAF、交互响应、移动端无溢出、reduced-motion）全过；CI 已接入；完整路径 / 慢网 / live 验收按 [上线收尾与性能专项](09-上线收尾与性能专项.md) 上线前执行；
 5. **多文件产物验收**：以 `MOCK_PROJECT_FILES=1` + 独立 `DATABASE_PATH` 起实例跑 `pnpm check:multifile`（10 项：React 四件套契约、esbuild 内联产物无外链、edit / heal 保持多文件形态、发布可用）；默认单 HTML 契约由 L4 / L5 继续守住；
-6. **浏览器 E2E**：`pnpm e2e`（25 项）全过；
-7. **真实模型**：提示词 / 模型 / 校验策略改动 → 先升 `PROMPT_VERSION`（当前 `v1.1.3`）再 `pnpm eval`（可运行率 ≥ 95%）；端点 / 环境变量改动 → `pnpm check:live --edit`；
-8. 任一 P0 用例失败 = 阻断提交 / 发布；P1 失败需记录原因与修复计划。
+6. **后端沙箱验收**：默认 `SANDBOX_DRIVER=mock`（不权威）；在有 Chrome/Edge 的环境用 `SANDBOX_DRIVER=playwright` 跑一次真实链路，确认版本 `verify_json` 带 `verifiedBy=server`、`runs` 有 `kind=verify`；需要发布卡关时 `SANDBOX_STRICT=1`；
+7. **浏览器 E2E**：`pnpm e2e`（25 项）全过；
+8. **真实模型**：提示词 / 模型 / 校验策略改动 → 先升 `PROMPT_VERSION`（当前 `v1.1.3`）再 `pnpm eval`（可运行率 ≥ 95%）；端点 / 环境变量改动 → `pnpm check:live --edit`；
+9. 任一 P0 用例失败 = 阻断提交 / 发布；P1 失败需记录原因与修复计划。
 
 ## 7. 最近一次运行证据（2026-12-24，mock + 隔离库；SQLite 与 Postgres/PGlite 双端）
 
 | 命令 | 结果 |
 |---|---|
-| `pnpm golden` / `pnpm test` | ✅ 36 / 36；✅ 176 / 176 |
+| `pnpm golden` / `pnpm test` | ✅ 36 / 36；✅ 185 / 185 |
 | `pnpm typecheck` / `pnpm build` / `pnpm lint` / `pnpm format:check` | ✅（lint 0 errors，24 条既有 React Hooks warnings） |
-| `pnpm db:migrate` | ✅ SQLite 与 Postgres 均登记 `005_multi_file` |
+| `pnpm db:migrate` | ✅ SQLite 与 Postgres 均登记 `006_server_verify` |
 | `pnpm smoke`（mock，SQLite；含计费准入 402、充值码、消费 token 动作 PV/UV 报告、重命名 / 删除、队列 worker、事件回放、`/retry` 失败重试） | ✅ 27 / 27 |
 | `pnpm smoke`（mock，Postgres / PGlite，`PG_POOL_MAX=1`） | ✅ 27 / 27 |
 | `pnpm check:multifile`（`MOCK_PROJECT_FILES=1` 独立实例） | ✅ 10 / 10（SQLite 独立库与 Postgres / PGlite 各一遍） |
 | 导出的 zip 工程包（真实解包 + 构建） | ✅ Windows `Expand-Archive` 解包 → `npm install` → `npm run build` 通过（Vite 29 modules，`dist/` 产出 JS 224KB / CSS 0.77KB） |
 | 布局探针（真实缺陷样本） | ✅ 对线上生成的 2048 工程（滑块位移漏算 gap）实测判定 `LAYOUT_MISALIGNED` blocker：390px 视口下错位 18px / 1280px 下 36px，与手量结果一致；Mock 模板与种子项目 0 命中（无误报） |
+| 后端沙箱验收（ADR-006） | ✅ 单测 185 项含判定与降级语义（`sandbox.test.ts` 8 项 + orchestrator 验收落库 1 项 + reducer `stage=server` 1 项）；`store.test.ts` 双驱动 `verify_json` 契约；默认 `mock` 档不阻断既有链路（smoke 27 / e2e 25 / check:multifile 10 全过） |
 | `pnpm e2e` | ✅ 25 / 25（取消链路走 `/cancel`；`/admin` 含 Token 消耗动作 PV/UV 表；含详情页运行链路弹窗与项目列表 traceId 入口）；`MOCK_PROJECT_FILES=1` 实例下 26 / 26（多出「源码弹窗导出 zip 工程包」断言） |
 | `pnpm perf:api`（mock，SQLite 隔离库） | ✅ 9 / 9 场景 · 784 请求（健康 / raw 缓存 / 详情 / 事件回放 / admin / debug / probe 409） |
 | `pnpm perf:web`（mock，SQLite 隔离库） | ✅ 8 / 8 项（首页 / 工作台 TTFB·FCP·LCP·CLS·长任务·rAF、发布交互、390px 无溢出、reduced-motion） |
